@@ -1,16 +1,18 @@
 # CircuitForge
 
-A PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection.
+A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection.
 
-Version 1.0 covers the path from an empty board to a routed one: draw the outline, place footprints, assign nets, route traces and vias, save, and reopen.
+Version 1.1 covers the path from a circuit to a routed board: draw the schematic, check it against electrical rules, send it to the PCB, place and route. The PCB editor also works on its own, without a schematic.
 
-> **Do not order boards from version 1.0.** It does not check clearances and does not export manufacturing files. Those arrive in versions 1.2 and 1.3 of the [roadmap](ROADMAP.md).
+> **Do not order boards from version 1.1.** It does not check clearances and does not export manufacturing files. Those arrive in versions 1.2 and 1.3 of the [roadmap](ROADMAP.md).
+
+![The example schematic](docs/screenshot-schematic.png)
 
 ![The example board](docs/screenshot.png)
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-1.0.0.exe`. The same program is also available as `CircuitForge-1.0.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-1.1.0.exe`. The same program is also available as `CircuitForge-1.1.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -23,13 +25,17 @@ python -m circuitforge
 
 On first start, choose **Open the example board**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 1.0
+## What works in 1.1
 
 | Area | Features |
 | --- | --- |
 | Projects | New, open, save, Save As, recent files, autosave, crash recovery, a backup of the previous save |
+| Schematic | 43 symbols with search and preview, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
+| Electrical rules | 19 rules, checked while you draw. Each can be an error, a warning, information or off. Single violations can be accepted with a written reason |
+| Schematic to PCB | Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
+| PCB to schematic | References and values changed on the board can be taken back |
 | Board | Rectangular and polygon outlines, with corners that can be dragged, typed, added and removed |
-| Parts | 62 footprints, search and preview, rotation, both board sides, references and values |
+| Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
 | Routing | 45°, 90° and free corners, two copper layers, vias while routing, width selection, prevention of short circuits |
 | Editing | Undo and redo, multi-selection, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
@@ -41,7 +47,11 @@ Press **F2** in the application for all shortcuts.
 ## Known limitations
 
 - Clearance, annular ring and spacing rules are not checked. Routing only refuses traces and vias that would *touch* another net.
-- There is no schematic. Nets are assigned on the board.
+- A schematic is one A4 sheet. There are no hierarchical sheets, buses, or parts split into several symbols (an LM358 is one symbol with both amplifiers).
+- The electrical rules look at pin types and drawing mistakes. They cannot tell whether a circuit works or whether ratings are sufficient.
+- Symbols cannot be edited or imported. Generic symbols carry no ratings.
+- Connections are only changed in the schematic. Nets edited on the board for parts that have a symbol are replaced at the next update.
+- There is no printing or PDF export yet.
 - There are no copper zones, free text, or manufacturing export.
 - Footprints cannot be edited or imported. The built-in ones are generic land patterns, so compare them with your part's datasheet.
 - Traces that follow a moved part stretch; they are not rerouted and may end up at odd angles.

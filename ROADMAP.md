@@ -2,7 +2,7 @@
 
 Each version is finished, tested and usable before the next one starts.
 
-## Version 1.0: basic PCB editor (this version)
+## Version 1.0: basic PCB editor
 
 Acceptance: a user can create a board, place footprints, assign nets, route copper traces, add vias, save the project, reopen it, and find all geometry and connections preserved.
 
@@ -25,19 +25,31 @@ Acceptance: a user can create a board, place footprints, assign nets, route copp
 | Windows program (`.exe`) | Done | CI builds it on Windows, runs all tests there and starts it |
 | Used by hand on a Windows desktop | Open | |
 
-## Version 1.1: schematic editor (next)
+## Version 1.1: schematic editor (this version)
 
-1. Schematic model, symbols and a symbol library, stored in the same project file (format version 2, with the first migration)
-2. Schematic workspace: placing, wiring, junctions, labels, power symbols, annotation
-3. Symbol-to-footprint assignment with pin mapping
-4. Synchronising with the board, showing the differences before applying them
-5. Electrical rules check with configurable rules and documented exceptions
+Acceptance: a user can draw a circuit, pass the electrical rules check, send it to the PCB after seeing the differences, save, reopen, change the schematic and update again.
+
+| Requirement | Status | Checked by |
+| --- | --- | --- |
+| The whole workflow above | Done | `test_the_version_1_1_workflow`, using mouse and keyboard events |
+| Symbols, values, references, properties | Done | `test_place_turn_mirror_and_undo`, `test_part_properties` |
+| Wires, junctions and crossings | Done | `test_wires_join_at_ends_and_tees_but_not_at_crossings`, `test_drawing_wires` |
+| Ground, power and net labels | Done | `test_labels_and_power_symbols_join_by_name`, `test_power_symbols` |
+| Automatic annotation | Done | `test_references_and_annotation`, `test_numbering` |
+| Symbol-to-footprint assignment | Done | `test_symbol_is_sound`, `test_pin_mapping_reaches_the_board` |
+| PCB connectivity from the schematic | Done | `test_new_board_from_schematic` |
+| Synchronising, with a preview | Done | `test_update_dialog_explains_problems_and_can_keep_parts`, `test_renamed_net_keeps_its_copper` |
+| Electrical rules: unconnected pins, pin conflicts, outputs together, missing power, duplicate references, missing footprints, invalid pin mappings | Done | `test_unconnected_pins`, `test_pin_types`, `test_supply_rules`, `test_part_rules` |
+| Configurable rules and documented exceptions | Done | `test_rules_can_be_changed_and_exceptions_are_documented`, `test_rules_dialog` |
+| Clicking a violation highlights the objects | Done | `test_clicking_a_violation_highlights_it_and_it_can_be_accepted` |
+| Version 1.0 projects still open | Done | `test_version_1_projects_open` |
+| Hierarchical sheets | Planned for 3.0 | |
 
 ## Later versions
 
 | Version | Scope |
 | --- | --- |
-| 1.2 | Design rules check: clearances, widths, holes, edges, net classes, presets, live checks, exclusions |
+| 1.2 (next) | Design rules check: clearances, widths, holes, edges, net classes, presets, live checks, exclusions |
 | 1.3 | Gerber, drill, BOM and position export; copper zones; 3D view |
 | 2.0 | Optional AI assistant: Groq, Gemini, NVIDIA and local Ollama models, with previews before any change |
 | 2.1 | Engineering calculators, placement proposals, assisted routing |

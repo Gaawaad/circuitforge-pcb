@@ -222,5 +222,5 @@ class SheetCanvas(BaseCanvas):
             fill = QColor(color)
             fill.setAlphaF(0.18)
             p.setBrush(fill)
-            r = 13 if current else max(4.0, min(9.0, self.view.pixels(GRID)))
+            r = 13 if current else max(3.5, min(6.0, self.view.pixels(GRID) * 0.7))
             p.drawEllipse(at, r, r)

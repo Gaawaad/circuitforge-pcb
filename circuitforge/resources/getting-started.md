@@ -1,43 +1,57 @@
 # Getting started
 
-This guide makes a tiny board with an LED, a resistor and a connector. It takes about ten minutes. To look around first, choose **File > Open example board**.
+This guide makes a tiny board with an LED, a resistor and a connector. It takes about fifteen minutes. To look around first, choose **File > Open example board** and switch between the **Schematic** and **PCB** tabs.
 
 ## 1. Create a project
 
-Choose **File > New project**. Give it a name, a folder and a board size, for example 40 x 30 mm. The board outline appears on the canvas.
-
-To draw the outline yourself, press **B** for a rectangle or **P** for any other shape. With **P**, click each corner and then click the first corner again.
+Choose **File > New project**. Give it a name, a folder and a board size, for example 40 x 30 mm. The empty schematic opens.
 
 ## 2. Move around
 
 - Turn the mouse wheel to zoom.
 - Drag with the right or middle button to pan.
-- Press **Home** to fit the board.
-- Press **G** for the next grid size and **U** to switch between mm and mil.
+- Press **Home** to fit everything in the window.
 
-## 3. Place the parts
+## 3. Draw the schematic
 
-Press **A** and type part of a footprint name in the Library panel. Place these three:
+Press **A** and type part of a symbol name in the Library panel. Place these three:
 
-1. `R_0805`
-2. `LED_0805`
-3. `PinHeader_1x02`
+1. `Connector 02`
+2. `Resistor`
+3. `LED`
 
-Select one, press **Enter** or choose **Place on board**, then click on the board. **R** rotates and **F** moves the part to the other side. **Esc** stops placing.
+Choose **Place on schematic**, then click on the sheet. **R** rotates and **F** mirrors. **Esc** stops placing.
 
-Click a part to select it, and drag to move it. The Properties panel shows its reference, value and position, and lets you type exact numbers.
+Press **W** to draw wires. Click a pin, click to add corners, and click another pin to finish:
 
-## 4. Connect the pads
+1. Connector pin 1 to resistor pin 1
+2. Resistor pin 2 to LED pin 2 (the anode)
+3. LED pin 1 (the cathode) to connector pin 2
 
-A net is a group of pads that must be joined by copper. Press **C**, then click two pads that belong together:
+While drawing, **/** swaps the corner, **Backspace** goes back one step, **Enter** ends the wire where it is, and **Esc** cancels it. A yellow circle means that the wire would touch another pin on its way.
 
-1. Connector pad 1 and resistor pad 1
-2. Resistor pad 2 and LED pad 2 (the anode)
-3. LED pad 1 (the cathode) and connector pad 2
+Other useful tools:
 
-Thin lines show what still needs routing. To give a net a proper name such as `VCC` or `GND`, select it in the Nets panel and choose **Rename**. You can also set nets pad by pad in the Properties panel.
+- **P** places a ground or power symbol. Pick another one from the small arrow beside its button.
+- **L** names a net. Places with the same name are connected, without a wire between them.
+- **J** joins two wires that cross. Without a junction, crossing wires are separate.
+- **Q** marks a pin that stays open on purpose.
 
-## 5. Route the traces
+Select a part to set its value and footprint in the Properties panel.
+
+## 4. Check the schematic
+
+The Messages panel lists what the electrical rules check found. Click a line to see the place. If a violation is intended, choose **Accept** and write down why. **Rules** sets how serious each kind is.
+
+## 5. Send it to the PCB
+
+Press **F8** or **Update PCB**. A list shows every part and connection that will change. Choose **Apply**. The parts appear beside the board, and thin lines show what must be connected.
+
+Drag the parts onto the board. **R** rotates and **F** moves a part to the other side.
+
+You can return to the schematic at any time, change it, and update again. Parts keep their place, and nets keep their traces.
+
+## 6. Route the traces
 
 Pick a trace width in the toolbar and press **X**.
 
@@ -55,17 +69,22 @@ While routing:
 
 A trace turns red where it would touch copper of another net, and it cannot be placed there. The spacing between traces is not checked in this version, so leave a sensible gap yourself.
 
-## 6. Check and save
+## 7. Check and save
 
-The Messages panel lists what is left to do. Click a line to see the place on the board. When nothing is unrouted, press **Ctrl+S**.
+The Messages panel lists what is left to do. When nothing is unrouted, press **Ctrl+S**.
 
 The previous save is kept next to the project as a `.bak` file. If the application or computer stops unexpectedly, you are offered your unsaved work the next time you start.
 
+## Working without a schematic
+
+You can also build a board directly. On the **PCB** tab, place footprints from the Library panel, press **C** and click two pads that belong together. The Nets panel renames nets. Press **B** or **P** to draw a rectangular or free board outline.
+
 ## Good to know
 
-- Traces attached to a part follow it when it moves. Turn this off under **Edit > Traces follow moved parts**.
+- Wires and traces attached to a part follow it when it moves. Turn this off under **Edit > Traces and wires follow moved parts**.
+- **Ctrl+1** shows the schematic and **Ctrl+2** the PCB. The same parts stay selected.
 - Drag a selection box to the right to select what is fully inside it, or to the left to select everything it touches.
 - Click the same spot again to reach an object underneath.
-- **H** highlights a net, **M** measures a distance, and **F2** lists all shortcuts.
+- **H** highlights a net, **G** and **U** change the PCB grid and units, **M** measures on the PCB, and **F2** lists all shortcuts.
 - The library footprints are generic. Compare them with the datasheet of the part you will buy.
 - This version does not export manufacturing files yet.

@@ -29,6 +29,7 @@ def touches_something(sch: Schematic, p: Point) -> bool:
 
 class SheetSelectTool(SelectTool):
     canvas: SheetCanvas
+    _last: tuple[object, sheet_ops.SheetChanges] | None = None
 
     def _drag_origin(self, e: ToolEvent) -> Point:
         for hit in self.canvas.hits(e.raw):
@@ -38,7 +39,12 @@ class SheetSelectTool(SelectTool):
         return self.canvas.to_grid(e.raw)
 
     def _moved(self, dx: int, dy: int) -> sheet_ops.SheetChanges:
-        return sheet_ops.move(self.model.design, self.model.selection, dx, dy, self.state.follow)
+        # Keeping wires attached takes a while on large sheets, so only work it out for new places.
+        design = self.model.design
+        key = (id(design), design.revision, frozenset(self.model.selection), dx, dy, self.state.follow)
+        if self._last is None or self._last[0] != key:
+            self._last = (key, sheet_ops.move(design, self.model.selection, dx, dy, self.state.follow))
+        return self._last[1]
 
     def _run_move(self, label: str, dx: int, dy: int) -> None:
         self.model.rearrange(label, lambda: self._moved(dx, dy))

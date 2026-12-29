@@ -256,9 +256,9 @@ def _with_followers(
         result.pop(key, None)
         if key in sch.objects:
             result[key] = None
+    allowed = _wrong_joins(_preview(sch, result), group_of) if links else 0
     for key, start, end, horizontal in links:
         best: tuple[int, SheetChanges] | None = None
-        allowed = _wrong_joins(_preview(sch, result), group_of)
         for path in _paths(start, end, horizontal):
             drawn = list(add_wires(path).values())
             candidate = {**result}
@@ -271,7 +271,7 @@ def _with_followers(
             if wrong <= allowed:
                 break
         assert best
-        result = best[1]
+        allowed, result = best
     return result
 
 
