@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QComboBox, QInputDialog, QLineEdit, QWidget
@@ -70,6 +70,28 @@ class LengthEdit(CommitEdit):
         self.show_text(self.state.fmt(value))
         if value != old:
             self.changed.emit(value)
+
+
+class ChoiceCombo(QComboBox):
+    """Chooses one of several Python values.
+
+    The values stay in Python: Qt would hand an enum member back as plain text.
+    """
+
+    picked = Signal(object)
+
+    def __init__(self, options: Mapping[str, object], current: object = None) -> None:
+        super().__init__()
+        self.values = list(options.values())
+        self.addItems(list(options))
+        self.show_value(current)
+        self.activated.connect(lambda i: self.picked.emit(self.values[i]))
+
+    def show_value(self, value: object) -> None:
+        self.setCurrentIndex(self.values.index(value) if value in self.values else -1)
+
+    def wheelEvent(self, event) -> None:
+        event.ignore()  # scrolling a panel must not change values
 
 
 class NetCombo(QComboBox):

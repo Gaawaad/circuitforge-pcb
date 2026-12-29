@@ -352,7 +352,7 @@ def test_part_properties(sh):
     assert sh.part("Q7") and "reference" in sh.w.hint.text().lower()
     panel = sh.ws.properties
     combo = panel.findChild(QComboBox, "Footprint")
-    index = combo.findData("TO-92_Wide")
+    index = combo.values.index("TO-92_Wide")
     combo.setCurrentIndex(index)
     combo.activated.emit(index)
     sh.settle()

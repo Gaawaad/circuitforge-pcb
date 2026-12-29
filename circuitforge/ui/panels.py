@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QColorDialog,
-    QComboBox,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -48,7 +47,7 @@ from ..core.model import (
 from .render import Renderer, View
 from .state import LAYERS, AppState
 from .theme import Palette
-from .widgets import CommitEdit, LengthEdit, NetCombo, ask_new_net, plural
+from .widgets import ChoiceCombo, CommitEdit, LengthEdit, NetCombo, ask_new_net, plural
 
 ID_ROLE = Qt.ItemDataRole.UserRole
 
@@ -539,13 +538,10 @@ class FormPanel(QScrollArea):
         self._form.addRow(name, edit)
         return edit
 
-    def _choice(self, name: str, options: dict[str, object], current: object, apply: Callable) -> QComboBox:
-        combo = QComboBox()
+    def _choice(self, name: str, options: dict[str, object], current: object, apply: Callable) -> ChoiceCombo:
+        combo = ChoiceCombo(options, current)
         combo.setObjectName(name)
-        for text, data in options.items():
-            combo.addItem(text, data)
-        combo.setCurrentIndex(next((i for i, v in enumerate(options.values()) if v == current), -1))
-        combo.activated.connect(lambda i: apply(combo.itemData(i)))
+        combo.picked.connect(apply)
         self._form.addRow(name, combo)
         return combo
 

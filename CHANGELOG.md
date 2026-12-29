@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Fixed the error "'str' object has no attribute 'value'". It appeared after choosing an entry from the Layer, Corners or Units list in the PCB toolbar, or changing the side of a part or the layer of a trace in the Properties panel. Versions 1.0.0 and 1.1.0 are affected.
+- Added tests that operate every list, button and tree in both workspaces
+
 ## 1.1.0
 
 Adds the schematic editor.

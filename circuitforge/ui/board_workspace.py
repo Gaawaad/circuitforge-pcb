@@ -30,7 +30,7 @@ from .tools import (
     ViaTool,
     insert_corner,
 )
-from .widgets import ask_new_net, value_combo
+from .widgets import ChoiceCombo, ask_new_net, value_combo
 from .workspace import Workspace
 
 if TYPE_CHECKING:
@@ -125,10 +125,9 @@ class BoardWorkspace(Workspace):
             widget.setProperty("role", "muted")
             bar.addWidget(widget)
 
-        self.layer_combo = QComboBox(toolTip="Copper layer to work on (PgUp, PgDown)")
-        for layer in Layer:
-            self.layer_combo.addItem(layer.label, layer)
-        self.layer_combo.activated.connect(lambda i: self.set_layer(self.layer_combo.itemData(i)))
+        self.layer_combo = ChoiceCombo({layer.label: layer for layer in Layer})
+        self.layer_combo.setToolTip("Copper layer to work on (PgUp, PgDown)")
+        self.layer_combo.picked.connect(self.set_layer)
         label("Layer")
         bar.addWidget(self.layer_combo)
 
@@ -162,10 +161,9 @@ class BoardWorkspace(Workspace):
         label("Via")
         bar.addWidget(self.via_combo)
 
-        self.corner_combo = QComboBox(toolTip="How traces turn corners")
-        for mode in CornerMode:
-            self.corner_combo.addItem(mode.value, mode)
-        self.corner_combo.activated.connect(lambda i: state.set_option(corner_mode=self.corner_combo.itemData(i)))
+        self.corner_combo = ChoiceCombo({mode.value: mode for mode in CornerMode})
+        self.corner_combo.setToolTip("How traces turn corners")
+        self.corner_combo.picked.connect(lambda mode: state.set_option(corner_mode=mode))
         label("Corners")
         bar.addWidget(self.corner_combo)
 
@@ -175,19 +173,18 @@ class BoardWorkspace(Workspace):
         label("Grid")
         bar.addWidget(self.grid_combo)
 
-        self.unit_combo = QComboBox(toolTip="Display units (U)")
-        for unit in Unit:
-            self.unit_combo.addItem(unit.value, unit)
-        self.unit_combo.activated.connect(lambda i: state.set_option(units=self.unit_combo.itemData(i)))
+        self.unit_combo = ChoiceCombo({unit.value: unit for unit in Unit})
+        self.unit_combo.setToolTip("Display units (U)")
+        self.unit_combo.picked.connect(lambda unit: state.set_option(units=unit))
         label("Units")
         bar.addWidget(self.unit_combo)
         self.window.addToolBar(bar)
 
     def refresh(self) -> None:
         state = self.state
-        self.layer_combo.setCurrentIndex(self.layer_combo.findData(state.active_layer))
-        self.corner_combo.setCurrentIndex(self.corner_combo.findData(state.corner_mode))
-        self.unit_combo.setCurrentIndex(self.unit_combo.findData(state.units))
+        self.layer_combo.show_value(state.active_layer)
+        self.corner_combo.show_value(state.corner_mode)
+        self.unit_combo.show_value(state.units)
         nets = [("(no net)", None), *((n.name, n.id) for n in state.board.nets)]
         if nets != [(self.net_combo.itemText(i), self.net_combo.itemData(i)) for i in range(self.net_combo.count())]:
             self.net_combo.clear()
