@@ -37,7 +37,7 @@ def _install_error_handler(window: MainWindow, log_file: Path) -> None:
         showing = True
         try:
             window.autosave()
-            window.messages.log_error(f"Unexpected error: {value}")
+            window.log_error(f"Unexpected error: {value}")
             box = QMessageBox(
                 QMessageBox.Icon.Critical,
                 APP_NAME,
@@ -88,9 +88,14 @@ def main(argv: list[str] | None = None) -> int:
             app.processEvents()
         if len(argv) > argv.index("--smoke-test") + 1:
             window.grab().save(argv[argv.index("--smoke-test") + 1])
-        ok = not window.canvas.grab().isNull() and not window.state.issues and window.state.board.traces
+        drawn = not window.pcb.canvas.grab().isNull() and bool(window.state.board.traces) and not window.state.issues
+        window.show_workspace("schematic")
+        for _ in range(10):
+            app.processEvents()
+        sheet = window.state.sheet
+        ok = drawn and not window.sheet.canvas.grab().isNull() and sheet.design.wires and not sheet.erc.issues
         print("smoke test", "passed" if ok else "FAILED")
-        window.state.doc.mark_saved()
+        window.state.mark_saved()
         window.close()
         return 0 if ok else 1
     if files:

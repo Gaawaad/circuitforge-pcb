@@ -87,6 +87,12 @@ def add_label(position: Point, text: str, rotation: int = 0) -> SheetChanges:
     return {label.id: label}
 
 
+def set_label(sch: Schematic, key: str, text: str) -> SheetChanges:
+    label = sch.objects[key]
+    assert isinstance(label, Label)
+    return {key: replace(label, text=clean_name(text))}
+
+
 def toggle_junction(sch: Schematic, position: Point) -> SheetChanges:
     if found := [j.id for j in sch.junctions if j.position == position]:
         return dict.fromkeys(found)

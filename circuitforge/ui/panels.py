@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal, SignalInstance
 from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -487,10 +487,10 @@ class MessagesPanel(QTreeWidget):
         QApplication.clipboard().setText("\n".join(f"{r.text(0)}\t{r.text(1)}" for r in rows if r))
 
 
-class PropertiesPanel(QScrollArea):
-    """Edits the selected objects, or the board when nothing is selected."""
+class FormPanel(QScrollArea):
+    """A form about the selection that is rebuilt whenever something changes."""
 
-    def __init__(self, state: AppState) -> None:
+    def __init__(self, state: AppState, signals: Iterable[SignalInstance]) -> None:
         super().__init__()
         self.state = state
         self.setWidgetResizable(True)
@@ -499,9 +499,20 @@ class PropertiesPanel(QScrollArea):
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self.rebuild)
         self._form: QFormLayout
-        for signal in (state.boardChanged, state.selectionChanged, state.optionsChanged, state.projectChanged):
+        for signal in signals:
             signal.connect(self._timer.start)
         self.rebuild()
+
+    def rebuild(self) -> None:
+        body = QWidget()
+        self._form = QFormLayout(body)
+        self._form.setContentsMargins(10, 10, 10, 10)
+        self._form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self._fill()
+        self.setWidget(body)
+
+    def _fill(self) -> None:
+        raise NotImplementedError
 
     # form helpers
 
@@ -543,6 +554,28 @@ class PropertiesPanel(QScrollArea):
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._form.addRow(name, label)
 
+    def _table(self, rows: int, headers: list[str], stretch: int) -> QTableWidget:
+        table = QTableWidget(rows, len(headers))
+        table.setHorizontalHeaderLabels(headers)
+        table.verticalHeader().hide()
+        table.setShowGrid(False)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        for column in range(len(headers)):
+            mode = QHeaderView.ResizeMode.Stretch if column == stretch else QHeaderView.ResizeMode.ResizeToContents
+            table.horizontalHeader().setSectionResizeMode(column, mode)
+        table.setMinimumHeight(min(420, 32 * (rows + 1)))
+        return table
+
+
+class PropertiesPanel(FormPanel):
+    """Edits the selected objects, or the board when nothing is selected."""
+
+    def __init__(self, state: AppState) -> None:
+        super().__init__(
+            state, (state.boardChanged, state.selectionChanged, state.optionsChanged, state.projectChanged)
+        )
+
     def _edit(self, label: str, obj, **changes) -> None:
         current = self.state.board.objects.get(obj.id)
         if current is not None:
@@ -551,11 +584,7 @@ class PropertiesPanel(QScrollArea):
 
     # content
 
-    def rebuild(self) -> None:
-        body = QWidget()
-        self._form = QFormLayout(body)
-        self._form.setContentsMargins(10, 10, 10, 10)
-        self._form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    def _fill(self) -> None:
         objects = [o for k in self.state.selection if (o := self.state.board.objects.get(k)) is not None]
         if not objects:
             self._board()
@@ -573,7 +602,6 @@ class PropertiesPanel(QScrollArea):
                 self._outline(obj)
         else:
             self._several(objects)
-        self.setWidget(body)
 
     def _board(self) -> None:
         info: BoardInfo = self.state.board.info
@@ -672,17 +700,10 @@ class PropertiesPanel(QScrollArea):
         numbers = comp.footprint.pad_numbers
         if not numbers:
             return
-        table = QTableWidget(len(numbers), 3)
+        if comp.symbol:
+            self._info("Schematic", "Has a symbol. Connections come from the schematic at the next update.")
+        table = self._table(len(numbers), ["Pad", "Name", "Net"], 2)
         table.setObjectName("Pads")
-        table.setHorizontalHeaderLabels(["Pad", "Name", "Net"])
-        table.verticalHeader().hide()
-        table.setShowGrid(False)
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        header = table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         names = {p.number: p.name for p in comp.footprint.pads if p.kind is not PadKind.HOLE}
         if not any(names.values()):
             table.hideColumn(1)
@@ -696,7 +717,6 @@ class PropertiesPanel(QScrollArea):
             row = numbers.index(state.focus_pad[1])
             table.selectRow(row)
             QTimer.singleShot(0, table, lambda: table.scrollTo(table.model().index(row, 0)))
-        table.setMinimumHeight(min(420, 32 * (len(numbers) + 1)))
         self._form.addRow(table)
 
     def _assign(self, comp_id: str, number: str, net: str | None) -> None:

@@ -1,15 +1,14 @@
-"""The board canvas: view control, picking, snapping and tool dispatch."""
+"""The board canvas: picking, snapping and painting."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QPaintEvent, QPen, QPixmap, QWheelEvent
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtCore import QLineF, QPoint, QPointF
+from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen, QPixmap
 
 from ..core.geometry import (
+    BBox,
     Point,
     Shape,
     bbox_contains,
@@ -20,24 +19,12 @@ from ..core.geometry import (
     polygon_area,
 )
 from ..core.model import Changes, Component, Layer, Outline, Pad, PadKind, Trace, Via
-from .render import Renderer, View
+from .base_canvas import BaseCanvas
+from .render import Renderer
 from .state import AppState
-from .tools import SelectTool, Tool
 
 SNAP_PIXELS = 11
 PICK_PIXELS = 4
-
-
-@dataclass(slots=True)
-class ToolEvent:
-    raw: Point  # exact cursor position
-    point: Point  # snapped to copper anchors, else to the grid
-    screen: QPointF
-    modifiers: Qt.KeyboardModifier
-
-    @property
-    def extend(self) -> bool:
-        return bool(self.modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier))
 
 
 @dataclass(slots=True)
@@ -46,107 +33,32 @@ class Hit:
     pad: Pad | None = None
 
 
-class BoardCanvas(QWidget):
-    cursorMoved = Signal(object, object)  # snapped point, reference point or None
-    toolChanged = Signal(str)
-    menuRequested = Signal(object, object)  # ToolEvent, global position
-
+class BoardCanvas(BaseCanvas):
     def __init__(self, state: AppState, renderer: Renderer) -> None:
-        super().__init__()
-        self.state = state
         self.renderer = renderer
-        self.view = View()
-        self.setMouseTracking(True)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setMinimumSize(320, 240)
-        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
-        self.setAccessibleName("Board canvas")
-        self.ask: Callable[[str, str], bool] = self._ask
-        self._static: QPixmap | None = None
-        self._static_key: object = None
-        self._style_serial = 0
-        self._pan_from: QPointF | None = None
-        self._pan_moved = False
-        self._space = False
-        self._fit_pending = True
         self._anchors: tuple[int, list[tuple[Point, frozenset[Layer]]]] = (-1, [])
-        self._last_screen = QPointF(0, 0)
-        self.tool: Tool = SelectTool(self)
-        self.setCursor(self.tool.cursor)
+        super().__init__(state, state, renderer.palette)
+        self.setAccessibleName("Board canvas")
         for signal in (state.boardChanged, state.analysisChanged, state.selectionChanged, state.optionsChanged):
             signal.connect(self.update)
         state.viewChanged.connect(self.restyle)
-        state.projectChanged.connect(self._project_changed)
 
-    def _ask(self, title: str, question: str) -> bool:
-        return QMessageBox.question(self, title, question) == QMessageBox.StandardButton.Yes
-
-    def _project_changed(self) -> None:
+    def reset(self) -> None:
         self._anchors = (-1, [])
         self.renderer.forget_missing(self.state.board)
-        self.restyle()
-        self.set_tool(SelectTool(self))
-        self.zoom_fit()
+        super().reset()
 
-    def restyle(self) -> None:
-        self._style_serial += 1
-        self.update()
+    def deselect(self) -> None:
+        super().deselect()
+        if self.state.highlight_net:
+            self.state.set_highlight(None)
 
-    # -- tools ------------------------------------------------------------
+    def content_box(self) -> BBox:
+        return self.state.board.bbox() or (0, 0, 100_000_000, 80_000_000)
 
-    def set_tool(self, tool: Tool) -> None:
-        self.tool.cancel()
-        self.tool = tool
-        self.setCursor(tool.cursor)
-        self.toolChanged.emit(tool.name)
-        self.update()
-
-    def escape(self) -> None:
-        """Cancel the current action; a second press leaves the tool, a third deselects."""
-        if self.tool.cancel():
-            self.update()
-        elif not isinstance(self.tool, SelectTool):
-            self.set_tool(SelectTool(self))
-        else:
-            self.state.select(())
-            if self.state.highlight_net:
-                self.state.set_highlight(None)
-
-    # -- view -------------------------------------------------------------
-
-    def zoom_fit(self) -> None:
-        if self.width() < 50 or not self.isVisible():
-            self._fit_pending = True
-            return
-        self._fit_pending = False
-        self.view.fit(self.state.board.bbox() or (0, 0, 100_000_000, 80_000_000), self.width(), self.height())
-        self.update()
-
-    def zoom(self, factor: float, at: QPointF | None = None) -> None:
-        self.view.zoom_at(at or QPointF(self.width() / 2, self.height() / 2), factor)
-        self.update()
-
-    def show_objects(self, ids: tuple[str, ...], location: Point | None = None) -> None:
-        """Bring objects into view, zooming only as far as is useful."""
-        box = self.state.board.bbox(ids) if ids else None
-        if location:
-            box = (location[0], location[1], location[0], location[1])
-        if box is None:
-            return
-        pad = 6_000_000
-        self.view.fit((box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad), self.width(), self.height())
-        self.update()
-
-    def showEvent(self, _event) -> None:
-        if self._fit_pending:
-            self.zoom_fit()
-
-    def resizeEvent(self, event) -> None:
-        if self._fit_pending:
-            self.zoom_fit()
-        elif event.oldSize().isValid():
-            self.view.x += (event.size().width() - event.oldSize().width()) / 2
-            self.view.y += (event.size().height() - event.oldSize().height()) / 2
+    def show_objects(self, ids: tuple[str, ...]) -> None:
+        if ids and (box := self.state.board.bbox(ids)):
+            self.show_box(box)
 
     # -- snapping and picking ---------------------------------------------
 
@@ -248,99 +160,6 @@ class BoardCanvas(QWidget):
         found.sort(key=lambda f: f[0] is None)
         return found[0] if found else None
 
-    # -- events -----------------------------------------------------------
-
-    def _event(self, event: QMouseEvent) -> ToolEvent:
-        raw = self.view.to_board(event.position())
-        return ToolEvent(raw, self.snap_point(raw), event.position(), event.modifiers())
-
-    def mousePressEvent(self, event: QMouseEvent) -> None:
-        self.setFocus(Qt.FocusReason.MouseFocusReason)
-        button = event.button()
-        pan = button in (Qt.MouseButton.MiddleButton, Qt.MouseButton.RightButton)
-        if pan or (button == Qt.MouseButton.LeftButton and self._space):
-            self._pan_from, self._pan_moved = event.position(), False
-        elif button == Qt.MouseButton.LeftButton:
-            self.tool.press(self._event(event))
-            self.update()
-
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        self._last_screen = event.position()
-        if self._pan_from is not None:
-            delta = event.position() - self._pan_from
-            if self._pan_moved or delta.manhattanLength() > 4:
-                if not self._pan_moved:
-                    self._pan_moved = True
-                    self.setCursor(Qt.CursorShape.ClosedHandCursor)
-                self.view.x += delta.x()
-                self.view.y += delta.y()
-                self._pan_from = event.position()
-                self.update()
-            return
-        e = self._event(event)
-        self.tool.move(e)
-        self.cursorMoved.emit(self.tool.cursor_point(e), self.tool.reference_point())
-        self.update()
-
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        if self._pan_from is not None and event.button() != Qt.MouseButton.NoButton:
-            moved, self._pan_from = self._pan_moved, None
-            self.setCursor(self.tool.cursor)
-            if event.button() == Qt.MouseButton.RightButton and not moved and not self.tool.busy:
-                self.menuRequested.emit(self._event(event), event.globalPosition().toPoint())
-            return
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.tool.release(self._event(event))
-            self.update()
-
-    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton and not self._space:
-            self.tool.double_click(self._event(event))
-            self.update()
-        else:
-            self.mousePressEvent(event)
-
-    def wheelEvent(self, event: QWheelEvent) -> None:
-        pixels, angle = event.pixelDelta(), event.angleDelta()
-        if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-            self.view.x += (angle.y() or angle.x()) / 2
-        elif (
-            not pixels.isNull()
-            and event.phase() != Qt.ScrollPhase.NoScrollPhase
-            and not (event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-        ):
-            self.view.x += pixels.x()  # two-finger scrolling pans
-            self.view.y += pixels.y()
-        else:
-            self.view.zoom_at(event.position(), 1.0015 ** angle.y())
-        self.update()
-
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
-            self._space = True
-            self.setCursor(Qt.CursorShape.OpenHandCursor)
-        elif not self.tool.key(event.key()):
-            super().keyPressEvent(event)
-        self.update()
-
-    def keyReleaseEvent(self, event: QKeyEvent) -> None:
-        if event.key() == Qt.Key.Key_Space and not event.isAutoRepeat():
-            self._space = False
-            self.setCursor(self.tool.cursor)
-        else:
-            super().keyReleaseEvent(event)
-
-    def focusOutEvent(self, event) -> None:
-        self._space = False
-        self.setCursor(self.tool.cursor)
-        super().focusOutEvent(event)
-
-    def leaveEvent(self, _event: QEvent) -> None:
-        self.cursorMoved.emit(None, None)
-
-    def cursor_board_point(self) -> Point:
-        return self.view.to_board(self._last_screen)
-
     # -- painting ---------------------------------------------------------
 
     def _paint_static(self, hidden: Changes) -> QPixmap:
@@ -432,26 +251,6 @@ class BoardCanvas(QWidget):
         elif isinstance(new, Trace) and isinstance(old, Trace):
             return new.start if at == old.start else new.end
         return at
-
-    # -- helpers for tools ------------------------------------------------
-
-    def label(self, p: QPainter, at: QPointF, text: str, color: str | None = None) -> None:
-        """A small readable text box near the cursor."""
-        theme = self.renderer.palette.theme
-        metrics = p.fontMetrics()
-        rows = text.split("\n")
-        w = max(metrics.horizontalAdvance(r) for r in rows) + 14
-        h = metrics.height() * len(rows) + 8
-        x = min(at.x() + 16, self.width() - w - 4)
-        y = min(at.y() + 16, self.height() - h - 4)
-        p.save()
-        p.setPen(QPen(QColor(color or theme.border), 1))
-        p.setBrush(QColor(theme.panel))
-        rect = QRectF(x, y, w, h)
-        p.drawRoundedRect(rect, 4, 4)
-        p.setPen(QColor(color or theme.text))
-        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
-        p.restore()
 
     def selection_in(self, a: Point, b: Point) -> set[str]:
         """Objects in a window: enclosed when dragged rightwards, touched otherwise."""

@@ -16,8 +16,9 @@ from circuitforge.core.library import builtin_library
 from circuitforge.core.model import Component, Layer
 from circuitforge.core.routing import CornerMode
 from circuitforge.core.units import Unit, mil, mm
+from circuitforge.ui.board_workspace import TOOLS
 from circuitforge.ui.dialogs import GuideDialog, NewProjectDialog, StartDialog, guide_text, name_problem
-from circuitforge.ui.main_window import TOOLS, MainWindow
+from circuitforge.ui.main_window import MainWindow
 from circuitforge.ui.tools import PlaceTool, RouteTool, SelectTool
 
 LEFT, RIGHT, MIDDLE = Qt.MouseButton.LeftButton, Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton
@@ -42,7 +43,7 @@ class Driver:
 
     state = property(lambda self: self.w.state)
     board = property(lambda self: self.w.state.board)
-    canvas = property(lambda self: self.w.canvas)
+    canvas = property(lambda self: self.w.pcb.canvas)
 
     def settle(self):
         for _ in range(4):
@@ -84,7 +85,7 @@ class Driver:
         return p.center[0] / 1e6, p.center[1] / 1e6
 
     def field(self, name, text):
-        edit = self.w.properties.findChild(QLineEdit, name)
+        edit = self.w.pcb.properties.findChild(QLineEdit, name)
         assert edit is not None, name
         edit.setFocus()
         edit.selectAll()
@@ -93,9 +94,9 @@ class Driver:
         self.settle()
 
     def place(self, name, x, y):
-        self.w.library.search.setText(name)
-        assert self.w.library.current().name == name
-        self.w.library.button.click()
+        self.w.pcb.library.search.setText(name)
+        assert self.w.pcb.library.current().name == name
+        self.w.pcb.library.button.click()
         self.click(x, y)
         self.key(Qt.Key.Key_Escape)
 
@@ -107,7 +108,7 @@ def ui(app, tmp_path, monkeypatch):
     driver = Driver(tmp_path)
     yield driver
     assert not errors, errors
-    driver.state.doc.mark_saved()
+    driver.state.mark_saved()
     driver.w.close()
     driver.w.deleteLater()
 
@@ -116,6 +117,7 @@ def test_the_version_1_acceptance_workflow(ui, tmp_path):
     """Create, outline, place, assign nets, route with a via, save, reopen."""
     path = tmp_path / "demo" / "demo.cforge"
     assert ui.w.create_project(path, None)
+    ui.w.show_workspace("pcb")
     ui.canvas.view.fit((0, 0, mm(60), mm(40)), ui.canvas.width(), ui.canvas.height())
 
     ui.key(Qt.Key.Key_B)
@@ -167,7 +169,7 @@ def test_the_version_1_acceptance_workflow(ui, tmp_path):
 
 
 def test_place_rotate_flip_undo(ui):
-    ui.w.place_footprint(builtin_library()["SOIC-8"])
+    ui.w.pcb.place_footprint(builtin_library()["SOIC-8"])
     assert isinstance(ui.canvas.tool, PlaceTool)
     ui.hover(20, 20)
     ui.key(Qt.Key.Key_R)
@@ -352,7 +354,7 @@ def test_properties_edit_component(ui):
     assert (r.value, r.position, r.rotation) == ("4k7", (mm(25.4), mm(20)), 45)
     ui.field("X", "rubbish")
     assert ui.part("R7") == r and "not a length" in ui.w.hint.text()
-    side = ui.w.properties.findChild(QComboBox, "Side")
+    side = ui.w.pcb.properties.findChild(QComboBox, "Side")
     side.setCurrentIndex(1)
     side.activated.emit(1)
     ui.settle()
@@ -363,7 +365,7 @@ def test_properties_edit_component(ui):
     net, changes = ops.create_net(ui.board, "GND")
     ui.state.run("Net", changes)
     ui.settle()
-    combo = ui.w.properties.findChild(QTableWidget, "Pads").cellWidget(0, 2)
+    combo = ui.w.pcb.properties.findChild(QTableWidget, "Pads").cellWidget(0, 2)
     index = combo.findText("GND")
     combo.setCurrentIndex(index)
     combo.activated.emit(index)
@@ -460,14 +462,14 @@ def test_units_grid_and_width_controls(ui):
     assert ui.state.units is Unit.MIL
     ui.key(Qt.Key.Key_G)
     assert ui.state.grid == mil(25)
-    ui.w.width_combo.setEditText("0.3mm")
-    QTest.keyClick(ui.w.width_combo.lineEdit(), Qt.Key.Key_Return)
+    ui.w.pcb.width_combo.setEditText("0.3mm")
+    QTest.keyClick(ui.w.pcb.width_combo.lineEdit(), Qt.Key.Key_Return)
     assert ui.state.trace_width == mm(0.3)
-    ui.w.via_combo.setEditText("0.4 / 0.8")
-    QTest.keyClick(ui.w.via_combo.lineEdit(), Qt.Key.Key_Return)
+    ui.w.pcb.via_combo.setEditText("0.4 / 0.8")
+    QTest.keyClick(ui.w.pcb.via_combo.lineEdit(), Qt.Key.Key_Return)
     assert ui.state.via_size == (mm(0.8), mm(0.4))
-    ui.w.via_combo.setEditText("40/20")
-    QTest.keyClick(ui.w.via_combo.lineEdit(), Qt.Key.Key_Return)
+    ui.w.pcb.via_combo.setEditText("40/20")
+    QTest.keyClick(ui.w.pcb.via_combo.lineEdit(), Qt.Key.Key_Return)
     assert ui.state.via_size == (mil(40), mil(20))
     ui.key(Qt.Key.Key_W)
     assert ui.state.trace_width == mil(12)
@@ -476,10 +478,10 @@ def test_units_grid_and_width_controls(ui):
 def test_typing_in_a_field_does_not_trigger_shortcuts(ui):
     ui.place("R_0805", 20, 20)
     ui.settle()
-    ui.w.library.search.setFocus()
-    ui.w.library.search.clear()
-    QTest.keyClicks(ui.w.library.search, "rfx")
-    assert ui.w.library.search.text() == "rfx"
+    ui.w.pcb.library.search.setFocus()
+    ui.w.pcb.library.search.clear()
+    QTest.keyClicks(ui.w.pcb.library.search, "rfx")
+    assert ui.w.pcb.library.search.text() == "rfx"
     assert ui.part("R1").rotation == 0 and isinstance(ui.canvas.tool, SelectTool)
 
 
@@ -490,7 +492,7 @@ def test_issues_can_be_shown(ui):
     ui.click(*ui.pad("R1.2"))
     ui.click(*ui.pad("R2.1"))
     issue = next(i for i in ui.state.issues if i.code == "unrouted")
-    ui.w._show_issue(issue)
+    ui.w.pcb.show_issue(issue)
     assert ui.state.selection == {ui.part("R1").id, ui.part("R2").id}
 
 
@@ -510,7 +512,7 @@ def test_autosave_and_recovery(ui, app, tmp_path):
         (tmp_path / "recovery" / "bad.recovery").write_text("{", encoding="utf-8")
         assert other.w.recovery.find() == []
     finally:
-        other.state.doc.mark_saved()
+        other.state.mark_saved()
         other.w.close()
     assert not other.w.recovery.file.exists()
 
@@ -553,12 +555,12 @@ def test_every_tool_and_menu_action_runs(ui):
     ui.w.open_example()
     ui.settle()
     for key in TOOLS:
-        ui.w.use_tool(key)
+        ui.w.pcb.use_tool(key)
         ui.click(20, 20)
         ui.canvas.grab()
         ui.canvas.escape()
     skip = {"new", "open", "save", "save_as", "quit", "new_net", "guide", "shortcuts", "about", "example"}
-    ui.w.use_tool("select")
+    ui.w.pcb.use_tool("select")
     for name, action in ui.w.actions_.items():
         if name not in skip:
             ui.state.select([ui.board.components[0].id] if ui.board.components else [])

@@ -234,6 +234,6 @@ class Schematic(ObjectStore):
 
 def label_end(label: Label) -> Point:
     """Far end of the label text, estimated from its length."""
-    length = max(1, len(label.text)) * mm(1.15) + mm(1.5)
+    length = max(1, len(label.text)) * mm(1.1) + mm(0.8)
     dx, dy = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[label.rotation]
     return (label.position[0] + dx * length, label.position[1] + dy * length)

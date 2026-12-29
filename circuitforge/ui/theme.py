@@ -29,6 +29,7 @@ class Theme:
     grid: str
     selection: str
     layers: dict[str, str]
+    sheet: dict[str, str]  # schematic colours
 
 
 DARK = Theme(
@@ -59,6 +60,19 @@ DARK = Theme(
         "rats": "#7fd6e8",
         "grid": "#2b3340",
     },
+    sheet={
+        "paper": "#141920",
+        "frame": "#3d4757",
+        "body": "#e0a35c",
+        "fill": "#1d242e",
+        "pin": "#c9d1dc",
+        "text": "#dfe4ec",
+        "name": "#8fc7d8",
+        "wire": "#58c98b",
+        "label": "#e9e08a",
+        "power": "#e87f7f",
+        "mark": "#8fa3ff",
+    },
 )
 LIGHT = Theme(
     name="light",
@@ -87,6 +101,19 @@ LIGHT = Theme(
         "outline": "#8a6d00",
         "rats": "#0a7f96",
         "grid": "#d3d9e0",
+    },
+    sheet={
+        "paper": "#fdfdfb",
+        "frame": "#a9b2be",
+        "body": "#9a4b12",
+        "fill": "#fff8e6",
+        "pin": "#39424f",
+        "text": "#1d232c",
+        "name": "#1b6f86",
+        "wire": "#157a45",
+        "label": "#7a6400",
+        "power": "#b32626",
+        "mark": "#3b4fc4",
     },
 )
 THEMES = {"dark": DARK, "light": LIGHT}
@@ -232,6 +259,24 @@ ICONS: dict[str, Callable[[QPainter], None]] = {
         _circle(12, 3, 1.6, True),
         _circle(17, 20, 1.6, True),
         _circle(4, 9, 1.6, True),
+    ),
+    "wire": _all(_circle(4, 18, 2, True), _lines((4, 18), (12, 18), (12, 6), (20, 6)), _circle(20, 6, 2, True)),
+    "label": _all(_lines((3, 12), (8, 7), (21, 7), (21, 17), (8, 17), (3, 12)), _circle(8.5, 12, 1.2, True)),
+    "junction": _all(_lines((3, 12), (21, 12)), _lines((12, 3), (12, 21)), _circle(12, 12, 3.2, True)),
+    "no_connect": _all(_lines((6, 6), (18, 18)), _lines((18, 6), (6, 18))),
+    "power": _all(
+        _lines((12, 3), (12, 11)), _lines((4, 11), (20, 11)), _lines((7, 15), (17, 15)), _lines((10, 19), (14, 19))
+    ),
+    "symbol": _all(_lines((3, 12), (7, 12)), _rect(7, 8, 10, 8), _lines((17, 12), (21, 12))),
+    "annotate": _all(_rect(4, 13, 16, 7), _lines((9, 4), (11, 3), (11, 10)), _lines((9, 10), (13, 10))),
+    "update_pcb": _all(
+        _rect(3, 4, 9, 7), _rect(12, 14, 9, 6), _lines((16.5, 4.5), (16.5, 11)), _arrow((16.5, 12), 270)
+    ),
+    "rules": _all(
+        _lines((4, 7), (6, 9), (9, 4)),
+        _lines((12, 7), (20, 7)),
+        _lines((4, 17), (6, 19), (9, 14)),
+        _lines((12, 17), (20, 17)),
     ),
     "measure": _all(
         _lines((3, 16), (16, 3), (21, 8), (8, 21), (3, 16)),

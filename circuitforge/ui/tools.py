@@ -18,7 +18,8 @@ from ..core.model import Changes, Component, FootprintDef, Layer, Outline, Trace
 from ..core.routing import ObstacleMap, corner_path, path_shapes
 
 if TYPE_CHECKING:
-    from .canvas import BoardCanvas, ToolEvent
+    from .base_canvas import ToolEvent
+    from .canvas import BoardCanvas
 
 CLOSE_PIXELS = 10
 
@@ -31,6 +32,7 @@ class Tool:
     def __init__(self, canvas: BoardCanvas) -> None:
         self.canvas = canvas
         self.state = canvas.state
+        self.model = canvas.model
         self.preview: Changes = {}
 
     @property
@@ -68,7 +70,7 @@ class Tool:
     # shared drawing helpers
 
     def _color(self, role: str) -> QColor:
-        return QColor(getattr(self.canvas.renderer.palette.theme, role))
+        return QColor(getattr(self.canvas.palette_.theme, role))
 
     def _path(
         self,
@@ -121,24 +123,30 @@ class SelectTool(Tool):
             return
         hits = self.canvas.hits(e.raw)
         # The outline only moves when it was selected on purpose.
-        current = next((h for h in hits if h.id in self.state.selection), None)
+        current = next((h for h in hits if h.id in self.model.selection), None)
         target = current or (hits[0] if hits else None)
         self.was_selected = current is not None
         self.mode = "pressed" if target else "window"
         if target and not self.was_selected:
             pad = (target.id, target.pad.number) if target.pad else None
-            self.state.select(self.state.selection | {target.id} if e.extend else {target.id}, pad)
+            self.model.select(self.model.selection | {target.id} if e.extend else {target.id}, pad)
 
     def _drag_origin(self, e: ToolEvent) -> Point:
         """The point of the dragged group that lands on the grid."""
         hits = self.canvas.hits(e.raw)
         for hit in hits:
             obj = self.state.board.objects[hit.id]
-            if hit.id in self.state.selection and isinstance(obj, (Component, Via)):
+            if hit.id in self.model.selection and isinstance(obj, (Component, Via)):
                 return obj.position
-            if hit.id in self.state.selection and isinstance(obj, Trace):
+            if hit.id in self.model.selection and isinstance(obj, Trace):
                 return min((obj.start, obj.end), key=lambda q: dist(q, e.raw))
         return self.canvas.to_grid(e.raw)
+
+    def _moved(self, dx: int, dy: int) -> Changes:
+        return ops.move(self.state.board, self.model.selection, dx, dy, follow=self.state.follow)
+
+    def _run_move(self, label: str, dx: int, dy: int) -> None:
+        self.model.run(label, lambda: self._moved(dx, dy))
 
     def _delta(self) -> tuple[int, int]:
         assert self.start and self.now
@@ -156,13 +164,13 @@ class SelectTool(Tool):
             assert self.start
             if (e.screen - self.start.screen).manhattanLength() < 5:
                 return
-            outline_only = self.state.selection == {"outline"} and not self.was_selected
-            if outline_only or not self.state.selection:
+            outline_only = self.model.selection == {"outline"} and not self.was_selected
+            if outline_only or not self.model.selection:
                 return
             self.anchor = self._drag_origin(self.start)
             self.mode = "drag"
         if self.mode == "drag":
-            self.preview = ops.move(self.state.board, self.state.selection, *self._delta(), follow=self.state.follow)
+            self.preview = self._moved(*self._delta())
         elif self.mode == "corner":
             self.preview = self._corner_changes(e)
 
@@ -176,21 +184,18 @@ class SelectTool(Tool):
     def release(self, e: ToolEvent) -> None:
         self.now = e
         mode, self.mode, self.preview = self.mode, "", {}
-        state = self.state
+        state = self.model
         if self.start is None:
             return
         moved = (e.screen - self.start.screen).manhattanLength() >= 5
         if mode == "drag":
             delta = self._delta()
             count = len(state.selection)
-            state.run(
-                "Move" if count == 1 else f"Move {count} objects",
-                lambda: ops.move(state.board, state.selection, *delta, follow=state.follow),
-            )
+            self._run_move("Move" if count == 1 else f"Move {count} objects", *delta)
         elif mode == "corner" and moved:
             changed = self._corner_changes(e)["outline"]
             assert isinstance(changed, Outline)
-            state.run("Move outline corner", lambda: ops.set_outline(changed.points))
+            self.state.run("Move outline corner", lambda: ops.set_outline(changed.points))
         elif mode == "window":
             if moved:
                 found = self.canvas.selection_in(self.start.raw, e.raw)
@@ -204,7 +209,7 @@ class SelectTool(Tool):
     def _click_again(self, e: ToolEvent) -> None:
         """Click on something already selected: toggle, narrow down, or step to what lies beneath."""
         hits = self.canvas.hits(e.raw)
-        state = self.state
+        state = self.model
         index = next((i for i, h in enumerate(hits) if h.id in state.selection), None)
         if index is None:
             return

@@ -17,6 +17,7 @@ from ..core.model import Changes, IntegrityError, Layer, Net, Trace, Via
 from ..core.project import Project
 from ..core.routing import CornerMode
 from ..core.units import MAX_COORD, Unit, format_length, mil, mm, parse_length
+from .sheet_state import SheetState
 
 TRACE_WIDTHS = [mm(w) for w in (0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5, 2.0, 3.0)]
 TRACE_WIDTHS_MIL = [mil(w) for w in (6, 8, 10, 12, 16, 20, 25, 30, 40, 50, 80, 100)]
@@ -52,6 +53,7 @@ class AppState(QObject):
         self.settings = settings
         self.project = Project()
         self.doc = Document(self.project.board)
+        self.sheet = SheetState(self.project.schematic, self.message)
         self.path: Path | None = None
         self.display_name = "Untitled"
         self.conn = Connectivity()
@@ -79,10 +81,19 @@ class AppState(QObject):
 
     # -- project ----------------------------------------------------------
 
+    @property
+    def dirty(self) -> bool:
+        return self.doc.dirty or self.sheet.doc.dirty
+
+    def mark_saved(self) -> None:
+        self.doc.mark_saved()
+        self.sheet.doc.mark_saved()
+
     def open_project(self, project: Project, path: Path | None, name: str) -> None:
         self.project = project
         self.doc = Document(project.board)
         self.doc.on_change = self._board_changed
+        self.sheet.open(project.schematic)
         self.path = path
         self.display_name = name
         self.selection = set()

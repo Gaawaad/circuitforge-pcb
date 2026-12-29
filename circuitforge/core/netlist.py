@@ -173,8 +173,8 @@ def build_netlist(sch: Schematic) -> Netlist:
     used: set[str] = set()
     for net in groups.values():
         net.pins.sort(key=lambda r: (natural_key(r.symbol.ref), natural_key(r.pin.number), r.symbol.id))
-        power = sorted({s.value for s in net.power}, key=natural_key)
-        labels = sorted({x.text for x in net.labels} - set(power), key=natural_key)
+        power = sorted(sorted({s.value for s in net.power}), key=natural_key)
+        labels = sorted(sorted({x.text for x in net.labels} - set(power)), key=natural_key)
         net.names = power + labels
         if net.names:
             net.name, net.named = net.names[0], True
