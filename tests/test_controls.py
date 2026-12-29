@@ -10,7 +10,7 @@ from __future__ import annotations
 from enum import Enum
 
 import pytest
-from PySide6.QtWidgets import QComboBox, QDialog, QInputDialog, QMenu, QPushButton, QTreeWidget, QTreeWidgetItemIterator
+from PySide6.QtWidgets import QComboBox, QDialog, QInputDialog, QMenu, QPushButton, QTreeWidget
 from test_ui import app, ui  # noqa: F401
 
 from circuitforge.core import project
@@ -24,6 +24,20 @@ def pick(combo: QComboBox, index: int) -> None:
     """What a click on an entry of the open list does."""
     combo.setCurrentIndex(index)
     combo.activated.emit(index)
+
+
+def rows(tree: QTreeWidget) -> list:
+    """All items in order. (QTreeWidgetItemIterator crashes in Qt 6.8 once the tree is rebuilt.)"""
+    found = []
+
+    def walk(item) -> None:
+        found.append(item)
+        for i in range(item.childCount()):
+            walk(item.child(i))
+
+    for i in range(tree.topLevelItemCount()):
+        walk(tree.topLevelItem(i))
+    return found
 
 
 def check_types(state) -> None:
@@ -129,17 +143,11 @@ def test_every_button_and_tree_works(window, workspace):
     for tree in window.w.findChildren(QTreeWidget):
         if not tree.isVisible():
             continue
-        texts = []
-        walk = QTreeWidgetItemIterator(tree)
-        while walk.value():
-            texts.append(walk.value())
-            walk += 1
-        for row in range(len(texts)):
-            walk = QTreeWidgetItemIterator(tree)
-            walk += row
-            item = walk.value()
-            if item is None:
+        for row in range(len(rows(tree))):
+            now = rows(tree)  # clicking may rebuild the tree
+            if row >= len(now):
                 break
+            item = now[row]
             tree.setCurrentItem(item)
             tree.itemClicked.emit(item, 0)
             if tree is active.explorer:
