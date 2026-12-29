@@ -1,0 +1,312 @@
+"""Colours, application style and toolbar icons."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from PySide6.QtCore import QPointF, QRectF, QSettings, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap, QPolygonF
+from PySide6.QtWidgets import QApplication
+
+
+@dataclass(frozen=True)
+class Theme:
+    name: str
+    window: str
+    panel: str
+    field: str
+    text: str
+    muted: str
+    border: str
+    accent: str
+    accent_text: str
+    error: str
+    warning: str
+    canvas: str
+    board: str
+    grid: str
+    selection: str
+    layers: dict[str, str]
+
+
+DARK = Theme(
+    name="dark",
+    window="#1b1f27",
+    panel="#222732",
+    field="#161a21",
+    text="#dfe4ec",
+    muted="#8e98a8",
+    border="#343b48",
+    accent="#e08a3c",
+    accent_text="#14171c",
+    error="#ff6b6b",
+    warning="#f0b429",
+    canvas="#0f1217",
+    board="#171d25",
+    grid="#2b3340",
+    selection="#ffffff",
+    layers={
+        "top": "#d9474b",
+        "bottom": "#3f7fe0",
+        "through": "#cfa24a",
+        "silk_top": "#e9e6d8",
+        "silk_bottom": "#7fb5aa",
+        "text": "#c9d1dc",
+        "courtyard": "#8a6fd1",
+        "outline": "#f0cf5b",
+        "rats": "#7fd6e8",
+        "grid": "#2b3340",
+    },
+)
+LIGHT = Theme(
+    name="light",
+    window="#eef0f3",
+    panel="#f9fafb",
+    field="#ffffff",
+    text="#1d232c",
+    muted="#667080",
+    border="#cfd5dd",
+    accent="#b85f14",
+    accent_text="#ffffff",
+    error="#c62828",
+    warning="#a86400",
+    canvas="#dfe3e8",
+    board="#fbfcfd",
+    grid="#d3d9e0",
+    selection="#111111",
+    layers={
+        "top": "#c8323a",
+        "bottom": "#2563c4",
+        "through": "#a87a1c",
+        "silk_top": "#4b5563",
+        "silk_bottom": "#3d8479",
+        "text": "#2f3947",
+        "courtyard": "#7453c4",
+        "outline": "#8a6d00",
+        "rats": "#0a7f96",
+        "grid": "#d3d9e0",
+    },
+)
+THEMES = {"dark": DARK, "light": LIGHT}
+
+
+class Palette:
+    """The active theme plus the user's own layer colours."""
+
+    def __init__(self, settings: QSettings) -> None:
+        self.settings = settings
+        self.theme = THEMES.get(str(settings.value("theme", "dark")), DARK)
+
+    def set_theme(self, name: str) -> None:
+        self.theme = THEMES[name]
+        self.settings.setValue("theme", name)
+
+    def _key(self, layer: str) -> str:
+        return f"colors/{self.theme.name}/{layer}"
+
+    def layer(self, layer: str) -> QColor:
+        custom = QColor(str(self.settings.value(self._key(layer), "")))
+        return custom if custom.isValid() else QColor(self.theme.layers[layer])
+
+    def set_layer(self, layer: str, color: QColor | None) -> None:
+        if color is None:
+            self.settings.remove(self._key(layer))
+        else:
+            self.settings.setValue(self._key(layer), color.name())
+
+
+def apply_style(app: QApplication, theme: Theme) -> None:
+    app.setStyle("Fusion")
+    pal = QPalette()
+    roles = {
+        QPalette.ColorRole.Window: theme.window,
+        QPalette.ColorRole.WindowText: theme.text,
+        QPalette.ColorRole.Base: theme.field,
+        QPalette.ColorRole.AlternateBase: theme.panel,
+        QPalette.ColorRole.Text: theme.text,
+        QPalette.ColorRole.Button: theme.panel,
+        QPalette.ColorRole.ButtonText: theme.text,
+        QPalette.ColorRole.ToolTipBase: theme.panel,
+        QPalette.ColorRole.ToolTipText: theme.text,
+        QPalette.ColorRole.Highlight: theme.accent,
+        QPalette.ColorRole.HighlightedText: theme.accent_text,
+        QPalette.ColorRole.PlaceholderText: theme.muted,
+        QPalette.ColorRole.Link: theme.accent,
+        QPalette.ColorRole.Mid: theme.border,
+    }
+    for role, color in roles.items():
+        pal.setColor(role, QColor(color))
+    for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
+        pal.setColor(QPalette.ColorGroup.Disabled, role, QColor(theme.muted))
+    app.setPalette(pal)
+    app.setStyleSheet(f"""
+        QToolBar {{ background: {theme.panel}; border: none; border-bottom: 1px solid {theme.border}; spacing: 3px; padding: 3px; }}
+        QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 3px; }}
+        QToolButton:hover {{ background: {theme.border}; }}
+        QToolButton:checked {{ background: {theme.border}; border-color: {theme.accent}; }}
+        QToolBar::separator {{ background: {theme.border}; width: 1px; margin: 4px 5px; }}
+        QMenuBar {{ background: {theme.panel}; }}
+        QStatusBar {{ background: {theme.panel}; border-top: 1px solid {theme.border}; }}
+        QStatusBar::item {{ border: none; }}
+        QDockWidget::title {{ background: {theme.panel}; padding: 3px 8px; border-bottom: 1px solid {theme.border}; }}
+        QHeaderView::section {{ background: {theme.panel}; color: {theme.muted}; border: none; padding: 4px 6px;
+                                border-bottom: 1px solid {theme.border}; }}
+        QTreeView, QTableView {{ border: none; }}
+        QTreeView::indicator {{ width: 12px; height: 12px; border: 1px solid {theme.muted}; border-radius: 3px; }}
+        QTreeView::indicator:checked {{ background: {theme.muted}; }}
+        QLineEdit[invalid="true"] {{ border: 1px solid {theme.error}; }}
+        QMainWindow::separator {{ background: {theme.border}; width: 3px; height: 3px; }}
+        QLabel[role="muted"] {{ color: {theme.muted}; }}
+        QLabel[role="heading"] {{ font-weight: 600; }}
+    """)
+
+
+# -- icons ---------------------------------------------------------------------
+
+
+def _lines(*points: tuple[float, float]) -> Callable[[QPainter], None]:
+    return lambda p: p.drawPolyline(QPolygonF([QPointF(*q) for q in points]))
+
+
+def _all(*parts: Callable[[QPainter], None]) -> Callable[[QPainter], None]:
+    def draw(p: QPainter) -> None:
+        for part in parts:
+            part(p)
+
+    return draw
+
+
+def _circle(x: float, y: float, r: float, filled: bool = False) -> Callable[[QPainter], None]:
+    def draw(p: QPainter) -> None:
+        p.save()
+        if filled:
+            p.setBrush(p.pen().color())
+        p.drawEllipse(QPointF(x, y), r, r)
+        p.restore()
+
+    return draw
+
+
+def _rect(x: float, y: float, w: float, h: float) -> Callable[[QPainter], None]:
+    return lambda p: p.drawRoundedRect(QRectF(x, y, w, h), 1.5, 1.5)
+
+
+def _arc(x: float, y: float, r: float, start: float, span: float) -> Callable[[QPainter], None]:
+    return lambda p: p.drawArc(QRectF(x - r, y - r, 2 * r, 2 * r), int(start * 16), int(span * 16))
+
+
+def _arrow(tip: tuple[float, float], angle: float, size: float = 4) -> Callable[[QPainter], None]:
+    a, b = math.radians(angle + 145), math.radians(angle - 145)
+    return _lines(
+        (tip[0] + size * math.cos(a), tip[1] - size * math.sin(a)),
+        tip,
+        (tip[0] + size * math.cos(b), tip[1] - size * math.sin(b)),
+    )
+
+
+# Drawn on a 24 x 24 grid with Y pointing down.
+ICONS: dict[str, Callable[[QPainter], None]] = {
+    "new": _all(_lines((6, 3), (14, 3), (18, 7), (18, 21), (6, 21), (6, 3)), _lines((14, 3), (14, 7), (18, 7))),
+    "open": _lines((3, 19), (3, 5), (9, 5), (11, 8), (19, 8), (19, 11), (6, 11), (3, 19), (18, 19), (21, 11), (19, 11)),
+    "save": _all(_rect(4, 4, 16, 16), _rect(8, 13, 8, 7), _lines((8, 4), (8, 9), (15, 9), (15, 4))),
+    "undo": _all(_arc(13, 13, 6, -90, 220), _arrow((6.5, 10.5), 245)),
+    "redo": _all(_arc(11, 13, 6, 50, 220), _arrow((17.5, 10.5), 295)),
+    "select": _lines((6, 3), (6, 18), (10, 14.5), (12.5, 20.5), (15, 19.5), (12.5, 13.5), (17.5, 13.5), (6, 3)),
+    "route": _all(_circle(5, 18, 2.2), _lines((7, 16.5), (12, 11.5), (12, 8), (16.5, 5.5)), _circle(18.5, 5, 2.2)),
+    "via": _all(_circle(12, 12, 8), _circle(12, 12, 3.4)),
+    "connect": _all(
+        _circle(5, 6, 2.2, True),
+        _circle(19, 18, 2.2, True),
+        _lines((8, 8.5), (10, 10.2)),
+        _lines((11.2, 11.2), (13.2, 12.9)),
+        _lines((14.4, 13.9), (16.4, 15.6)),
+    ),
+    "outline_rect": _all(
+        _lines((4, 6), (20, 6), (20, 18), (4, 18), (4, 6)), _circle(4, 6, 1.6, True), _circle(20, 18, 1.6, True)
+    ),
+    "outline_polygon": _all(
+        _lines((4, 9), (12, 3), (20, 8), (17, 20), (6, 19), (4, 9)),
+        _circle(12, 3, 1.6, True),
+        _circle(17, 20, 1.6, True),
+        _circle(4, 9, 1.6, True),
+    ),
+    "measure": _all(
+        _lines((3, 16), (16, 3), (21, 8), (8, 21), (3, 16)),
+        _lines((7, 12), (9.5, 14.5)),
+        _lines((10, 9), (12.5, 11.5)),
+        _lines((13, 6), (15.5, 8.5)),
+    ),
+    "rotate": _all(_arc(12, 13, 7, 60, 290), _arrow((8.7, 6.7), 25, 4.5)),
+    "flip": _all(
+        _lines((12, 3), (12, 21)),
+        _lines((9, 7), (3, 17), (9, 17), (9, 7)),
+        _lines((15, 7), (21, 17), (15, 17), (15, 7)),
+    ),
+    "delete": _all(
+        _lines((4, 7), (20, 7)), _lines((9, 7), (9, 4), (15, 4), (15, 7)), _lines((6, 7), (7, 20), (17, 20), (18, 7))
+    ),
+    "fit": _all(
+        _lines((4, 9), (4, 4), (9, 4)),
+        _lines((15, 4), (20, 4), (20, 9)),
+        _lines((20, 15), (20, 20), (15, 20)),
+        _lines((9, 20), (4, 20), (4, 15)),
+        _rect(9, 9, 6, 6),
+    ),
+    "zoom_in": _all(
+        _circle(10, 10, 6), _lines((14.5, 14.5), (20, 20)), _lines((7, 10), (13, 10)), _lines((10, 7), (10, 13))
+    ),
+    "zoom_out": _all(_circle(10, 10, 6), _lines((14.5, 14.5), (20, 20)), _lines((7, 10), (13, 10))),
+    "snap": _all(
+        _lines((4, 4), (4, 20)),
+        _lines((12, 4), (12, 20)),
+        _lines((20, 4), (20, 20)),
+        _lines((4, 4), (20, 4)),
+        _lines((4, 12), (20, 12)),
+        _lines((4, 20), (20, 20)),
+        _circle(12, 12, 2.4, True),
+    ),
+}
+
+
+def icon(name: str, theme: Theme) -> QIcon:
+    result = QIcon()
+    for mode, color in ((QIcon.Mode.Normal, theme.text), (QIcon.Mode.Disabled, theme.muted)):
+        for ratio in (1, 2):
+            pixmap = QPixmap(24 * ratio, 24 * ratio)
+            pixmap.setDevicePixelRatio(ratio)
+            pixmap.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pixmap)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if mode is QIcon.Mode.Disabled:
+                p.setOpacity(0.5)
+            p.setPen(
+                QPen(QColor(color), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+            )
+            ICONS[name](p)
+            p.end()
+            result.addPixmap(pixmap, mode)
+    return result
+
+
+def app_icon() -> QIcon:
+    result = QIcon()
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pixmap)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.scale(size / 64, size / 64)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(2, 2, 60, 60), 12, 12)
+        p.fillPath(path, QColor("#1f4d3f"))
+        pen = QPen(QColor("#e0a050"), 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.drawPolyline(QPolygonF([QPointF(17, 47), QPointF(17, 33), QPointF(33, 17), QPointF(47, 17)]))
+        p.setBrush(QColor("#1f4d3f"))
+        p.drawEllipse(QPointF(17, 47), 6, 6)
+        p.drawEllipse(QPointF(47, 17), 6, 6)
+        p.end()
+        result.addPixmap(pixmap)
+    return result

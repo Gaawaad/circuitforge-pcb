@@ -1,0 +1,220 @@
+"""Plane geometry on integer nanometre coordinates.
+
+Coordinate system: X grows to the right, Y grows **up**, and positive angles
+turn counter-clockwise, as in Gerber files.
+
+All copper is described by :class:`Shape`: a point, a segment or a convex
+polygon, swept by a disc of a given radius. Round pads, ovals, rectangles,
+rounded rectangles, traces and vias are all exact in that form, so a single
+distance function serves hit testing, connectivity and (later) clearance checks.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from functools import cached_property
+
+Point = tuple[int, int]
+BBox = tuple[int, int, int, int]  # min x, min y, max x, max y
+
+_QUARTER = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}
+
+
+def normalize_angle(degrees: float) -> float:
+    """Wrap to [0, 360) with 0.001 degree resolution."""
+    return round(degrees % 360.0, 3) % 360.0
+
+
+def rotate(p: Point, degrees: float) -> Point:
+    """Rotate about the origin. Multiples of 90 degrees are exact."""
+    angle = normalize_angle(degrees)
+    if angle in _QUARTER:
+        c, s = _QUARTER[int(angle)]
+        return (p[0] * c - p[1] * s, p[0] * s + p[1] * c)
+    rad = math.radians(angle)
+    cos, sin = math.cos(rad), math.sin(rad)
+    return (round(p[0] * cos - p[1] * sin), round(p[0] * sin + p[1] * cos))
+
+
+def rotate_about(p: Point, center: Point, degrees: float) -> Point:
+    x, y = rotate((p[0] - center[0], p[1] - center[1]), degrees)
+    return (x + center[0], y + center[1])
+
+
+def local_to_board(p: Point, origin: Point, degrees: float, mirrored: bool) -> Point:
+    """Map a footprint-local point to the board.
+
+    A part on the bottom side is mirrored in its own X axis direction first,
+    then rotated, then moved.
+    """
+    x, y = rotate((-p[0], p[1]) if mirrored else p, degrees)
+    return (x + origin[0], y + origin[1])
+
+
+def dist(a: Point, b: Point) -> float:
+    return math.hypot(b[0] - a[0], b[1] - a[1])
+
+
+def _cross(o: Point, a: Point, b: Point) -> int:
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+
+def _on_segment(p: Point, a: Point, b: Point) -> bool:
+    """Whether p, known to be collinear with ab, lies between a and b."""
+    return min(a[0], b[0]) <= p[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= p[1] <= max(a[1], b[1])
+
+
+def segments_intersect(a: Point, b: Point, c: Point, d: Point) -> bool:
+    """Exact test, true also when the segments only touch or overlap."""
+    d1, d2 = _cross(c, d, a), _cross(c, d, b)
+    d3, d4 = _cross(a, b, c), _cross(a, b, d)
+    if ((d1 > 0) != (d2 > 0)) and d1 and d2 and ((d3 > 0) != (d4 > 0)) and d3 and d4:
+        return True
+    return (
+        (d1 == 0 and _on_segment(a, c, d))
+        or (d2 == 0 and _on_segment(b, c, d))
+        or (d3 == 0 and _on_segment(c, a, b))
+        or (d4 == 0 and _on_segment(d, a, b))
+    )
+
+
+def closest_on_segment(p: Point, a: Point, b: Point) -> tuple[float, float]:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length2 = dx * dx + dy * dy
+    if length2 == 0:
+        return a
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2))
+    return (a[0] + t * dx, a[1] + t * dy)
+
+
+def point_segment_distance(p: Point, a: Point, b: Point) -> float:
+    qx, qy = closest_on_segment(p, a, b)
+    return math.hypot(p[0] - qx, p[1] - qy)
+
+
+def segment_distance(a: Point, b: Point, c: Point, d: Point) -> float:
+    if segments_intersect(a, b, c, d):
+        return 0.0
+    return min(
+        point_segment_distance(a, c, d),
+        point_segment_distance(b, c, d),
+        point_segment_distance(c, a, b),
+        point_segment_distance(d, a, b),
+    )
+
+
+def edges(points: Sequence[Point]) -> Iterable[tuple[Point, Point]]:
+    """Closed polygon edges; one edge for a segment, a null edge for a point."""
+    n = len(points)
+    if n <= 2:
+        return ((points[0], points[-1]),)
+    return ((points[i], points[(i + 1) % n]) for i in range(n))
+
+
+def point_in_polygon(p: Point, polygon: Sequence[Point]) -> bool:
+    """Even-odd test. Points on the boundary count as inside."""
+    inside = False
+    for a, b in edges(polygon):
+        cross = _cross(a, b, p)
+        if cross == 0 and _on_segment(p, a, b):
+            return True
+        if (a[1] > p[1]) != (b[1] > p[1]) and (cross > 0) == (b[1] > a[1]):
+            inside = not inside
+    return inside
+
+
+def polygon_area(polygon: Sequence[Point]) -> float:
+    """Signed area in nm²; positive when counter-clockwise."""
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in edges(polygon)) / 2
+
+
+def polygon_problem(polygon: Sequence[Point]) -> str | None:
+    """Explain why a polygon cannot be a board outline, or return None."""
+    if len(polygon) < 3:
+        return "it needs at least three corners"
+    n = len(polygon)
+    sides = list(edges(polygon))
+    if any(a == b for a, b in sides):
+        return "two neighbouring corners are at the same point"
+    for i in range(n):
+        for j in range(i + 1, n):
+            a, b = sides[i]
+            c, d = sides[j]
+            if j == i + 1 or (i == 0 and j == n - 1):
+                # Neighbours share one corner; they may not fold back on each other.
+                shared, p, q = (b, a, d) if j == i + 1 else (a, b, c)
+                if _cross(shared, p, q) == 0 and (
+                    (p[0] - shared[0]) * (q[0] - shared[0]) + (p[1] - shared[1]) * (q[1] - shared[1]) > 0
+                ):
+                    return "two sides lie on top of each other"
+            elif segments_intersect(a, b, c, d):
+                return "its sides cross each other"
+    if polygon_area(polygon) == 0:
+        return "it has no area"
+    return None
+
+
+def bbox_of(points: Iterable[Point], margin: int = 0) -> BBox:
+    pts = list(points)
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return (min(xs) - margin, min(ys) - margin, max(xs) + margin, max(ys) + margin)
+
+
+def bbox_union(boxes: Iterable[BBox]) -> BBox | None:
+    items = list(boxes)
+    if not items:
+        return None
+    return (
+        min(b[0] for b in items),
+        min(b[1] for b in items),
+        max(b[2] for b in items),
+        max(b[3] for b in items),
+    )
+
+
+def bbox_overlap(a: BBox, b: BBox) -> bool:
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+def bbox_contains(outer: BBox, inner: BBox) -> bool:
+    return outer[0] <= inner[0] and outer[1] <= inner[1] and outer[2] >= inner[2] and outer[3] >= inner[3]
+
+
+@dataclass(frozen=True)
+class Shape:
+    """A point, segment or convex polygon swept by a disc of ``radius``."""
+
+    points: tuple[Point, ...]
+    radius: int = 0
+
+    @cached_property
+    def bbox(self) -> BBox:
+        return bbox_of(self.points, self.radius)
+
+    def contains(self, p: Point, margin: float = 0) -> bool:
+        if len(self.points) > 2 and point_in_polygon(p, self.points):
+            return True
+        reach = self.radius + margin
+        return any(point_segment_distance(p, a, b) <= reach for a, b in edges(self.points))
+
+    def distance(self, other: Shape) -> float:
+        """Gap between the two outlines; zero or negative means they touch."""
+        reach = self.radius + other.radius
+        if len(self.points) > 2 and point_in_polygon(other.points[0], self.points):
+            return -float(reach)
+        if len(other.points) > 2 and point_in_polygon(self.points[0], other.points):
+            return -float(reach)
+        core = min(segment_distance(a, b, c, d) for a, b in edges(self.points) for c, d in edges(other.points))
+        return core - reach
+
+    def touches(self, other: Shape) -> bool:
+        return bbox_overlap(self.bbox, other.bbox) and self.distance(other) <= 0
+
+
+def rect_points(width: int, height: int) -> tuple[Point, ...]:
+    """Corners of a rectangle centred on the origin, counter-clockwise."""
+    x, y = width // 2, height // 2
+    return ((-x, -y), (x, -y), (x, y), (-x, y))

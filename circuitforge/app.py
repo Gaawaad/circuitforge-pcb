@@ -1,0 +1,101 @@
+"""Application start-up."""
+
+from __future__ import annotations
+
+import logging
+import sys
+import traceback
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, QStandardPaths
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from . import APP_NAME, __version__
+from .ui.main_window import MainWindow
+from .ui.theme import app_icon
+
+log = logging.getLogger("circuitforge")
+
+
+def data_folder() -> Path:
+    folder = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _install_error_handler(window: MainWindow, log_file: Path) -> None:
+    """Report unexpected errors and keep the work, instead of closing silently."""
+    showing = False
+
+    def handle(kind, value, trace) -> None:
+        nonlocal showing
+        text = "".join(traceback.format_exception(kind, value, trace))
+        log.error("Unexpected error\n%s", text)
+        if showing or issubclass(kind, KeyboardInterrupt):
+            return
+        showing = True
+        try:
+            window.autosave()
+            window.messages.log_error(f"Unexpected error: {value}")
+            box = QMessageBox(
+                QMessageBox.Icon.Critical,
+                APP_NAME,
+                f"Something went wrong: {value}\n\nUnsaved work has been copied for recovery. "
+                f"Details are in {log_file}.",
+                parent=window,
+            )
+            box.setDetailedText(text)
+            box.exec()
+        finally:
+            showing = False
+
+    sys.excepthook = handle
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv if argv is None else argv
+    if "--version" in argv:
+        print(f"{APP_NAME} {__version__}")
+        return 0
+    if sys.platform == "win32":
+        import ctypes
+
+        # Gives the taskbar button this application's icon instead of Python's.
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("CircuitForge.Editor")
+    app = QApplication(argv[:1])
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName(APP_NAME)
+    app.setApplicationVersion(__version__)
+    app.setWindowIcon(app_icon())
+    folder = data_folder()
+    log_file = folder / "circuitforge.log"
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[RotatingFileHandler(log_file, maxBytes=500_000, backupCount=2, encoding="utf-8")],
+    )
+    log.info("Starting %s on %s", __version__, sys.platform)
+    window = MainWindow(QSettings(), folder / "recovery")
+    _install_error_handler(window, log_file)
+    window.show()
+    recovered = window.offer_recovery()
+    files = [a for a in argv[1:] if not a.startswith("-")]
+    if "--smoke-test" in argv:
+        # Used by the build to prove that a packaged copy starts and can draw a board.
+        window.open_example()
+        app.processEvents()
+        ok = not window.canvas.grab().isNull() and not window.state.issues and window.state.board.traces
+        print("smoke test", "passed" if ok else "FAILED")
+        window.state.doc.mark_saved()
+        window.close()
+        return 0 if ok else 1
+    if files:
+        window.open_path(Path(files[0]))
+    elif not recovered:
+        window.show_start()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

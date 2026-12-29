@@ -1,0 +1,383 @@
+"""The board model.
+
+Every design object is an immutable dataclass with a stable ``id``. A
+:class:`Board` is a dictionary of them, and an edit replaces whole objects.
+Undo, autosave and "did anything change" therefore never depend on how an
+individual edit was written.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points
+
+INFO_ID = "info"
+OUTLINE_ID = "outline"
+
+
+class Layer(StrEnum):
+    TOP = "top"
+    BOTTOM = "bottom"
+
+    @property
+    def other(self) -> Layer:
+        return Layer.BOTTOM if self is Layer.TOP else Layer.TOP
+
+    @property
+    def label(self) -> str:
+        return "Top copper" if self is Layer.TOP else "Bottom copper"
+
+
+BOTH_LAYERS = frozenset((Layer.TOP, Layer.BOTTOM))
+
+
+class PadShape(StrEnum):
+    CIRCLE = "circle"
+    OVAL = "oval"
+    RECT = "rect"
+    ROUNDRECT = "roundrect"
+
+
+class PadKind(StrEnum):
+    THROUGH = "through"  # plated hole, copper on both layers
+    SMD = "smd"  # copper on the component's side only
+    HOLE = "hole"  # unplated mounting hole, no copper
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:16]}"
+
+
+@dataclass(frozen=True, slots=True)
+class PadDef:
+    """A pad in footprint-local coordinates."""
+
+    number: str
+    x: int
+    y: int
+    width: int
+    height: int
+    shape: PadShape = PadShape.RECT
+    kind: PadKind = PadKind.SMD
+    drill: int = 0
+    name: str = ""
+
+    def local_shape(self) -> Shape:
+        w, h = self.width, self.height
+        if self.shape in (PadShape.CIRCLE, PadShape.OVAL):
+            r = min(w, h) // 2
+            dx, dy = w // 2 - r, h // 2 - r
+            if dx == 0 and dy == 0:
+                return Shape(((self.x, self.y),), r)
+            return Shape(((self.x - dx, self.y - dy), (self.x + dx, self.y + dy)), r)
+        r = min(w, h) // 4 if self.shape is PadShape.ROUNDRECT else 0
+        corners = rect_points(w - 2 * r, h - 2 * r)
+        return Shape(tuple((self.x + cx, self.y + cy) for cx, cy in corners), r)
+
+
+@dataclass(frozen=True, slots=True)
+class SilkShape:
+    """Silkscreen drawing: a polyline, or a circle (one point and a radius)."""
+
+    points: tuple[Point, ...]
+    radius: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class FootprintDef:
+    name: str
+    category: str
+    description: str
+    prefix: str  # reference designator prefix, e.g. "R"
+    pads: tuple[PadDef, ...]
+    silk: tuple[SilkShape, ...]
+    courtyard: BBox
+
+    @property
+    def pad_numbers(self) -> list[str]:
+        """Distinct electrical pad numbers, in footprint order."""
+        return list(dict.fromkeys(p.number for p in self.pads if p.kind is not PadKind.HOLE))
+
+
+@dataclass(frozen=True, slots=True)
+class BoardInfo:
+    title: str = ""
+    revision: str = ""
+    author: str = ""
+    id: str = INFO_ID
+
+
+@dataclass(frozen=True, slots=True)
+class Net:
+    id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class Outline:
+    points: tuple[Point, ...]
+    id: str = OUTLINE_ID
+
+    @property
+    def is_rectangle(self) -> bool:
+        x0, y0, x1, y1 = bbox_of(self.points)
+        return len(self.points) == 4 and set(self.points) == {(x0, y0), (x1, y0), (x1, y1), (x0, y1)}
+
+
+@dataclass(frozen=True, slots=True)
+class Component:
+    id: str
+    ref: str
+    value: str
+    footprint: FootprintDef
+    position: Point
+    rotation: float = 0.0
+    side: Layer = Layer.TOP
+    #: (pad number, net id) pairs, sorted by pad number; unassigned pads are absent.
+    pad_nets: tuple[tuple[str, str], ...] = ()
+
+    def net_of(self, number: str) -> str | None:
+        return dict(self.pad_nets).get(number)
+
+    def to_board(self, p: Point) -> Point:
+        return local_to_board(p, self.position, self.rotation, self.side is Layer.BOTTOM)
+
+    def courtyard(self) -> tuple[Point, ...]:
+        x0, y0, x1, y1 = self.footprint.courtyard
+        return tuple(self.to_board(p) for p in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
+
+
+@dataclass(frozen=True, slots=True)
+class Trace:
+    id: str
+    layer: Layer
+    start: Point
+    end: Point
+    width: int
+    net: str | None = None
+
+    def shape(self) -> Shape:
+        return Shape((self.start, self.end), self.width // 2)
+
+
+@dataclass(frozen=True, slots=True)
+class Via:
+    id: str
+    position: Point
+    diameter: int
+    drill: int
+    net: str | None = None
+
+    def shape(self) -> Shape:
+        return Shape((self.position,), self.diameter // 2)
+
+
+BoardObject = BoardInfo | Net | Outline | Component | Trace | Via
+#: Object id -> new value, or None to delete it.
+Changes = dict[str, "BoardObject | None"]
+
+
+@dataclass(frozen=True, slots=True)
+class Pad:
+    """A pad placed on the board, in board coordinates."""
+
+    component_id: str
+    index: int
+    number: str
+    label: str  # e.g. "U1.3"
+    name: str
+    center: Point
+    shape: Shape
+    layers: frozenset[Layer]
+    kind: PadKind
+    drill: int
+    net: str | None
+
+
+def place_pads(comp: Component) -> tuple[Pad, ...]:
+    nets = dict(comp.pad_nets)
+    result = []
+    for index, pad in enumerate(comp.footprint.pads):
+        local = pad.local_shape()
+        if pad.kind is PadKind.THROUGH:
+            layers = BOTH_LAYERS
+        elif pad.kind is PadKind.SMD:
+            layers = frozenset((comp.side,))
+        else:
+            layers = frozenset()
+        result.append(
+            Pad(
+                component_id=comp.id,
+                index=index,
+                number=pad.number,
+                label=f"{comp.ref}.{pad.number}" if pad.number else comp.ref,
+                name=pad.name,
+                center=comp.to_board((pad.x, pad.y)),
+                shape=Shape(tuple(comp.to_board(p) for p in local.points), local.radius),
+                layers=layers,
+                kind=pad.kind,
+                drill=pad.drill,
+                net=nets.get(pad.number) if pad.kind is not PadKind.HOLE else None,
+            )
+        )
+    return tuple(result)
+
+
+class IntegrityError(ValueError):
+    """An edit would leave the board inconsistent."""
+
+
+@dataclass
+class Board:
+    objects: dict[str, BoardObject] = field(default_factory=dict)
+    revision: int = 0
+    _pads: dict[str, tuple[Component, tuple[Pad, ...]]] = field(default_factory=dict, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        self.objects.setdefault(INFO_ID, BoardInfo())
+
+    # -- typed access -----------------------------------------------------
+
+    @property
+    def info(self) -> BoardInfo:
+        info = self.objects[INFO_ID]
+        assert isinstance(info, BoardInfo)
+        return info
+
+    @property
+    def outline(self) -> Outline | None:
+        outline = self.objects.get(OUTLINE_ID)
+        return outline if isinstance(outline, Outline) else None
+
+    @property
+    def components(self) -> list[Component]:
+        return [o for o in self.objects.values() if isinstance(o, Component)]
+
+    @property
+    def traces(self) -> list[Trace]:
+        return [o for o in self.objects.values() if isinstance(o, Trace)]
+
+    @property
+    def vias(self) -> list[Via]:
+        return [o for o in self.objects.values() if isinstance(o, Via)]
+
+    @property
+    def nets(self) -> list[Net]:
+        return sorted((o for o in self.objects.values() if isinstance(o, Net)), key=lambda n: natural_key(n.name))
+
+    def net_name(self, net_id: str | None) -> str:
+        net = self.objects.get(net_id) if net_id else None
+        return net.name if isinstance(net, Net) else "(no net)"
+
+    def net_by_name(self, name: str) -> Net | None:
+        folded = name.casefold()
+        return next((n for n in self.nets if n.name.casefold() == folded), None)
+
+    def pads(self, comp: Component) -> tuple[Pad, ...]:
+        cached = self._pads.get(comp.id)
+        if cached and cached[0] is comp:
+            return cached[1]
+        pads = place_pads(comp)
+        self._pads[comp.id] = (comp, pads)
+        return pads
+
+    def all_pads(self) -> Iterable[Pad]:
+        for comp in self.components:
+            yield from self.pads(comp)
+
+    def pad_labels_on(self, net_id: str) -> list[str]:
+        labels = {p.label for p in self.all_pads() if p.net == net_id}
+        return sorted(labels, key=natural_key)
+
+    # -- extents ----------------------------------------------------------
+
+    def object_bbox(self, obj: BoardObject) -> BBox | None:
+        if isinstance(obj, Component):
+            boxes = [p.shape.bbox for p in self.pads(obj)]
+            boxes.append(bbox_of(obj.courtyard()))
+            return bbox_union(boxes)
+        if isinstance(obj, (Trace, Via)):
+            return obj.shape().bbox
+        if isinstance(obj, Outline):
+            return bbox_of(obj.points)
+        return None
+
+    def bbox(self, ids: Iterable[str] | None = None) -> BBox | None:
+        objs = self.objects.values() if ids is None else [self.objects[i] for i in ids if i in self.objects]
+        return bbox_union(b for o in objs if (b := self.object_bbox(o)))
+
+    # -- editing ----------------------------------------------------------
+
+    def apply(self, changes: Mapping[str, BoardObject | None]) -> Changes:
+        """Apply changes and return the changes that would reverse them.
+
+        The board is left untouched if the result would be inconsistent.
+        """
+        before: Changes = {key: self.objects.get(key) for key in changes}
+        self._write(changes)
+        try:
+            self._check(changes)
+        except IntegrityError:
+            self._write(before)
+            raise
+        self.revision += 1
+        return before
+
+    def _write(self, changes: Mapping[str, BoardObject | None]) -> None:
+        for key, obj in changes.items():
+            if obj is None:
+                self.objects.pop(key, None)
+                self._pads.pop(key, None)
+            else:
+                self.objects[key] = obj
+
+    def _check(self, changes: Mapping[str, BoardObject | None]) -> None:
+        if INFO_ID not in self.objects:
+            raise IntegrityError("The board information cannot be deleted")
+        for key, obj in changes.items():
+            if obj is not None and obj.id != key:
+                raise IntegrityError(f"Object {obj.id} was stored under {key}")
+        removed = {key for key in changes if key not in self.objects}
+        # Removing something can orphan references anywhere, so look at everything then.
+        suspects = self.objects.values() if removed else [o for o in changes.values() if o is not None]
+        for obj in suspects:
+            for net_id in net_refs(obj):
+                if not isinstance(self.objects.get(net_id), Net):
+                    raise IntegrityError(f"{obj.id} refers to a net that does not exist")
+        if any(isinstance(o, Net) for o in changes.values()):
+            names = [n.name.casefold() for n in self.nets]
+            if len(set(names)) != len(names):
+                raise IntegrityError("Two nets cannot have the same name")
+            if "" in names:
+                raise IntegrityError("A net needs a name")
+
+
+def net_refs(obj: BoardObject) -> list[str]:
+    if isinstance(obj, (Trace, Via)):
+        return [obj.net] if obj.net else []
+    if isinstance(obj, Component):
+        return [net for _, net in obj.pad_nets]
+    return []
+
+
+def natural_key(text: str) -> tuple[tuple[int, int, str], ...]:
+    """Sort key that puts R2 before R10."""
+    parts: list[tuple[int, int, str]] = []
+    digits = ""
+    letters = ""
+    for ch in text.casefold() + "\0":
+        if ch.isdecimal() and ch.isascii():
+            if letters:
+                parts.append((1, 0, letters))
+                letters = ""
+            digits += ch
+        else:
+            if digits:
+                parts.append((0, int(digits), ""))
+                digits = ""
+            letters += ch
+    return tuple(parts)

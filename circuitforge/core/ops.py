@@ -1,0 +1,409 @@
+"""Design operations.
+
+Each function looks at a board and returns the :data:`Changes` that perform
+the operation. Nothing here modifies the board; pass the result to
+``Document.execute`` so that the operation can be undone.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Collection, Iterable
+from dataclasses import replace
+
+from .connectivity import copper_items, touching_pairs
+from .geometry import Point, bbox_of, normalize_angle, polygon_problem, rotate_about
+from .model import (
+    Board,
+    Changes,
+    Component,
+    FootprintDef,
+    Layer,
+    Net,
+    Outline,
+    Trace,
+    Via,
+    natural_key,
+    net_refs,
+    new_id,
+)
+
+
+class OperationError(ValueError):
+    """The request cannot be carried out; the message is meant for the user."""
+
+
+# -- components ----------------------------------------------------------------
+
+
+def next_reference(prefix: str, taken: Collection[str]) -> str:
+    number = 1
+    while f"{prefix}{number}" in taken:
+        number += 1
+    return f"{prefix}{number}"
+
+
+def add_component(
+    board: Board,
+    footprint: FootprintDef,
+    position: Point,
+    rotation: float = 0.0,
+    side: Layer = Layer.TOP,
+    value: str = "",
+    ref: str | None = None,
+) -> tuple[str, Changes]:
+    taken = {c.ref for c in board.components}
+    comp = Component(
+        new_id("cmp"),
+        ref or next_reference(footprint.prefix, taken),
+        value,
+        footprint,
+        position,
+        normalize_angle(rotation),
+        side,
+    )
+    return comp.id, {comp.id: comp}
+
+
+def set_reference(board: Board, comp_id: str, ref: str) -> Changes:
+    ref = ref.strip()
+    if not re.fullmatch(r"[^\s.,]+", ref):
+        raise OperationError("A reference such as R1 cannot be empty or contain spaces, dots or commas")
+    if any(c.ref.casefold() == ref.casefold() and c.id != comp_id for c in board.components):
+        raise OperationError(f"{ref} is already used by another component")
+    comp = board.objects[comp_id]
+    assert isinstance(comp, Component)
+    return {comp_id: replace(comp, ref=ref)}
+
+
+# -- transforming --------------------------------------------------------------
+
+
+def _moved(obj: object, move) -> Component | Trace | Via | Outline | None:
+    if isinstance(obj, (Component, Via)):
+        return replace(obj, position=move(obj.position))
+    if isinstance(obj, Trace):
+        return replace(obj, start=move(obj.start), end=move(obj.end))
+    if isinstance(obj, Outline):
+        return replace(obj, points=tuple(move(p) for p in obj.points))
+    return None
+
+
+def _follow(board: Board, changes: Changes) -> Changes:
+    """Keep trace ends attached to the pads, vias and traces that moved.
+
+    An end follows when it sits exactly on the anchor point of moved copper,
+    on a shared layer, unless something that stays put holds it there.
+    """
+    moved: dict[tuple[Point, Layer], Point] = {}
+    fixed: set[tuple[Point, Layer]] = set()
+    trace_ends: dict[tuple[Point, Layer], Point] = {}
+    for comp in board.components:
+        new = changes.get(comp.id)
+        for i, pad in enumerate(board.pads(comp)):
+            for layer in pad.layers:
+                if isinstance(new, Component):
+                    d = new.footprint.pads[i]
+                    moved[pad.center, layer] = new.to_board((d.x, d.y))
+                else:
+                    fixed.add((pad.center, layer))
+    for via in board.vias:
+        new = changes.get(via.id)
+        for layer in Layer:
+            if isinstance(new, Via):
+                moved[via.position, layer] = new.position
+            else:
+                fixed.add((via.position, layer))
+    for trace in board.traces:
+        new = changes.get(trace.id)
+        if isinstance(new, Trace):
+            trace_ends[trace.start, trace.layer] = new.start
+            trace_ends[trace.end, trace.layer] = new.end
+    targets = {**{k: v for k, v in trace_ends.items() if k not in fixed}, **moved}
+    result = dict(changes)
+    for trace in board.traces:
+        if trace.id in changes:
+            continue
+        start = targets.get((trace.start, trace.layer), trace.start)
+        end = targets.get((trace.end, trace.layer), trace.end)
+        if (start, end) != (trace.start, trace.end):
+            result[trace.id] = None if start == end else replace(trace, start=start, end=end)
+    return result
+
+
+def move(board: Board, ids: Iterable[str], dx: int, dy: int, follow: bool = True) -> Changes:
+    if dx == 0 and dy == 0:
+        return {}
+    changes: Changes = {}
+    for key in ids:
+        new = _moved(board.objects.get(key), lambda p: (p[0] + dx, p[1] + dy))
+        if new is not None:
+            changes[key] = new
+    return _follow(board, changes) if follow else changes
+
+
+def pivot(board: Board, ids: Iterable[str]) -> Point | None:
+    """Rotation centre: the origin of a single part, else the middle of the group."""
+    keys = [k for k in ids if k in board.objects]
+    if len(keys) == 1:
+        obj = board.objects[keys[0]]
+        if isinstance(obj, (Component, Via)):
+            return obj.position
+    points: list[Point] = []
+    for key in keys:
+        obj = board.objects[key]
+        if isinstance(obj, (Component, Via)):
+            points.append(obj.position)
+        elif isinstance(obj, Trace):
+            points += [obj.start, obj.end]
+        elif isinstance(obj, Outline):
+            points += obj.points
+    if not points:
+        return None
+    x0, y0, x1, y1 = bbox_of(points)
+    return ((x0 + x1) // 2, (y0 + y1) // 2)
+
+
+def rotate(board: Board, ids: Collection[str], degrees: float, follow: bool = True, grid: int = 1) -> Changes:
+    center = pivot(board, ids)
+    if center is None:
+        return {}
+    if len(ids) > 1 and grid > 1:
+        center = (round(center[0] / grid) * grid, round(center[1] / grid) * grid)
+    changes: Changes = {}
+    for key in ids:
+        new = _moved(board.objects.get(key), lambda p: rotate_about(p, center, degrees))
+        if isinstance(new, Component):
+            new = replace(new, rotation=normalize_angle(new.rotation + degrees))
+        if new is not None:
+            changes[key] = new
+    return _follow(board, changes) if follow else changes
+
+
+def flip(board: Board, ids: Collection[str]) -> Changes:
+    """Turn parts and traces over to the other side, about a vertical axis."""
+    ids = [k for k in ids if isinstance(board.objects.get(k), (Component, Trace, Via))]
+    center = pivot(board, ids)
+    if center is None:
+        return {}
+
+    def mirror(p: Point) -> Point:
+        return (2 * center[0] - p[0], p[1])
+
+    changes: Changes = {}
+    for key in ids:
+        new = _moved(board.objects[key], mirror)
+        if isinstance(new, Component):
+            new = replace(new, side=new.side.other, rotation=normalize_angle(-new.rotation))
+        elif isinstance(new, Trace):
+            new = replace(new, layer=new.layer.other)
+        if new is not None:
+            changes[key] = new
+    # Attached traces stay: on the new side an SMD pad no longer meets them.
+    return changes
+
+
+def duplicate(board: Board, ids: Iterable[str], dx: int, dy: int) -> Changes:
+    """Copies with new ids and references. Nets are kept."""
+    taken = {c.ref for c in board.components}
+    changes: Changes = {}
+    originals = [board.objects[k] for k in ids if k in board.objects]
+    originals.sort(key=lambda o: natural_key(o.ref) if isinstance(o, Component) else ())
+    for obj in originals:
+        new = _moved(obj, lambda p: (p[0] + dx, p[1] + dy))
+        if isinstance(new, Component):
+            prefix = re.sub(r"\d+$", "", new.ref) or new.footprint.prefix
+            ref = next_reference(prefix, taken)
+            taken.add(ref)
+            new = replace(new, id=new_id("cmp"), ref=ref)
+        elif isinstance(new, Trace):
+            new = replace(new, id=new_id("trc"))
+        elif isinstance(new, Via):
+            new = replace(new, id=new_id("via"))
+        else:
+            continue
+        changes[new.id] = new
+    return changes
+
+
+def delete(board: Board, ids: Iterable[str]) -> Changes:
+    changes: Changes = {}
+    for key in ids:
+        obj = board.objects.get(key)
+        if isinstance(obj, Net):
+            changes.update(delete_net(board, key))
+        elif isinstance(obj, (Component, Trace, Via, Outline)):
+            changes[key] = None
+    return changes
+
+
+# -- board outline -------------------------------------------------------------
+
+
+def set_outline(points: Iterable[Point]) -> Changes:
+    polygon = tuple(points)
+    problem = polygon_problem(polygon)
+    if problem:
+        raise OperationError(f"This is not a usable board outline: {problem}")
+    outline = Outline(polygon)
+    return {outline.id: outline}
+
+
+def rectangle(a: Point, b: Point) -> tuple[Point, ...]:
+    x0, y0, x1, y1 = bbox_of((a, b))
+    return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+
+# -- nets ----------------------------------------------------------------------
+
+
+def _clean_net_name(board: Board, name: str, ignore: str | None = None) -> str:
+    name = name.strip()
+    if not name or any(ch.isspace() for ch in name):
+        raise OperationError("A net name cannot be empty or contain spaces")
+    existing = board.net_by_name(name)
+    if existing and existing.id != ignore:
+        raise OperationError(f"There is already a net called {existing.name}")
+    return name
+
+
+def create_net(board: Board, name: str) -> tuple[str, Changes]:
+    net = Net(new_id("net"), _clean_net_name(board, name))
+    return net.id, {net.id: net}
+
+
+def rename_net(board: Board, net_id: str, name: str) -> Changes:
+    return {net_id: Net(net_id, _clean_net_name(board, name, net_id))}
+
+
+def _replace_net(board: Board, old: str, new: str | None) -> Changes:
+    changes: Changes = {}
+    for key, obj in board.objects.items():
+        if old not in net_refs(obj):
+            continue
+        if isinstance(obj, (Trace, Via)):
+            changes[key] = replace(obj, net=new)
+        elif isinstance(obj, Component):
+            pairs = tuple((num, new if net == old else net) for num, net in obj.pad_nets)
+            changes[key] = replace(obj, pad_nets=tuple((num, net) for num, net in pairs if net))
+    return changes
+
+
+def delete_net(board: Board, net_id: str) -> Changes:
+    return {**_replace_net(board, net_id, None), net_id: None}
+
+
+def merge_nets(board: Board, keep: str, absorb: str) -> Changes:
+    if keep == absorb:
+        return {}
+    return {**_replace_net(board, absorb, keep), absorb: None}
+
+
+def assign_pads(board: Board, pads: Iterable[tuple[str, str]], net_id: str | None) -> Changes:
+    """Put (component id, pad number) pads on a net, or take them off with None.
+
+    Copper without a net that touches those pads joins the net as well.
+    """
+    changes: Changes = {}
+    wanted = list(pads)
+    for comp_id, number in wanted:
+        comp = changes.get(comp_id) or board.objects[comp_id]
+        assert isinstance(comp, Component)
+        if number not in comp.footprint.pad_numbers:
+            raise OperationError(f"{comp.ref} has no pad {number}")
+        nets = dict(comp.pad_nets)
+        if net_id:
+            nets[number] = net_id
+        else:
+            nets.pop(number, None)
+        changes[comp_id] = replace(comp, pad_nets=tuple(sorted(nets.items(), key=lambda kv: natural_key(kv[0]))))
+    if net_id:
+        changes.update(_adopt_loose_copper(board, set(wanted), net_id))
+    return changes
+
+
+def _adopt_loose_copper(board: Board, pads: set[tuple[str, str]], net_id: str) -> Changes:
+    copper: list[Trace | Via] = [*board.traces, *board.vias]
+    if all(o.net for o in copper):
+        return {}
+    items = copper_items(board)
+    seeds = set()
+    for i, item in enumerate(items):
+        if item.pad is not None:
+            comp = board.objects[item.owner]
+            assert isinstance(comp, Component)
+            if (comp.id, comp.footprint.pads[item.pad].number) in pads:
+                seeds.add(i)
+    neighbours: dict[int, list[int]] = {}
+    for i, j in touching_pairs(items):
+        neighbours.setdefault(i, []).append(j)
+        neighbours.setdefault(j, []).append(i)
+    changes: Changes = {}
+    stack, seen = list(seeds), set(seeds)
+    while stack:
+        for j in neighbours.get(stack.pop(), []):
+            if j in seen or items[j].net is not None or items[j].pad is not None:
+                continue
+            seen.add(j)
+            stack.append(j)
+            obj = board.objects[items[j].owner]
+            assert isinstance(obj, (Trace, Via))
+            changes.update(set_net(board, [obj.id], net_id))
+    return changes
+
+
+def connect_pads(board: Board, a: tuple[str, str], b: tuple[str, str]) -> tuple[str, Changes]:
+    """Put two pads on one net. Returns the net id and the changes.
+
+    Raises ``OperationError`` if both are already on different nets; the
+    caller decides whether to merge those.
+    """
+    if a == b:
+        raise OperationError("Choose two different pads")
+    comps = [board.objects[a[0]], board.objects[b[0]]]
+    assert isinstance(comps[0], Component) and isinstance(comps[1], Component)
+    net_a, net_b = comps[0].net_of(a[1]), comps[1].net_of(b[1])
+    if net_a and net_b:
+        if net_a == net_b:
+            return net_a, {}
+        raise OperationError(f"The pads are on different nets: {board.net_name(net_a)} and {board.net_name(net_b)}")
+    net_id = net_a or net_b
+    changes: Changes = {}
+    if net_id is None:
+        base = f"N_{comps[0].ref}_{a[1]}"
+        name, n = base, 2
+        while board.net_by_name(name):
+            name, n = f"{base}_{n}", n + 1
+        net_id, changes = create_net(board, name)
+    changes.update(assign_pads(board, [a, b], net_id))
+    return net_id, changes
+
+
+# -- routing -------------------------------------------------------------------
+
+
+def set_net(board: Board, ids: Iterable[str], net_id: str | None) -> Changes:
+    """Change the net of traces and vias."""
+    changes: Changes = {}
+    for key in ids:
+        obj = board.objects.get(key)
+        if isinstance(obj, (Trace, Via)):
+            changes[key] = replace(obj, net=net_id)
+    return changes
+
+
+def set_trace_layer(board: Board, ids: Iterable[str], layer: Layer) -> Changes:
+    return {o.id: replace(o, layer=layer) for k in ids if isinstance(o := board.objects.get(k), Trace)}
+
+
+def check_via(diameter: int, drill: int) -> None:
+    if drill <= 0 or diameter <= 0:
+        raise OperationError("Via diameter and drill must be larger than zero")
+    if drill >= diameter:
+        raise OperationError("The via drill must be smaller than its diameter")
+
+
+def add_via(position: Point, diameter: int, drill: int, net: str | None) -> tuple[str, Changes]:
+    check_via(diameter, drill)
+    via = Via(new_id("via"), position, diameter, drill, net)
+    return via.id, {via.id: via}

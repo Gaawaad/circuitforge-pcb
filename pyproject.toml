@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "circuitforge"
+description = "Local-first PCB editor"
+readme = "README.md"
+requires-python = ">=3.11"
+dynamic = ["version"]
+dependencies = ["PySide6-Essentials>=6.8,<7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
+build = ["pyinstaller>=6.11"]
+
+[project.gui-scripts]
+circuitforge = "circuitforge.app:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "circuitforge.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["circuitforge*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["E501", "RUF007", "RUF001", "RUF002", "RUF003", "SIM105", "SIM108"]
+
+[tool.mypy]
+packages = ["circuitforge.core"]
+check_untyped_defs = true
+
+[tool.setuptools.package-data]
+circuitforge = ["resources/*.md"]

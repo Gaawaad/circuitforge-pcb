@@ -1,0 +1,772 @@
+"""Dock panels: explorer, library, nets, properties, layers and messages."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import replace
+
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QColorDialog,
+    QComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QPushButton,
+    QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..core import ops
+from ..core.checks import Issue, Severity
+from ..core.geometry import bbox_of, dist, normalize_angle
+from ..core.library import builtin_library, search
+from ..core.model import (
+    BoardInfo,
+    Component,
+    FootprintDef,
+    Layer,
+    Outline,
+    PadKind,
+    Trace,
+    Via,
+    natural_key,
+)
+from .render import Renderer, View
+from .state import LAYERS, AppState
+from .theme import Palette
+from .widgets import CommitEdit, LengthEdit, NetCombo, ask_new_net, plural
+
+ID_ROLE = Qt.ItemDataRole.UserRole
+
+
+def _swatch(color: QColor) -> QIcon:
+    pixmap = QPixmap(16, 16)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pixmap)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(color)
+    p.drawRoundedRect(1, 1, 14, 14, 3, 3)
+    p.end()
+    return QIcon(pixmap)
+
+
+class ExplorerPanel(QTreeWidget):
+    """Everything on the board as a tree."""
+
+    showRequested = Signal(str)
+
+    def __init__(self, state: AppState) -> None:
+        super().__init__()
+        self.state = state
+        self.setHeaderHidden(True)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self._open = {"components"}
+        self._items: dict[str, QTreeWidgetItem] = {}
+        self._updating = False
+        self.itemExpanded.connect(lambda i: self._open.add(i.data(0, ID_ROLE)))
+        self.itemCollapsed.connect(lambda i: self._open.discard(i.data(0, ID_ROLE)))
+        self.itemSelectionChanged.connect(self._selected)
+        self.itemDoubleClicked.connect(self._double_clicked)
+        state.boardChanged.connect(self.rebuild)
+        state.projectChanged.connect(self.rebuild)
+        state.optionsChanged.connect(self._retitle)
+        state.selectionChanged.connect(self.sync)
+        self.rebuild()
+
+    def _board_text(self) -> str:
+        outline = self.state.board.outline
+        if not outline:
+            return "Board: no outline"
+        x0, y0, x1, y1 = bbox_of(outline.points)
+        shape = "" if outline.is_rectangle else f", {len(outline.points)} corners"
+        return f"Board: {self.state.fmt(x1 - x0)} × {self.state.fmt(y1 - y0)}{shape}"
+
+    def _retitle(self) -> None:
+        if item := self._items.get("outline"):
+            item.setText(0, self._board_text())
+
+    def rebuild(self) -> None:
+        self._updating = True
+        board = self.state.board
+        scroll = self.verticalScrollBar().value()
+        self.clear()
+        self._items = {}
+
+        def add(parent, key: str, text: str, tip: str = "") -> QTreeWidgetItem:
+            item = QTreeWidgetItem(parent, [text])
+            item.setData(0, ID_ROLE, key)
+            item.setToolTip(0, tip)
+            self._items[key] = item
+            return item
+
+        root = add(self, "project", self.state.display_name, str(self.state.path or "Not saved yet"))
+        add(root, "outline", self._board_text(), "The board outline")
+        parts = sorted(board.components, key=lambda c: natural_key(c.ref))
+        node = add(root, "components", f"Components ({len(parts)})")
+        for c in parts:
+            add(
+                node, c.id, f"{c.ref}   {c.value or c.footprint.name}", f"{c.footprint.name}: {c.footprint.description}"
+            )
+        nets = board.nets
+        pads: dict[str, list[str]] = defaultdict(list)
+        for pad in board.all_pads():
+            if pad.net and pad.label not in pads[pad.net]:
+                pads[pad.net].append(pad.label)
+        node = add(root, "nets", f"Nets ({len(nets)})")
+        for n in nets:
+            add(node, n.id, f"{n.name} ({len(pads[n.id])})", ", ".join(sorted(pads[n.id], key=natural_key)))
+        copper = board.traces
+        node = add(root, "copper", f"Copper ({plural(len(copper), 'trace')}, {plural(len(board.vias), 'via')})")
+        for layer in Layer:
+            count = [t for t in copper if t.layer is layer]
+            length = sum(dist(t.start, t.end) for t in count)
+            add(node, f"layer:{layer.value}", f"{layer.label}: {plural(len(count), 'trace')}, {self.state.fmt(length)}")
+        root.setExpanded(True)
+        for key in self._open:
+            if key in self._items:
+                self._items[key].setExpanded(True)
+        self.verticalScrollBar().setValue(scroll)
+        self._updating = False
+        self.sync()
+
+    def sync(self) -> None:
+        self._updating = True
+        for key, item in self._items.items():
+            item.setSelected(key in self.state.selection)
+        self._updating = False
+
+    def _selected(self) -> None:
+        if self._updating:
+            return
+        keys = {i.data(0, ID_ROLE) for i in self.selectedItems()}
+        nets = [n.id for n in self.state.board.nets if n.id in keys]
+        self.state.select(keys)
+        if nets:
+            self.state.set_highlight(nets[0])
+        elif self.state.highlight_net:
+            self.state.set_highlight(None)
+
+    def _double_clicked(self, item: QTreeWidgetItem) -> None:
+        self.showRequested.emit(item.data(0, ID_ROLE))
+
+
+class FootprintPreview(QWidget):
+    def __init__(self, renderer: Renderer) -> None:
+        super().__init__()
+        self.palette_ = renderer.palette
+        self.footprint: FootprintDef | None = None
+        self.setMinimumHeight(130)
+        self.setAccessibleName("Footprint preview")
+
+    def sizeHint(self) -> QSize:
+        return QSize(220, 170)
+
+    def show_footprint(self, fp: FootprintDef | None) -> None:
+        self.footprint = fp
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(self.palette_.theme.canvas))
+        if self.footprint:
+            view = View()
+            view.fit(self.footprint.courtyard, self.width(), self.height(), 12)
+            comp = Component("preview", "", "", self.footprint, (0, 0))
+            everything = dict.fromkeys(LAYERS, True)
+            Renderer(self.palette_).draw_objects(
+                p, view, [comp], everything, Layer.TOP, view.visible_box(self.width(), self.height()), None, {}
+            )
+
+
+class LibraryPanel(QWidget):
+    placeRequested = Signal(object)
+
+    def __init__(self, renderer: Renderer) -> None:
+        super().__init__()
+        self.search = QLineEdit(placeholderText="Search footprints", clearButtonEnabled=True)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.preview = FootprintPreview(renderer)
+        self.details = QLabel(wordWrap=True)
+        self.details.setProperty("role", "muted")
+        self.button = QPushButton("Place on board")
+        self.button.setEnabled(False)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.addWidget(self.search)
+        layout.addWidget(self.tree, 1)
+        layout.addWidget(self.preview)
+        layout.addWidget(self.details)
+        layout.addWidget(self.button)
+        self.search.textChanged.connect(self.fill)
+        self.tree.currentItemChanged.connect(self._changed)
+        self.tree.itemActivated.connect(lambda _i: self._place())
+        self.button.clicked.connect(self._place)
+        self.fill("")
+
+    def fill(self, text: str) -> None:
+        self.tree.clear()
+        groups: dict[str, QTreeWidgetItem] = {}
+        for fp in search(text):
+            group = groups.get(fp.category)
+            if group is None:
+                group = groups[fp.category] = QTreeWidgetItem(self.tree, [fp.category])
+            item = QTreeWidgetItem(group, [fp.name])
+            item.setData(0, ID_ROLE, fp.name)
+            item.setToolTip(0, fp.description)
+        for name, group in groups.items():
+            group.setText(0, f"{name} ({group.childCount()})")
+            group.setExpanded(bool(text.strip()))
+        if text.strip() and groups:
+            self.tree.setCurrentItem(next(iter(groups.values())).child(0))
+
+    def current(self) -> FootprintDef | None:
+        item = self.tree.currentItem()
+        name = item.data(0, ID_ROLE) if item else None
+        return builtin_library().get(name) if name else None
+
+    def _changed(self) -> None:
+        fp = self.current()
+        self.button.setEnabled(fp is not None)
+        self.preview.show_footprint(fp)
+        self.details.setText(
+            f"{fp.description}. Generic land pattern; check it against the part's datasheet." if fp else ""
+        )
+
+    def _place(self) -> None:
+        if fp := self.current():
+            self.placeRequested.emit(fp)
+
+
+class NetsPanel(QWidget):
+    def __init__(self, state: AppState) -> None:
+        super().__init__()
+        self.state = state
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Net", "Pads", "Routing"])
+        self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(24)
+        self.table.setShowGrid(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.new_button = QPushButton("New")
+        self.rename_button = QPushButton("Rename")
+        self.delete_button = QPushButton("Delete")
+        self.highlight_button = QPushButton("Highlight", checkable=True)
+        row = QHBoxLayout()
+        for b in (self.new_button, self.rename_button, self.delete_button, self.highlight_button):
+            b.setMinimumWidth(40)
+            row.addWidget(b)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.addWidget(self.table, 1)
+        layout.addLayout(row)
+        self.new_button.clicked.connect(self._new)
+        self.rename_button.clicked.connect(self._rename)
+        self.delete_button.clicked.connect(self._delete)
+        self.highlight_button.toggled.connect(self._highlight)
+        self.table.itemSelectionChanged.connect(self._selected)
+        self.table.itemDoubleClicked.connect(lambda _i: self._rename())
+        state.analysisChanged.connect(self.rebuild)
+        state.optionsChanged.connect(self._sync)
+        state.viewChanged.connect(self._sync)
+        self.rebuild()
+
+    def rebuild(self) -> None:
+        nets = self.state.board.nets
+        with QSignalBlocker(self.table):
+            self.table.setRowCount(len(nets))
+            for row, net in enumerate(nets):
+                status = self.state.conn.nets.get(net.id)
+                pads = status.pads if status else 0
+                missing = status.missing if status else 0
+                state = f"{missing} left" if missing else ("Done" if pads > 1 else "–")
+                for column, text in enumerate((net.name, str(pads), state)):
+                    item = QTableWidgetItem(text)
+                    item.setData(ID_ROLE, net.id)
+                    if column == 1:
+                        item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    self.table.setItem(row, column, item)
+        self._sync()
+
+    def current(self) -> str | None:
+        rows = self.table.selectionModel().selectedRows()
+        return rows[0].data(ID_ROLE) if rows else None
+
+    def _sync(self) -> None:
+        with QSignalBlocker(self.table):
+            self.table.clearSelection()
+            for row in range(self.table.rowCount()):
+                item = self.table.item(row, 0)
+                if item and item.data(ID_ROLE) == self.state.active_net:
+                    self.table.selectRow(row)
+        with QSignalBlocker(self.highlight_button):
+            self.highlight_button.setChecked(self.state.highlight_net is not None)
+        has = self.current() is not None
+        self.rename_button.setEnabled(has)
+        self.delete_button.setEnabled(has)
+        self.highlight_button.setEnabled(has or self.state.highlight_net is not None)
+
+    def _selected(self) -> None:
+        net = self.current()
+        self.state.set_option(active_net=net)
+        if self.highlight_button.isChecked():
+            self.state.set_highlight(net)
+
+    def _new(self) -> None:
+        if net := ask_new_net(self.state, self):
+            self.state.set_option(active_net=net)
+
+    def _rename(self) -> None:
+        net = self.current()
+        if not net:
+            return
+        name, ok = QInputDialog.getText(self, "Rename net", "Net name:", text=self.state.board.net_name(net))
+        if ok:
+            self.state.run("Rename net", lambda: ops.rename_net(self.state.board, net, name))
+
+    def _delete(self) -> None:
+        if net := self.current():
+            self.state.run(
+                f"Delete net {self.state.board.net_name(net)}", lambda: ops.delete_net(self.state.board, net)
+            )
+
+    def _highlight(self, on: bool) -> None:
+        self.state.set_highlight(self.current() if on else None)
+
+
+class LayersPanel(QWidget):
+    colorChanged = Signal()
+
+    def __init__(self, state: AppState, palette: Palette) -> None:
+        super().__init__()
+        self.state = state
+        self.palette_ = palette
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Layer", "Active"])
+        self.tree.setRootIsDecorated(False)
+        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.tree.header().setStretchLastSection(False)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._menu)
+        self.items: dict[str, QTreeWidgetItem] = {}
+        for key, label in LAYERS.items():
+            item = QTreeWidgetItem(self.tree, [label, ""])
+            item.setData(0, ID_ROLE, key)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            self.items[key] = item
+        note = QLabel(
+            "Tick to show. Click a copper layer to work on it. Double-click to change a colour.", wordWrap=True
+        )
+        note.setProperty("role", "muted")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.addWidget(self.tree, 1)
+        layout.addWidget(note)
+        self.tree.itemChanged.connect(self._changed)
+        self.tree.itemClicked.connect(self._clicked)
+        self.tree.itemDoubleClicked.connect(lambda item, _c: self._pick_color(item.data(0, ID_ROLE)))
+        state.viewChanged.connect(self.sync)
+        state.optionsChanged.connect(self.sync)
+        self.sync()
+
+    def sync(self) -> None:
+        with QSignalBlocker(self.tree):
+            for key, item in self.items.items():
+                item.setCheckState(0, Qt.CheckState.Checked if self.state.visible[key] else Qt.CheckState.Unchecked)
+                item.setIcon(0, _swatch(self.palette_.layer(key)))
+                item.setText(1, "●" if key == self.state.active_layer.value else "")
+                item.setTextAlignment(1, Qt.AlignmentFlag.AlignCenter)
+
+    def _changed(self, item: QTreeWidgetItem) -> None:
+        self.state.set_visible(item.data(0, ID_ROLE), item.checkState(0) == Qt.CheckState.Checked)
+
+    layerClicked = Signal(object)
+
+    def _clicked(self, item: QTreeWidgetItem) -> None:
+        key = item.data(0, ID_ROLE)
+        if key in ("top", "bottom"):
+            self.layerClicked.emit(Layer(key))
+
+    def _pick_color(self, key: str) -> None:
+        color = QColorDialog.getColor(self.palette_.layer(key), self, f"Colour of {LAYERS[key].lower()}")
+        if color.isValid():
+            self.palette_.set_layer(key, color)
+            self.colorChanged.emit()
+
+    def _menu(self, at) -> None:
+        item = self.tree.itemAt(at)
+        menu = QMenu(self)
+        if item:
+            key = item.data(0, ID_ROLE)
+            menu.addAction("Change colour…", lambda: self._pick_color(key))
+            menu.addAction("Default colour", lambda: (self.palette_.set_layer(key, None), self.colorChanged.emit()))
+            menu.addSeparator()
+        menu.addAction("Show all", lambda: [self.state.set_visible(k, True) for k in LAYERS])
+        menu.exec(self.tree.viewport().mapToGlobal(at))
+
+
+class MessagesPanel(QTreeWidget):
+    showRequested = Signal(object)  # Issue
+
+    def __init__(self, state: AppState, palette: Palette) -> None:
+        super().__init__()
+        self.state = state
+        self.palette_ = palette
+        self.setHeaderLabels(["Type", "Message"])
+        self.setRootIsDecorated(False)
+        self.header().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+        self.events: list[tuple[str, str]] = []  # recent application errors
+        self.itemActivated.connect(self._activated)
+        self.itemClicked.connect(self._activated)
+        state.analysisChanged.connect(self.rebuild)
+
+    def log_error(self, text: str) -> None:
+        self.events = [("Error", text), *self.events][:20]
+        self.rebuild()
+
+    def rebuild(self) -> None:
+        self.clear()
+        theme = self.palette_.theme
+        colors = {Severity.ERROR: theme.error, Severity.WARNING: theme.warning, Severity.INFO: theme.muted}
+        for kind, text in self.events:
+            item = QTreeWidgetItem(self, [kind, text])
+            item.setForeground(0, QBrush(QColor(theme.error)))
+        for issue in sorted(self.state.issues, key=lambda i: list(Severity).index(i.severity)):
+            item = QTreeWidgetItem(self, [issue.severity.value, issue.text])
+            item.setForeground(0, QBrush(QColor(colors[issue.severity])))
+            item.setData(0, ID_ROLE, issue)
+        if not self.topLevelItemCount():
+            QTreeWidgetItem(
+                self, ["", "No connection or outline problems found. Clearances are not checked in this version."]
+            )
+
+    def counts(self) -> str:
+        errors = sum(i.severity is Severity.ERROR for i in self.state.issues)
+        left = sum(i.code == "unrouted" for i in self.state.issues)
+        return f"{errors} error{'' if errors == 1 else 's'}, {left} unrouted"
+
+    def _activated(self, item: QTreeWidgetItem) -> None:
+        issue = item.data(0, ID_ROLE)
+        if isinstance(issue, Issue):
+            self.showRequested.emit(issue)
+
+    def _menu(self, at) -> None:
+        menu = QMenu(self)
+        menu.addAction("Copy all messages", self._copy)
+        menu.addAction("Clear application errors", lambda: (self.events.clear(), self.rebuild()))
+        menu.exec(self.viewport().mapToGlobal(at))
+
+    def _copy(self) -> None:
+        rows = [self.topLevelItem(i) for i in range(self.topLevelItemCount())]
+        QApplication.clipboard().setText("\n".join(f"{r.text(0)}\t{r.text(1)}" for r in rows if r))
+
+
+class PropertiesPanel(QScrollArea):
+    """Edits the selected objects, or the board when nothing is selected."""
+
+    def __init__(self, state: AppState) -> None:
+        super().__init__()
+        self.state = state
+        self.setWidgetResizable(True)
+        self.setFrameShape(QScrollArea.Shape.NoFrame)
+        # Rebuilding is deferred: a field must not be destroyed inside its own signal.
+        self._timer = QTimer(self, singleShot=True, interval=0)
+        self._timer.timeout.connect(self.rebuild)
+        self._form: QFormLayout
+        for signal in (state.boardChanged, state.selectionChanged, state.optionsChanged, state.projectChanged):
+            signal.connect(self._timer.start)
+        self.rebuild()
+
+    # form helpers
+
+    def _heading(self, text: str, detail: str = "") -> None:
+        label = QLabel(text, wordWrap=True)
+        label.setProperty("role", "heading")
+        self._form.addRow(label)
+        if detail:
+            note = QLabel(detail, wordWrap=True)
+            note.setProperty("role", "muted")
+            self._form.addRow(note)
+
+    def _length(self, name: str, value: int, apply: Callable[[int], None], minimum: int | None = None) -> LengthEdit:
+        edit = LengthEdit(self.state, value, minimum)
+        edit.setObjectName(name)
+        edit.changed.connect(apply)
+        self._form.addRow(name, edit)
+        return edit
+
+    def _text(self, name: str, value: str, apply: Callable[[str], None]) -> CommitEdit:
+        edit = CommitEdit(value)
+        edit.setObjectName(name)
+        edit.committed.connect(apply)
+        self._form.addRow(name, edit)
+        return edit
+
+    def _choice(self, name: str, options: dict[str, object], current: object, apply: Callable) -> QComboBox:
+        combo = QComboBox()
+        combo.setObjectName(name)
+        for text, data in options.items():
+            combo.addItem(text, data)
+        combo.setCurrentIndex(next((i for i, v in enumerate(options.values()) if v == current), -1))
+        combo.activated.connect(lambda i: apply(combo.itemData(i)))
+        self._form.addRow(name, combo)
+        return combo
+
+    def _info(self, name: str, value: str) -> None:
+        label = QLabel(value, wordWrap=True)
+        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._form.addRow(name, label)
+
+    def _edit(self, label: str, obj, **changes) -> None:
+        current = self.state.board.objects.get(obj.id)
+        if current is not None:
+            self.state.run(label, {obj.id: replace(current, **changes)})
+            self._timer.start()
+
+    # content
+
+    def rebuild(self) -> None:
+        body = QWidget()
+        self._form = QFormLayout(body)
+        self._form.setContentsMargins(10, 10, 10, 10)
+        self._form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        objects = [o for k in self.state.selection if (o := self.state.board.objects.get(k)) is not None]
+        if not objects:
+            self._board()
+        elif len(objects) == 1:
+            obj = objects[0]
+            if isinstance(obj, Component):
+                self._component(obj)
+            elif isinstance(obj, Trace):
+                self._copper([obj])
+                self._trace(obj)
+            elif isinstance(obj, Via):
+                self._copper([obj])
+                self._via(obj)
+            elif isinstance(obj, Outline):
+                self._outline(obj)
+        else:
+            self._several(objects)
+        self.setWidget(body)
+
+    def _board(self) -> None:
+        info: BoardInfo = self.state.board.info
+        self._heading("Board", "Nothing is selected.")
+        self._text("Title", info.title, lambda t: self._edit("Change title", info, title=t.strip()))
+        self._text("Revision", info.revision, lambda t: self._edit("Change revision", info, revision=t.strip()))
+        self._text("Author", info.author, lambda t: self._edit("Change author", info, author=t.strip()))
+        if outline := self.state.board.outline:
+            self._size_fields(outline)
+        else:
+            self._info("Outline", "Not drawn yet")
+        self._info(
+            "Contents",
+            ", ".join(
+                plural(len(items), noun)
+                for items, noun in (
+                    (self.state.board.components, "component"),
+                    (self.state.board.nets, "net"),
+                    (self.state.board.traces, "trace"),
+                    (self.state.board.vias, "via"),
+                )
+            ),
+        )
+
+    def _size_fields(self, outline: Outline) -> None:
+        x0, y0, x1, y1 = bbox_of(outline.points)
+        if not outline.is_rectangle:
+            self._info("Size", f"{self.state.fmt(x1 - x0)} × {self.state.fmt(y1 - y0)}")
+            return
+
+        def resize(w: int, h: int) -> None:
+            self.state.run("Resize board", lambda: ops.set_outline(ops.rectangle((x0, y0), (x0 + w, y0 + h))))
+            self._timer.start()
+
+        self._length("Width", x1 - x0, lambda w: resize(w, y1 - y0), 1)
+        self._length("Height", y1 - y0, lambda h: resize(x1 - x0, h), 1)
+
+    def _outline(self, outline: Outline) -> None:
+        self._heading("Board outline", "Drag a corner to move it. Right-click a side to add a corner.")
+        self._size_fields(outline)
+        table = QTableWidget(len(outline.points), 2)
+        table.setHorizontalHeaderLabels(["X", "Y"])
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        for row, corner in enumerate(outline.points):
+            for column in (0, 1):
+                edit = LengthEdit(self.state, corner[column])
+                edit.setFrame(False)
+                edit.changed.connect(lambda v, r=row, c=column: self._move_corner(r, c, v))
+                table.setCellWidget(row, column, edit)
+        table.setMinimumHeight(min(300, 32 * (len(outline.points) + 1)))
+        self._form.addRow(table)
+
+    def _move_corner(self, row: int, column: int, value: int) -> None:
+        outline = self.state.board.outline
+        if outline:
+            points = [list(p) for p in outline.points]
+            points[row][column] = value
+            self.state.run("Move outline corner", lambda: ops.set_outline((p[0], p[1]) for p in points))
+            self._timer.start()
+
+    def _component(self, comp: Component) -> None:
+        state = self.state
+        self._heading(f"{comp.ref}  {comp.footprint.name}", comp.footprint.description)
+
+        def rename(text: str) -> None:
+            state.run("Change reference", lambda: ops.set_reference(state.board, comp.id, text))
+            self._timer.start()
+
+        self._text("Reference", comp.ref, rename)
+        self._text("Value", comp.value, lambda t: self._edit("Change value", comp, value=t.strip()))
+        x, y = comp.position
+
+        def shift(dx: int, dy: int) -> None:
+            state.run("Move", lambda: ops.move(state.board, [comp.id], dx, dy, state.follow))
+
+        self._length("X", x, lambda v: shift(v - x, 0))
+        self._length("Y", y, lambda v: shift(0, v - y))
+
+        def turn(text: str) -> None:
+            try:
+                angle = normalize_angle(float(text.replace("°", "").replace(",", ".")))
+            except (ValueError, OverflowError):
+                state.message.emit(f"“{text}” is not an angle", True)
+            else:
+                if angle == angle:  # not NaN
+                    state.run("Rotate", lambda: ops.rotate(state.board, [comp.id], angle - comp.rotation, state.follow))
+            self._timer.start()
+
+        self._text("Rotation", f"{comp.rotation:g}°", turn)
+        self._choice(
+            "Side",
+            {"Top": Layer.TOP, "Bottom": Layer.BOTTOM},
+            comp.side,
+            lambda side: side is not comp.side and state.run("Flip", lambda: ops.flip(state.board, [comp.id])),
+        )
+        numbers = comp.footprint.pad_numbers
+        if not numbers:
+            return
+        table = QTableWidget(len(numbers), 3)
+        table.setObjectName("Pads")
+        table.setHorizontalHeaderLabels(["Pad", "Name", "Net"])
+        table.verticalHeader().hide()
+        table.setShowGrid(False)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        names = {p.number: p.name for p in comp.footprint.pads if p.kind is not PadKind.HOLE}
+        if not any(names.values()):
+            table.hideColumn(1)
+        for row, number in enumerate(numbers):
+            table.setItem(row, 0, QTableWidgetItem(number))
+            table.setItem(row, 1, QTableWidgetItem(names[number]))
+            combo = NetCombo(state, comp.net_of(number))
+            combo.chosen.connect(lambda net, n=number: self._assign(comp.id, n, net))
+            table.setCellWidget(row, 2, combo)
+        if state.focus_pad and state.focus_pad[0] == comp.id and state.focus_pad[1] in numbers:
+            row = numbers.index(state.focus_pad[1])
+            table.selectRow(row)
+            QTimer.singleShot(0, table, lambda: table.scrollTo(table.model().index(row, 0)))
+        table.setMinimumHeight(min(420, 32 * (len(numbers) + 1)))
+        self._form.addRow(table)
+
+    def _assign(self, comp_id: str, number: str, net: str | None) -> None:
+        self.state.run("Assign net", lambda: ops.assign_pads(self.state.board, [(comp_id, number)], net))
+        self._timer.start()
+
+    def _copper(self, objects: list[Trace | Via]) -> None:
+        state = self.state
+        ids = [o.id for o in objects]
+        traces = [o for o in objects if isinstance(o, Trace)]
+        if len(objects) == 1:
+            self._heading("Trace" if traces else "Via")
+        nets = {o.net for o in objects}
+        combo = NetCombo(state, next(iter(nets)), mixed=len(nets) > 1)
+        combo.setObjectName("Net")
+        combo.chosen.connect(
+            lambda net: (state.run("Change net", lambda: ops.set_net(state.board, ids, net)), self._timer.start())
+        )
+        self._form.addRow("Net", combo)
+        if traces:
+            layers = {t.layer for t in traces}
+            self._choice(
+                "Layer",
+                {layer.label: layer for layer in Layer},
+                layers.pop() if len(layers) == 1 else None,
+                lambda layer: state.run("Change layer", lambda: ops.set_trace_layer(state.board, ids, layer)),
+            )
+            widths = {t.width for t in traces}
+
+            def widen(width: int) -> None:
+                state.run("Change width", lambda: {t.id: replace(t, width=width) for t in state.selected(Trace)})
+
+            edit = self._length("Width", max(widths), widen, 1000)
+            if len(widths) > 1:
+                edit.show_text("(several)")
+
+    def _trace(self, trace: Trace) -> None:
+        f = self.state.fmt
+        self._info("Length", f(dist(trace.start, trace.end)))
+        self._info("From", f"{f(trace.start[0])}, {f(trace.start[1])}")
+        self._info("To", f"{f(trace.end[0])}, {f(trace.end[1])}")
+
+    def _via(self, via: Via) -> None:
+        state = self.state
+
+        def size(diameter: int, drill: int) -> None:
+            def change():
+                ops.check_via(diameter, drill)
+                return {via.id: replace(via, diameter=diameter, drill=drill)}
+
+            state.run("Change via size", change)
+            self._timer.start()
+
+        self._length("Diameter", via.diameter, lambda v: size(v, via.drill), 1)
+        self._length("Drill", via.drill, lambda v: size(via.diameter, v), 1)
+        x, y = via.position
+        self._length(
+            "X", x, lambda v: state.run("Move", lambda: ops.move(state.board, [via.id], v - x, 0, state.follow))
+        )
+        self._length(
+            "Y", y, lambda v: state.run("Move", lambda: ops.move(state.board, [via.id], 0, v - y, state.follow))
+        )
+
+    def _several(self, objects: list) -> None:
+        counts = [
+            (sum(isinstance(o, kind) for o in objects), name)
+            for kind, name in ((Component, "component"), (Trace, "trace"), (Via, "via"), (Outline, "outline"))
+        ]
+        detail = ", ".join(plural(n, name) for n, name in counts if n)
+        self._heading(f"{len(objects)} objects selected", detail)
+        copper = [o for o in objects if isinstance(o, (Trace, Via))]
+        if copper:
+            self._copper(copper)

@@ -1,0 +1,900 @@
+"""Editing tools. A tool turns mouse and keyboard input into undoable edits.
+
+A tool never changes the board while the user is still deciding: work in
+progress lives in the tool, and :attr:`Tool.preview` shows it on the canvas.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+
+from ..core import ops
+from ..core.geometry import Point, Shape, dist, normalize_angle, point_segment_distance
+from ..core.model import Changes, Component, FootprintDef, Layer, Outline, Trace, Via, new_id
+from ..core.routing import ObstacleMap, corner_path, path_shapes
+
+if TYPE_CHECKING:
+    from .canvas import BoardCanvas, ToolEvent
+
+CLOSE_PIXELS = 10
+
+
+class Tool:
+    name = ""
+    hint = ""
+    cursor = Qt.CursorShape.CrossCursor
+
+    def __init__(self, canvas: BoardCanvas) -> None:
+        self.canvas = canvas
+        self.state = canvas.state
+        self.preview: Changes = {}
+
+    @property
+    def busy(self) -> bool:
+        """Whether an operation is half finished."""
+        return False
+
+    def press(self, e: ToolEvent) -> None: ...
+    def move(self, e: ToolEvent) -> None: ...
+    def release(self, e: ToolEvent) -> None: ...
+
+    def double_click(self, e: ToolEvent) -> None:
+        self.press(e)
+
+    def key(self, key: int) -> bool:
+        return False
+
+    def cancel(self) -> bool:
+        """Drop work in progress. Returns False if there was none."""
+        return False
+
+    def command(self, name: str) -> bool:
+        """Offer an editing command to the tool first. True means it was handled."""
+        return self.busy
+
+    def paint(self, p: QPainter) -> None: ...
+
+    def cursor_point(self, e: ToolEvent) -> Point:
+        return e.point
+
+    def reference_point(self) -> Point | None:
+        """Start of the distance shown in the status bar."""
+        return None
+
+    # shared drawing helpers
+
+    def _color(self, role: str) -> QColor:
+        return QColor(getattr(self.canvas.renderer.palette.theme, role))
+
+    def _path(
+        self,
+        p: QPainter,
+        points: list[Point],
+        color: QColor,
+        width: float = 1.5,
+        closed: bool = False,
+        style: Qt.PenStyle = Qt.PenStyle.SolidLine,
+    ) -> None:
+        p.setPen(QPen(color, width, style, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        poly = QPolygonF([self.canvas.view.to_screen(q) for q in points])
+        if closed:
+            p.drawPolygon(poly)
+        else:
+            p.drawPolyline(poly)
+
+    def _marker(self, p: QPainter, at: Point, color: QColor) -> None:
+        c = self.canvas.view.to_screen(at)
+        p.setPen(QPen(color, 1.5))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(c, 6, 6)
+
+
+class SelectTool(Tool):
+    name = "select"
+    hint = "Click to select, drag to move, drag on empty space to select an area. Shift adds to the selection."
+    cursor = Qt.CursorShape.ArrowCursor
+
+    def __init__(self, canvas: BoardCanvas) -> None:
+        super().__init__(canvas)
+        self.mode = ""  # "", "pressed", "drag", "window", "corner"
+        self.start: ToolEvent | None = None
+        self.now: ToolEvent | None = None
+        self.was_selected = False
+        self.anchor: Point = (0, 0)
+        self.corner = 0
+        self.valid = True
+
+    @property
+    def busy(self) -> bool:
+        return self.mode in ("drag", "window", "corner")
+
+    def press(self, e: ToolEvent) -> None:
+        self.start = self.now = e
+        corner = self.canvas.outline_corner(e.screen)
+        if corner is not None and not e.extend:
+            self.corner, self.mode = corner, "corner"
+            return
+        hits = self.canvas.hits(e.raw)
+        # The outline only moves when it was selected on purpose.
+        current = next((h for h in hits if h.id in self.state.selection), None)
+        target = current or (hits[0] if hits else None)
+        self.was_selected = current is not None
+        self.mode = "pressed" if target else "window"
+        if target and not self.was_selected:
+            pad = (target.id, target.pad.number) if target.pad else None
+            self.state.select(self.state.selection | {target.id} if e.extend else {target.id}, pad)
+
+    def _drag_origin(self, e: ToolEvent) -> Point:
+        """The point of the dragged group that lands on the grid."""
+        hits = self.canvas.hits(e.raw)
+        for hit in hits:
+            obj = self.state.board.objects[hit.id]
+            if hit.id in self.state.selection and isinstance(obj, (Component, Via)):
+                return obj.position
+            if hit.id in self.state.selection and isinstance(obj, Trace):
+                return min((obj.start, obj.end), key=lambda q: dist(q, e.raw))
+        return self.canvas.to_grid(e.raw)
+
+    def _delta(self) -> tuple[int, int]:
+        assert self.start and self.now
+        x = self.anchor[0] + self.now.raw[0] - self.start.raw[0]
+        y = self.anchor[1] + self.now.raw[1] - self.start.raw[1]
+        gx, gy = self.canvas.to_grid((x, y))
+        dx, dy = gx - self.anchor[0], gy - self.anchor[1]
+        if self.now.modifiers & Qt.KeyboardModifier.ShiftModifier:  # lock to one axis
+            dx, dy = (dx, 0) if abs(dx) >= abs(dy) else (0, dy)
+        return dx, dy
+
+    def move(self, e: ToolEvent) -> None:
+        self.now = e
+        if self.mode == "pressed":
+            assert self.start
+            if (e.screen - self.start.screen).manhattanLength() < 5:
+                return
+            outline_only = self.state.selection == {"outline"} and not self.was_selected
+            if outline_only or not self.state.selection:
+                return
+            self.anchor = self._drag_origin(self.start)
+            self.mode = "drag"
+        if self.mode == "drag":
+            self.preview = ops.move(self.state.board, self.state.selection, *self._delta(), follow=self.state.follow)
+        elif self.mode == "corner":
+            self.preview = self._corner_changes(e)
+
+    def _corner_changes(self, e: ToolEvent) -> Changes:
+        outline = self.state.board.outline
+        assert outline
+        points = list(outline.points)
+        points[self.corner] = self.canvas.to_grid(e.raw)
+        return {outline.id: Outline(tuple(points))}
+
+    def release(self, e: ToolEvent) -> None:
+        self.now = e
+        mode, self.mode, self.preview = self.mode, "", {}
+        state = self.state
+        if self.start is None:
+            return
+        moved = (e.screen - self.start.screen).manhattanLength() >= 5
+        if mode == "drag":
+            delta = self._delta()
+            count = len(state.selection)
+            state.run(
+                "Move" if count == 1 else f"Move {count} objects",
+                lambda: ops.move(state.board, state.selection, *delta, follow=state.follow),
+            )
+        elif mode == "corner" and moved:
+            changed = self._corner_changes(e)["outline"]
+            assert isinstance(changed, Outline)
+            state.run("Move outline corner", lambda: ops.set_outline(changed.points))
+        elif mode == "window":
+            if moved:
+                found = self.canvas.selection_in(self.start.raw, e.raw)
+                state.select(state.selection | found if e.extend else found)
+            elif not e.extend:
+                state.select(())
+        elif mode == "pressed" and not moved and self.was_selected:
+            self._click_again(e)
+        self.start = None
+
+    def _click_again(self, e: ToolEvent) -> None:
+        """Click on something already selected: toggle, narrow down, or step to what lies beneath."""
+        hits = self.canvas.hits(e.raw)
+        state = self.state
+        index = next((i for i, h in enumerate(hits) if h.id in state.selection), None)
+        if index is None:
+            return
+        if e.extend:
+            state.select(state.selection - {hits[index].id})
+            return
+        if len(state.selection) == 1:
+            pad = hits[index].pad
+            if pad and state.focus_pad != (hits[index].id, pad.number):
+                state.select(state.selection, (hits[index].id, pad.number))
+                return
+            index = (index + 1) % len(hits)
+        hit = hits[index]
+        state.select({hit.id}, (hit.id, hit.pad.number) if hit.pad else None)
+
+    def double_click(self, e: ToolEvent) -> None:
+        self.press(e)
+
+    def cancel(self) -> bool:
+        busy = self.busy
+        self.mode, self.preview, self.start = "", {}, None
+        return busy
+
+    def cursor_point(self, e: ToolEvent) -> Point:
+        if self.mode == "drag":
+            dx, dy = self._delta()
+            return (self.anchor[0] + dx, self.anchor[1] + dy)
+        return self.canvas.to_grid(e.raw)
+
+    def reference_point(self) -> Point | None:
+        return self.anchor if self.mode == "drag" else None
+
+    def paint(self, p: QPainter) -> None:
+        if self.mode == "window" and self.start and self.now:
+            a, b = self.start.screen, self.now.screen
+            enclosed = b.x() >= a.x()
+            color = self._color("accent")
+            fill = QColor(color)
+            fill.setAlphaF(0.12)
+            p.setPen(QPen(color, 1, Qt.PenStyle.SolidLine if enclosed else Qt.PenStyle.DashLine))
+            p.setBrush(fill)
+            p.drawRect(QRectF(a, b).normalized())
+        elif self.mode == "drag" and self.now:
+            dx, dy = self._delta()
+            self.canvas.label(p, self.now.screen, f"ΔX {self.state.fmt(dx)}\nΔY {self.state.fmt(dy)}")
+
+
+class PlaceTool(Tool):
+    name = "place"
+    hint = "Click to place. R rotates, F changes side, Esc stops."
+
+    def __init__(self, canvas: BoardCanvas, footprint: FootprintDef) -> None:
+        super().__init__(canvas)
+        self.footprint = footprint
+        self.rotation = 0.0
+        self.side = self.state.active_layer
+        self.at: Point | None = None
+        self._refresh(canvas.to_grid(canvas.cursor_board_point()))
+
+    def _refresh(self, at: Point) -> None:
+        self.at = at
+        taken = {c.ref for c in self.state.board.components}
+        ghost = Component(
+            "ghost",
+            ops.next_reference(self.footprint.prefix, taken),
+            "",
+            self.footprint,
+            at,
+            normalize_angle(self.rotation),
+            self.side,
+        )
+        self.preview = {"ghost": ghost}
+
+    def move(self, e: ToolEvent) -> None:
+        self._refresh(self.canvas.to_grid(e.raw))
+
+    def press(self, e: ToolEvent) -> None:
+        at = self.canvas.to_grid(e.raw)
+        key, changes = ops.add_component(self.state.board, self.footprint, at, self.rotation, self.side)
+        if self.state.run(f"Place {self.footprint.name}", changes):
+            self.state.select({key})
+        self._refresh(at)
+
+    def double_click(self, e: ToolEvent) -> None:
+        pass  # avoids stacking a second part on the first
+
+    def command(self, name: str) -> bool:
+        if name in ("rotate", "rotate_cw"):
+            self.rotation += 90 if name == "rotate" else -90
+        elif name == "flip":
+            self.side = self.side.other
+        else:
+            return False
+        if self.at:
+            self._refresh(self.at)
+        return True
+
+
+class RouteTool(Tool):
+    name = "route"
+    hint = (
+        "Click a pad to start. Click to add corners, V adds a via, / swaps the corner, "
+        "Backspace steps back, Enter or double-click ends, Esc cancels."
+    )
+
+    def __init__(self, canvas: BoardCanvas) -> None:
+        super().__init__(canvas)
+        self._reset()
+
+    def _reset(self) -> None:
+        self.net: str | None = None
+        self.steps: list[list[Trace | Via]] = []  # copper added by each click
+        self.origins: list[tuple[Point, Layer]] = []  # where each step began
+        self.last: Point | None = None
+        self.start_owner: str | None = None
+        self.start_shape: list[Shape] = []
+        self.target: Point | None = None
+        self.pending: list[Point] = []
+        self.blocked: str | None = None
+        self.swap = False
+        self.obstacles: ObstacleMap | None = None
+
+    @property
+    def busy(self) -> bool:
+        return self.last is not None
+
+    @property
+    def layer(self) -> Layer:
+        return self.state.active_layer
+
+    def _say(self, text: str, error: bool = True) -> None:
+        self.state.message.emit(text, error)
+
+    def move(self, e: ToolEvent) -> None:
+        self.target = e.point
+        if self.last is None:
+            return
+        self.pending = corner_path(self.last, e.point, self.state.corner_mode, self.swap)
+        self.blocked = self._obstacle(path_shapes(self.pending, self.state.trace_width), {self.layer})
+
+    def _obstacle(self, shapes: list[Shape], layers: set[Layer]) -> str | None:
+        assert self.obstacles
+        for shape in shapes:
+            hit = self.obstacles.blocking(shape, layers, self.net)
+            if hit:
+                return f"{hit.label} ({self.state.board.net_name(hit.net)})" if hit.net else hit.label
+        return None
+
+    def press(self, e: ToolEvent) -> None:
+        if self.last is None:
+            self._begin(e)
+            return
+        self.move(e)
+        if len(self.pending) < 2:
+            return
+        end = self.canvas.copper_at(e.point, self.layer)
+        if end and self._own(end[1]):
+            end = None
+        if end and self.net is None and end[0] is not None and not self._adopt(end[0]):
+            return
+        if self.blocked:
+            self._say(f"That trace would touch {self.blocked}")
+            return
+        self._commit_pending()
+        if end and not self._near_start(e.point):
+            if end[0] is None and self.net:
+                self._say("The trace ends on copper without a net. Use Connect to put the pad on this net.", False)
+            self.finish()
+        elif end is None and self.net:
+            other = self.canvas.copper_at(e.point, self.layer.other)
+            if other and other[0] == self.net and not self._own(other[1]):
+                self._say(f"This pad or trace is on {self.layer.other.label.lower()}. Press V to change layer first.")
+
+    def _own(self, owner: str) -> bool:
+        return any(obj.id == owner for step in self.steps for obj in step)
+
+    def _near_start(self, p: Point) -> bool:
+        return any(s.contains(p) for s in self.start_shape)
+
+    def _adopt(self, net: str) -> bool:
+        """A route begun on copper without a net joins the net it arrives at."""
+        self.net = net
+        copper = [o for step in self.steps for o in step]
+        for obj in copper:
+            layers = set(Layer) if isinstance(obj, Via) else {obj.layer}
+            if hit := self._obstacle([obj.shape()], layers):
+                self.net = None
+                self._say(f"This route cannot join {self.state.board.net_name(net)}: it touches {hit}")
+                return False
+        self.steps = [[_with_net(o, net) for o in step] for step in self.steps]
+        self.blocked = self._obstacle(path_shapes(self.pending, self.state.trace_width), {self.layer})
+        return True
+
+    def _begin(self, e: ToolEvent) -> None:
+        found = self.canvas.copper_at(e.point, self.layer) or self.canvas.copper_at(e.point)
+        if found:
+            self.net, owner, layers = found
+            if self.layer not in layers:
+                self.state.set_option(active_layer=next(iter(layers)))
+            obj = self.state.board.objects[owner]
+            if isinstance(obj, Component):
+                self.start_shape = [p.shape for p in self.state.board.pads(obj) if p.shape.contains(e.point)]
+            elif isinstance(obj, (Trace, Via)):
+                self.start_shape = [obj.shape()]
+        else:
+            self.net = self.state.active_net
+        self.obstacles = ObstacleMap(self.state.board)
+        if not found and (hit := self._obstacle([Shape((e.point,), self.state.trace_width // 2)], {self.layer})):
+            self._reset()
+            self._say(f"A trace cannot start here: it would touch {hit}")
+            return
+        self.last = e.point
+        self.move(e)
+        name = self.state.board.net_name(self.net)
+        self._say(f"Routing {name} on {self.layer.label.lower()}", False)
+
+    def _commit_pending(self) -> None:
+        assert self.last is not None
+        step: list[Trace | Via] = [
+            Trace(new_id("trc"), self.layer, a, b, self.state.trace_width, self.net)
+            for a, b in zip(self.pending, self.pending[1:], strict=False)
+            if a != b
+        ]
+        self.steps.append(step)
+        self.origins.append((self.last, self.layer))
+        self.last = self.pending[-1]
+        self.pending = []
+        self.swap = False
+
+    def add_via(self) -> bool:
+        """Drop a via at the cursor and continue on the other layer."""
+        if self.last is None or self.target is None:
+            return False
+        at = self.target
+        diameter, drill = self.state.via_size
+        self.pending = corner_path(self.last, at, self.state.corner_mode, self.swap)
+        hit = self._obstacle(path_shapes(self.pending, self.state.trace_width), {self.layer}) or self._obstacle(
+            [Shape((at,), diameter // 2)], set(Layer)
+        )
+        if hit:
+            self._say(f"A via here would touch {hit}")
+            return True
+        existing = any(isinstance(o, Via) and o.position == at for step in self.steps for o in step) or any(
+            v.position == at for v in self.state.board.vias
+        )
+        self._commit_pending()
+        if not existing:
+            self.steps[-1].append(Via(new_id("via"), at, diameter, drill, self.net))
+        self.state.set_option(active_layer=self.layer.other)
+        self.pending = [at]
+        self.blocked = None
+        return True
+
+    def _step_back(self) -> None:
+        if not self.steps:
+            self.cancel()
+            return
+        self.steps.pop()
+        self.last, layer = self.origins.pop()
+        if layer is not self.layer:
+            self.state.set_option(active_layer=layer)
+        self._retarget()
+
+    def _retarget(self) -> None:
+        if self.last is not None and self.target is not None:
+            self.pending = corner_path(self.last, self.target, self.state.corner_mode, self.swap)
+            self.blocked = self._obstacle(path_shapes(self.pending, self.state.trace_width), {self.layer})
+
+    def finish(self) -> None:
+        copper = _merge_straight([o for step in self.steps for o in step])
+        net = self.net
+        self._reset()
+        if copper:
+            self.state.run(f"Route {self.state.board.net_name(net)}", {o.id: o for o in copper})
+
+    def double_click(self, e: ToolEvent) -> None:
+        # The first click of the pair has already added the corner.
+        if self.busy:
+            self.finish()
+        else:
+            self.press(e)
+
+    def key(self, key: int) -> bool:
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.busy:
+            self.finish()
+        elif key == Qt.Key.Key_Backspace and self.busy:
+            self._step_back()
+        elif key == Qt.Key.Key_Slash:
+            self.swap = not self.swap
+            self._retarget()
+        else:
+            return False
+        return True
+
+    def command(self, name: str) -> bool:
+        if not self.busy:
+            return False
+        if name in ("via", "layer"):
+            self.add_via()
+        elif name in ("undo", "delete"):
+            self._step_back()
+        return True
+
+    def cancel(self) -> bool:
+        busy = self.busy
+        self._reset()
+        return busy
+
+    def reference_point(self) -> Point | None:
+        return self.last
+
+    def paint(self, p: QPainter) -> None:
+        view, state = self.canvas.view, self.state
+        if self.last is None:
+            if self.target:
+                self._marker(p, self.target, self._color("accent"))
+            return
+        for step in self.steps:
+            for obj in step:
+                if isinstance(obj, Trace):
+                    self._path(
+                        p,
+                        [obj.start, obj.end],
+                        self.canvas.renderer.palette.layer(obj.layer.value),
+                        max(1.5, view.pixels(obj.width)),
+                    )
+        if len(self.pending) > 1:
+            color = self._color("error") if self.blocked else self.canvas.renderer.palette.layer(self.layer.value)
+            self._path(p, self.pending, color, max(1.5, view.pixels(state.trace_width)))
+        for step in self.steps:
+            for obj in step:
+                if isinstance(obj, Via):
+                    p.setPen(QPen(self._color("text"), 1))
+                    p.setBrush(self.canvas.renderer.palette.layer("through"))
+                    r = view.pixels(obj.diameter / 2)
+                    p.drawEllipse(view.to_screen(obj.position), r, r)
+        if self.net:  # show where this net still wants to go
+            p.setPen(QPen(self._color("accent"), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for pad in state.board.all_pads():
+                if pad.net == self.net:
+                    c = view.to_screen(pad.center)
+                    r = max(7.0, view.pixels((pad.shape.bbox[2] - pad.shape.bbox[0]) / 2) + 3)
+                    p.drawEllipse(c, r, r)
+        if self.target:
+            length = sum(dist(o.start, o.end) for s in self.steps for o in s if isinstance(o, Trace))
+            length += sum(dist(a, b) for a, b in zip(self.pending, self.pending[1:], strict=False))
+            text = f"{state.board.net_name(self.net)}   {state.fmt(length)}"
+            if self.blocked:
+                text += f"\nTouches {self.blocked}"
+            self.canvas.label(
+                p, view.to_screen(self.target), text, self._color("error").name() if self.blocked else None
+            )
+
+
+def _with_net(obj: Trace | Via, net: str) -> Trace | Via:
+    if isinstance(obj, Via):
+        return Via(obj.id, obj.position, obj.diameter, obj.drill, net)
+    return Trace(obj.id, obj.layer, obj.start, obj.end, obj.width, net)
+
+
+def _merge_straight(copper: list[Trace | Via]) -> list[Trace | Via]:
+    """Join consecutive segments that continue in the same direction."""
+    result: list[Trace | Via] = []
+    for obj in copper:
+        prev = result[-1] if result else None
+        if (
+            isinstance(obj, Trace)
+            and isinstance(prev, Trace)
+            and prev.end == obj.start
+            and (prev.layer, prev.width) == (obj.layer, obj.width)
+        ):
+            ux, uy = prev.end[0] - prev.start[0], prev.end[1] - prev.start[1]
+            vx, vy = obj.end[0] - obj.start[0], obj.end[1] - obj.start[1]
+            if ux * vy == uy * vx and ux * vx + uy * vy > 0:
+                result[-1] = Trace(prev.id, prev.layer, prev.start, obj.end, prev.width, prev.net)
+                continue
+        result.append(obj)
+    return result
+
+
+class ViaTool(Tool):
+    name = "via"
+    hint = "Click to place a via. It takes the net of the copper under it, else the active net."
+
+    def __init__(self, canvas: BoardCanvas) -> None:
+        super().__init__(canvas)
+        self.at: Point | None = None
+
+    def move(self, e: ToolEvent) -> None:
+        self.at = e.point
+
+    def press(self, e: ToolEvent) -> None:
+        found = self.canvas.copper_at(e.point)
+        net = found[0] if found else self.state.active_net
+        diameter, drill = self.state.via_size
+        if any(v.position == e.point for v in self.state.board.vias):
+            self.state.message.emit("There is already a via here", True)
+            return
+        hit = ObstacleMap(self.state.board).blocking(Shape((e.point,), diameter // 2), set(Layer), net)
+        if hit:
+            self.state.message.emit(f"A via here would touch {hit.label}", True)
+            return
+        self.state.run("Place via", lambda: ops.add_via(e.point, diameter, drill, net)[1])
+
+    def double_click(self, e: ToolEvent) -> None:
+        pass
+
+    def command(self, name: str) -> bool:
+        return False
+
+    def paint(self, p: QPainter) -> None:
+        if self.at:
+            c = self.canvas.view.to_screen(self.at)
+            diameter, drill = self.state.via_size
+            p.setPen(QPen(self._color("accent"), 1.5))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            for size in (diameter, drill):
+                r = self.canvas.view.pixels(size / 2)
+                p.drawEllipse(c, r, r)
+
+
+class ConnectTool(Tool):
+    name = "connect"
+    hint = "Click two pads to put them on the same net. Esc cancels."
+
+    def __init__(self, canvas: BoardCanvas) -> None:
+        super().__init__(canvas)
+        self.first: tuple[str, str, Point, str] | None = None
+        self.now: ToolEvent | None = None
+
+    @property
+    def busy(self) -> bool:
+        return self.first is not None
+
+    def move(self, e: ToolEvent) -> None:
+        self.now = e
+
+    def press(self, e: ToolEvent) -> None:
+        pad = self.canvas.pad_at(e.raw)
+        state = self.state
+        if pad is None:
+            state.message.emit("Click on a pad", True)
+            return
+        if self.first is None:
+            self.first = (pad.component_id, pad.number, pad.center, pad.label)
+            return
+        a, b = self.first[:2], (pad.component_id, pad.number)
+        first_label = self.first[3]
+        self.first = None
+        comp_a = state.board.objects.get(a[0])
+        net_a = comp_a.net_of(a[1]) if isinstance(comp_a, Component) else None
+        if net_a and pad.net and net_a != pad.net:
+            names = state.board.net_name(net_a), state.board.net_name(pad.net)
+            if self.canvas.ask(
+                "Merge nets",
+                f"{first_label} is on {names[0]} and {pad.label} is on {names[1]}.\n\n"
+                f"Merge {names[1]} into {names[0]}?",
+            ):
+                state.run("Merge nets", lambda: ops.merge_nets(state.board, net_a, pad.net or ""))
+            return
+        if net_a and net_a == pad.net:
+            state.message.emit(f"{first_label} and {pad.label} are already on {state.board.net_name(net_a)}", False)
+            return
+        if state.run("Connect pads", lambda: ops.connect_pads(state.board, a, b)[1]):
+            comp = state.board.objects[a[0]]
+            assert isinstance(comp, Component)
+            state.message.emit(f"{first_label} and {pad.label} are on {state.board.net_name(comp.net_of(a[1]))}", False)
+
+    def double_click(self, e: ToolEvent) -> None:
+        pass
+
+    def cancel(self) -> bool:
+        busy, self.first = self.busy, None
+        return busy
+
+    def reference_point(self) -> Point | None:
+        return self.first[2] if self.first else None
+
+    def paint(self, p: QPainter) -> None:
+        if self.now is None:
+            return
+        pad = self.canvas.pad_at(self.now.raw)
+        color = self._color("accent")
+        if self.first:
+            self._marker(p, self.first[2], color)
+            end = pad.center if pad else self.now.raw
+            self._path(p, [self.first[2], end], color, 1.5, style=Qt.PenStyle.DashLine)
+        if pad:
+            self._marker(p, pad.center, color)
+            self.canvas.label(
+                p,
+                self.now.screen,
+                f"{pad.label}{' ' + pad.name if pad.name else ''}\n{self.state.board.net_name(pad.net)}",
+            )
+
+
+class OutlineRectTool(Tool):
+    name = "outline_rect"
+    hint = "Click or drag from one corner of the board to the opposite corner."
+
+    def __init__(self, canvas: BoardCanvas) -> None:
+        super().__init__(canvas)
+        self.first: Point | None = None
+        self.now: ToolEvent | None = None
+        self.pressed_at = QPointF()
+
+    @property
+    def busy(self) -> bool:
+        return self.first is not None
+
+    def press(self, e: ToolEvent) -> None:
+        self.now = e
+        if self.first is None:
+            self.first, self.pressed_at = self.canvas.to_grid(e.raw), e.screen
+        else:
+            self._finish(self.canvas.to_grid(e.raw))
+
+    def move(self, e: ToolEvent) -> None:
+        self.now = e
+
+    def release(self, e: ToolEvent) -> None:
+        if self.first is not None and (e.screen - self.pressed_at).manhattanLength() > 8:
+            self._finish(self.canvas.to_grid(e.raw))
+
+    def _finish(self, corner: Point) -> None:
+        first, self.first = self.first, None
+        assert first
+        if self.state.run("Draw board outline", lambda: ops.set_outline(ops.rectangle(first, corner))):
+            self.canvas.escape()
+
+    def double_click(self, e: ToolEvent) -> None:
+        pass
+
+    def cancel(self) -> bool:
+        busy, self.first = self.busy, None
+        return busy
+
+    def cursor_point(self, e: ToolEvent) -> Point:
+        return self.canvas.to_grid(e.raw)
+
+    def reference_point(self) -> Point | None:
+        return self.first
+
+    def paint(self, p: QPainter) -> None:
+        if self.first and self.now:
+            corner = self.canvas.to_grid(self.now.raw)
+            self._path(
+                p, list(ops.rectangle(self.first, corner)), self.canvas.renderer.palette.layer("outline"), 2, True
+            )
+            w, h = abs(corner[0] - self.first[0]), abs(corner[1] - self.first[1])
+            self.canvas.label(p, self.now.screen, f"{self.state.fmt(w)} × {self.state.fmt(h)}")
+
+
+class OutlinePolygonTool(Tool):
+    name = "outline_polygon"
+    hint = "Click each corner. Click the first corner again or press Enter to close. Backspace removes the last corner."
+
+    def __init__(self, canvas: BoardCanvas) -> None:
+        super().__init__(canvas)
+        self.points: list[Point] = []
+        self.now: ToolEvent | None = None
+
+    @property
+    def busy(self) -> bool:
+        return bool(self.points)
+
+    def _closing(self, e: ToolEvent) -> bool:
+        if len(self.points) < 3:
+            return False
+        return (self.canvas.view.to_screen(self.points[0]) - e.screen).manhattanLength() <= CLOSE_PIXELS
+
+    def move(self, e: ToolEvent) -> None:
+        self.now = e
+
+    def press(self, e: ToolEvent) -> None:
+        self.now = e
+        if self._closing(e):
+            self._finish()
+            return
+        corner = self.canvas.to_grid(e.raw)
+        if not self.points or self.points[-1] != corner:
+            self.points.append(corner)
+
+    def _finish(self) -> None:
+        points = list(self.points)
+        if self.state.run("Draw board outline", lambda: ops.set_outline(points)):
+            self.points = []
+            self.canvas.escape()
+
+    def double_click(self, e: ToolEvent) -> None:
+        if self.busy:
+            self._finish()
+
+    def key(self, key: int) -> bool:
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.busy:
+            self._finish()
+        elif key == Qt.Key.Key_Backspace and self.points:
+            self.points.pop()
+        else:
+            return False
+        return True
+
+    def command(self, name: str) -> bool:
+        if name in ("undo", "delete") and self.points:
+            self.points.pop()
+            return True
+        return self.busy
+
+    def cancel(self) -> bool:
+        busy, self.points = self.busy, []
+        return busy
+
+    def cursor_point(self, e: ToolEvent) -> Point:
+        return self.canvas.to_grid(e.raw)
+
+    def reference_point(self) -> Point | None:
+        return self.points[-1] if self.points else None
+
+    def paint(self, p: QPainter) -> None:
+        if not self.points or not self.now:
+            return
+        color = self.canvas.renderer.palette.layer("outline")
+        closing = self._closing(self.now)
+        end = self.points[0] if closing else self.canvas.to_grid(self.now.raw)
+        self._path(p, [*self.points, end], color, 2)
+        if len(self.points) >= 2 and not closing:
+            self._path(p, [end, self.points[0]], color, 1, style=Qt.PenStyle.DashLine)
+        self._marker(p, self.points[0], self._color("accent") if closing else color)
+        self.canvas.label(p, self.now.screen, self.state.fmt(dist(self.points[-1], end)))
+
+
+class MeasureTool(Tool):
+    name = "measure"
+    hint = "Click two points to measure between them. Pads, vias and trace ends attract the cursor."
+
+    def __init__(self, canvas: BoardCanvas) -> None:
+        super().__init__(canvas)
+        self.first: Point | None = None
+        self.second: Point | None = None
+        self.now: Point | None = None
+
+    @property
+    def busy(self) -> bool:
+        return self.first is not None
+
+    def press(self, e: ToolEvent) -> None:
+        if self.first is None or self.second is not None:
+            self.first, self.second = e.point, None
+        else:
+            self.second = e.point
+            self.state.message.emit(self.text().replace("\n", "   "), False)
+
+    def move(self, e: ToolEvent) -> None:
+        self.now = e.point
+
+    def text(self) -> str:
+        end = self.second or self.now
+        if self.first is None or end is None:
+            return ""
+        dx, dy = end[0] - self.first[0], end[1] - self.first[1]
+        f = self.state.fmt
+        angle = math.degrees(math.atan2(dy, dx)) % 360
+        return f"{f(math.hypot(dx, dy))}   {angle:.1f}°\nΔX {f(dx)}   ΔY {f(dy)}"
+
+    def command(self, name: str) -> bool:
+        return False
+
+    def cancel(self) -> bool:
+        busy = self.busy
+        self.first = self.second = None
+        return busy
+
+    def reference_point(self) -> Point | None:
+        return self.first if self.second is None else None
+
+    def paint(self, p: QPainter) -> None:
+        color = self._color("accent")
+        end = self.second or self.now
+        if self.first and end:
+            self._path(p, [self.first, end], color, 1.5)
+            self._marker(p, self.first, color)
+            self._marker(p, end, color)
+            self.canvas.label(p, self.canvas.view.to_screen(end), self.text(), color.name())
+        elif end:
+            self._marker(p, end, color)
+
+
+def insert_corner(outline: Outline, at: Point) -> tuple[Point, ...]:
+    """Outline points with a new corner on the side nearest to ``at``."""
+    n = len(outline.points)
+    side = min(range(n), key=lambda i: point_segment_distance(at, outline.points[i], outline.points[(i + 1) % n]))
+    return (*outline.points[: side + 1], at, *outline.points[side + 1 :])

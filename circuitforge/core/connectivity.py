@@ -1,0 +1,221 @@
+"""Copper connectivity: what is joined, what still needs routing, what is shorted.
+
+Two pieces of copper are joined when they share a layer and their outlines
+touch. Plated holes and vias are present on both layers.
+
+Copper without a net (typically a trace drawn before nets were assigned)
+belongs electrically to whatever it touches. Each connected island of such
+copper is therefore resolved first, then treated as part of the net it touches.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+from .geometry import Point, Shape, dist
+from .model import Board, Layer, PadKind
+
+
+@dataclass(frozen=True, slots=True)
+class CopperItem:
+    owner: str  # component, trace or via id
+    pad: int | None  # pad index within the component
+    label: str
+    shape: Shape
+    layers: frozenset[Layer]
+    net: str | None
+    anchors: tuple[Point, ...]  # where a connection line may attach
+
+
+@dataclass(frozen=True, slots=True)
+class RatLine:
+    """A connection that is still missing."""
+
+    net: str
+    a: Point
+    b: Point
+    a_owner: str
+    b_owner: str
+
+
+@dataclass(frozen=True, slots=True)
+class Contact:
+    """Copper of different nets touching, or unassigned copper that needs a net."""
+
+    nets: tuple[str, ...]
+    owners: tuple[str, ...]
+    labels: tuple[str, ...]
+    location: Point
+
+
+@dataclass(slots=True)
+class NetStatus:
+    pads: int = 0
+    missing: int = 0
+
+
+@dataclass(slots=True)
+class Connectivity:
+    rats: list[RatLine] = field(default_factory=list)
+    shorts: list[Contact] = field(default_factory=list)
+    unassigned: list[Contact] = field(default_factory=list)
+    nets: dict[str, NetStatus] = field(default_factory=dict)
+
+
+class _Union:
+    def __init__(self, n: int) -> None:
+        self.parent = list(range(n))
+
+    def find(self, i: int) -> int:
+        while self.parent[i] != i:
+            self.parent[i] = self.parent[self.parent[i]]
+            i = self.parent[i]
+        return i
+
+    def join(self, a: int, b: int) -> None:
+        self.parent[self.find(a)] = self.find(b)
+
+
+def copper_items(board: Board) -> list[CopperItem]:
+    items = [
+        CopperItem(p.component_id, p.index, p.label, p.shape, p.layers, p.net, (p.center,))
+        for p in board.all_pads()
+        if p.kind is not PadKind.HOLE
+    ]
+    for t in board.traces:
+        items.append(CopperItem(t.id, None, "trace", t.shape(), frozenset((t.layer,)), t.net, (t.start, t.end)))
+    both = frozenset(Layer)
+    items += [CopperItem(v.id, None, "via", v.shape(), both, v.net, (v.position,)) for v in board.vias]
+    return items
+
+
+def touching_pairs(items: list[CopperItem]) -> list[tuple[int, int]]:
+    """Index pairs of items whose copper touches (sweep over the X axis)."""
+    pairs = []
+    active: list[int] = []
+    for i in sorted(range(len(items)), key=lambda k: items[k].shape.bbox[0]):
+        box = items[i].shape.bbox
+        active = [j for j in active if items[j].shape.bbox[2] >= box[0]]
+        for j in active:
+            other = items[j].shape.bbox
+            if (
+                other[1] <= box[3]
+                and box[1] <= other[3]
+                and items[i].layers & items[j].layers
+                and items[i].shape.distance(items[j].shape) <= 0
+            ):
+                pairs.append((j, i) if j < i else (i, j))
+        active.append(i)
+    return sorted(pairs)
+
+
+def analyse(board: Board) -> Connectivity:
+    items = copper_items(board)
+    pairs = touching_pairs(items)
+    result = Connectivity(nets={net.id: NetStatus() for net in board.nets})
+
+    # 1. Resolve islands of copper that has no net of its own.
+    islands = _Union(len(items))
+    for i, j in pairs:
+        if items[i].net is None and items[j].net is None:
+            islands.join(i, j)
+    contacts: dict[int, list[tuple[int, int]]] = defaultdict(list)  # island -> (own item, assigned item)
+    members: dict[int, list[int]] = defaultdict(list)
+    for i, item in enumerate(items):
+        if item.net is None:
+            members[islands.find(i)].append(i)
+    for i, j in pairs:
+        if (items[i].net is None) != (items[j].net is None):
+            loose, fixed = (i, j) if items[i].net is None else (j, i)
+            contacts[islands.find(loose)].append((loose, fixed))
+
+    effective = [item.net for item in items]
+    for root, group in members.items():
+        touched = contacts.get(root, [])
+        nets = tuple(dict.fromkeys(items[f].net or "" for _, f in touched))
+        pads = [i for i in group if items[i].pad is not None]
+        if len(nets) > 1:
+            involved = [items[i] for i in group] + [items[f] for _, f in touched]
+            result.shorts.append(_contact(nets, involved, items[touched[0][0]].anchors[0]))
+        elif nets:
+            for i in group:
+                effective[i] = nets[0]
+            if pads:
+                result.unassigned.append(
+                    _contact(
+                        nets, [items[i] for i in group] + [items[f] for _, f in touched], items[pads[0]].anchors[0]
+                    )
+                )
+        elif len({(items[i].owner, items[i].label) for i in pads}) > 1:
+            result.unassigned.append(_contact((), [items[i] for i in group], items[pads[0]].anchors[0]))
+
+    # 2. Direct contact between different nets.
+    for i, j in pairs:
+        a, b = items[i], items[j]
+        if a.net and b.net and a.net != b.net:
+            result.shorts.append(_contact((a.net, b.net), [a, b], _contact_point(a, b)))
+
+    # 3. Clusters of each net, and the shortest links that would join them.
+    joined = _Union(len(items))
+    for i, j in pairs:
+        if effective[i] is not None and effective[i] == effective[j]:
+            joined.join(i, j)
+    clusters: dict[str, dict[int, list[int]]] = defaultdict(lambda: defaultdict(list))
+    for i, net in enumerate(effective):
+        if net is not None:
+            clusters[net][joined.find(i)].append(i)
+    for net_id, status in result.nets.items():
+        groups = clusters.get(net_id, {}).values()
+        status.pads = len(
+            {items[i].label for g in groups for i in g if items[i].pad is not None and items[i].net == net_id}
+        )
+        # Copper that reaches no pad is not something the net has to connect to.
+        needed = [g for g in groups if any(items[i].pad is not None for i in g)]
+        lines = _spanning_lines(net_id, items, needed)
+        status.missing = len(lines)
+        result.rats += lines
+    return result
+
+
+def _contact(nets: tuple[str, ...], items: list[CopperItem], at: Point) -> Contact:
+    return Contact(
+        nets,
+        tuple(dict.fromkeys(i.owner for i in items)),
+        tuple(dict.fromkeys(i.label for i in items if i.pad is not None)),
+        at,
+    )
+
+
+def _contact_point(a: CopperItem, b: CopperItem) -> Point:
+    """A point near where the two items touch: the overlap of their bounding boxes."""
+    p, q = a.shape.bbox, b.shape.bbox
+    return ((max(p[0], q[0]) + min(p[2], q[2])) // 2, (max(p[1], q[1]) + min(p[3], q[3])) // 2)
+
+
+def _spanning_lines(net: str, items: list[CopperItem], groups: list[list[int]]) -> list[RatLine]:
+    """Minimum spanning tree between clusters (Prim), measured anchor to anchor."""
+    if len(groups) < 2:
+        return []
+    anchors = [[(p, items[i].owner) for i in g for p in items[i].anchors] for g in groups]
+    lines = []
+    waiting = set(range(1, len(groups)))
+    # For each waiting cluster: distance to the tree, tree anchor, own anchor.
+    best = {k: _nearest(anchors[0], anchors[k]) for k in waiting}
+    while waiting:
+        k = min(waiting, key=lambda n: (best[n][0], n))
+        waiting.remove(k)
+        _, near, far = best[k]
+        lines.append(RatLine(net, near[0], far[0], near[1], far[1]))
+        for m in waiting:
+            candidate = _nearest(anchors[k], anchors[m])
+            if candidate[0] < best[m][0]:
+                best[m] = candidate
+    return lines
+
+
+_Anchor = tuple[Point, str]
+
+
+def _nearest(a: list[_Anchor], b: list[_Anchor]) -> tuple[float, _Anchor, _Anchor]:
+    return min(((dist(p[0], q[0]), p, q) for p in a for q in b), key=lambda t: t[0])

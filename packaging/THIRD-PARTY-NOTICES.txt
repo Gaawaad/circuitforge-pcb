@@ -1,0 +1,13 @@
+CircuitForge is built with the following components.
+
+Qt 6 and Qt for Python (PySide6, shiboken6)
+  GNU Lesser General Public License version 3
+  Source code: https://code.qt.io  and  https://pypi.org/project/PySide6-Essentials/
+  The Qt libraries are separate files in this folder and may be replaced.
+
+Python
+  Python Software Foundation License  https://docs.python.org/3/license.html
+
+PyInstaller bootloader
+  GPL version 2 or later with an exception that permits any licence for the
+  packaged application  https://pyinstaller.org/en/stable/license.html
