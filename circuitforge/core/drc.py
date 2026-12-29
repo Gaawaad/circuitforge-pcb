@@ -1,0 +1,447 @@
+"""Design rules check for the board.
+
+The check is deterministic: the same board gives the same result, and it uses
+the exact outlines of pads, traces, vias and holes. It never changes anything.
+
+Limits come from :class:`DesignRules`. For a pair of nets the larger of the two
+clearances applies.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field, replace
+
+from .checks import CheckResult, Issue, judge
+from .connectivity import Connectivity, CopperItem, analyse
+from .drc_rules import RULES
+from .geometry import (
+    Point,
+    Shape,
+    bbox_of,
+    bbox_overlap,
+    between,
+    convex_overlap,
+    edges,
+    near_pairs,
+    point_in_polygon,
+    polygon_problem,
+)
+from .model import Board, Component, Layer, Outline, Pad, PadKind, Trace, Via
+from .routing import TOLERANCE
+
+
+@dataclass(slots=True)
+class _Findings:
+    """Collects violations. Repeats of one key are merged, and the worst one is described."""
+
+    found: dict[str, Issue] = field(default_factory=dict)
+
+    def add(
+        self,
+        rule: str,
+        text: str,
+        objects: Iterable[str],
+        at: Point | None,
+        *key: str,
+        measured: float | None = None,
+        required: int | None = None,
+        found: str = "",
+        needed: str = "",
+    ) -> None:
+        ids = tuple(dict.fromkeys(objects))
+        name = "|".join((rule, *(key or sorted(ids))))
+        value = None if measured is None else int(measured)
+        issue = Issue(RULES[rule].severity, rule, text, ids, at, name, value, required, found, needed)
+        old = self.found.get(name)
+        if old is not None:
+            if old.measured is not None and value is not None and value < old.measured:
+                old, issue = issue, old
+            # The better one only contributes its objects.
+            issue = replace(old, objects=tuple(dict.fromkeys((*old.objects, *issue.objects))))
+        self.found[name] = issue
+
+
+def run_drc(board: Board, conn: Connectivity | None = None) -> CheckResult:
+    """Check everything. ``conn`` must have been made with :func:`reach_for` if it is given."""
+    conn = conn or analyse(board, reach_for(board))
+    out = _Findings()
+    for check in (_shorts, _clearance, _connections, _parts):
+        check(board, conn, out)
+    _sizes(board, out)
+    holes = list(_holes(board))
+    _hole_rules(board, conn, holes, out)
+    _outline(board, conn, holes, out)
+    _silkscreen(board, holes, out)
+    rules = board.rules
+    return judge(out.found.values(), RULES, rules.severities, rules.accepted)
+
+
+def reach_for(board: Board) -> int:
+    """Largest clearance that can apply on this board."""
+    own = [board.net_limits(net.id).clearance or 0 for net in board.nets]
+    return max([_board_clearance(board), *own])
+
+
+def _board_clearance(board: Board) -> int:
+    return board.rules.limits.clearance
+
+
+# -- copper --------------------------------------------------------------------
+
+
+def _item_key(item: CopperItem) -> str:
+    return item.owner if item.pad is None else f"{item.owner}.{item.pad}"
+
+
+def _name(board: Board, item: CopperItem) -> str:
+    net = f" ({board.net_name(item.net)})" if item.net else ""
+    return (item.label if item.pad is not None else f"a {item.label}") + net
+
+
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _shorts(board: Board, conn: Connectivity, out: _Findings) -> None:
+    for short in conn.shorts:
+        names = " and ".join(board.net_name(n) for n in short.nets)
+        where = f" at {', '.join(short.labels[:4])}" if short.labels else ""
+        out.add(
+            "short",
+            f"Short circuit between {names}{where}",
+            short.owners,
+            short.location,
+            *sorted(short.owners),
+            *sorted(short.nets),
+            found="touching",
+            needed="separate",
+        )
+    for loose in conn.unassigned:
+        pads = ", ".join(loose.labels[:6]) + (" …" if len(loose.labels) > 6 else "")
+        if loose.nets:
+            text = f"Copper on {board.net_name(loose.nets[0])} reaches a pad that has no net ({pads})"
+        else:
+            text = f"Pads {pads} are joined by copper but have no net"
+        out.add("pad-without-net", text, loose.owners, loose.location, found="no net", needed="a net")
+
+
+def _clearance(board: Board, conn: Connectivity, out: _Findings) -> None:
+    default = _board_clearance(board)
+    wanted = {net.id: board.net_limits(net.id).clearance or 0 for net in board.nets}
+    for i, j, gap in conn.near:
+        if gap <= 0 or conn.identity[i] == conn.identity[j]:
+            continue
+        need = max(wanted.get(conn.identity[i], default), wanted.get(conn.identity[j], default))
+        if gap >= need - TOLERANCE:
+            continue
+        a, b = conn.items[i], conn.items[j]
+        if a.owner == b.owner and a.pad is not None:
+            if a.label == b.label:
+                continue  # pads with one number are one terminal
+            text = f"{a.label} and {b.label} are too close. The footprint itself is this narrow"
+            key: tuple[str, ...] = (a.owner, "own pads")
+        else:
+            text = _sentence(f"{_name(board, a)} and {_name(board, b)} are too close")
+            key = tuple(sorted((_item_key(a), _item_key(b))))
+        out.add("clearance", text, (a.owner, b.owner), between(a.shape, b.shape), *key, measured=gap, required=need)
+
+
+def _connections(board: Board, conn: Connectivity, out: _Findings) -> None:
+    for rat in conn.rats:
+        ends = " to ".join(_end_name(board, owner, at) for owner, at in ((rat.a_owner, rat.a), (rat.b_owner, rat.b)))
+        # Two parts can miss several connections on one net, so the ends are part of the key.
+        out.add(
+            "unrouted",
+            f"{board.net_name(rat.net)}: not routed from {ends}",
+            (rat.a_owner, rat.b_owner),
+            ((rat.a[0] + rat.b[0]) // 2, (rat.a[1] + rat.b[1]) // 2),
+            rat.net,
+            *sorted((_end_key(board, rat.a_owner, rat.a), _end_key(board, rat.b_owner, rat.b))),
+            found="open",
+            needed="joined",
+        )
+    for net in board.nets:
+        if conn.nets[net.id].pads == 1:
+            pad = next(p for p in board.all_pads() if p.net == net.id)
+            out.add(
+                "single-pad-net",
+                f"{net.name} has only one pad, {pad.label}",
+                (pad.component_id,),
+                pad.center,
+                net.id,
+                found="1 pad",
+                needed="2 pads",
+            )
+    for comp in board.components:
+        free = [p for p in board.pads(comp) if p.net is None and p.kind is not PadKind.HOLE and p.number]
+        if free:
+            names = ", ".join(dict.fromkeys(p.number for p in free[:8])) + (" …" if len(free) > 8 else "")
+            text = f"{comp.ref} has {'a pad' if len(free) == 1 else 'pads'} without a net: {names}"
+            out.add("pad-open", text, (comp.id,), free[0].center, found="no net", needed="a net or nothing")
+
+    touching: dict[int, list[int]] = defaultdict(list)
+    for i, j, gap in conn.near:
+        if gap <= 0:
+            touching[i].append(j)
+            touching[j].append(i)
+    for i, item in enumerate(conn.items):
+        trace = board.objects[item.owner]
+        if not isinstance(trace, Trace):
+            continue
+        for end, point in (("start", trace.start), ("end", trace.end)):
+            tip = Shape((point,), trace.width // 2)
+            if not any(conn.items[j].shape.touches(tip) for j in touching[i]):
+                text = f"A trace on {board.net_name(trace.net)} ends without reaching anything"
+                out.add("trace-end", text, (trace.id,), point, trace.id, end, found="open", needed="joined")
+
+
+def _end_name(board: Board, owner: str, at: Point) -> str:
+    obj = board.objects.get(owner)
+    if isinstance(obj, Component):
+        return next((p.label for p in board.pads(obj) if p.center == at), obj.ref)
+    return "a via" if isinstance(obj, Via) else "a trace end"
+
+
+def _end_key(board: Board, owner: str, at: Point) -> str:
+    obj = board.objects.get(owner)
+    if isinstance(obj, Component):
+        return next((f"{owner}.{p.index}" for p in board.pads(obj) if p.center == at), owner)
+    return owner
+
+
+# -- parts ---------------------------------------------------------------------
+
+
+def _parts(board: Board, _conn: Connectivity, out: _Findings) -> None:
+    refs: dict[str, list[Component]] = defaultdict(list)
+    for comp in board.components:
+        refs[comp.ref.casefold()].append(comp)
+    for group in refs.values():
+        if len(group) > 1:
+            out.add(
+                "duplicate-reference",
+                f"{len(group)} components are called {group[0].ref}",
+                (c.id for c in group),
+                group[1].position,
+                found=f"{len(group)} parts",
+                needed="1 part",
+            )
+    comps = board.components
+    yards = [c.courtyard() for c in comps]
+    for i, j in near_pairs([bbox_of(y) for y in yards]):
+        a, b = comps[i], comps[j]
+        if a.side is b.side and (depth := convex_overlap(yards[i], yards[j])) >= TOLERANCE:
+            p, q = bbox_of(yards[i]), bbox_of(yards[j])
+            at = ((max(p[0], q[0]) + min(p[2], q[2])) // 2, (max(p[1], q[1]) + min(p[3], q[3])) // 2)
+            text = f"{a.ref} and {b.ref} overlap"
+            out.add("courtyard-overlap", text, (a.id, b.id), at, measured=-depth, required=0)
+
+
+def _sizes(board: Board, out: _Findings) -> None:
+    limits = board.rules.limits
+    for obj in board.objects.values():
+        if isinstance(obj, Trace):
+            need = board.net_limits(obj.net).trace_width or 0
+            if obj.width < need:
+                middle = ((obj.start[0] + obj.end[0]) // 2, (obj.start[1] + obj.end[1]) // 2)
+                text = f"A trace on {board.net_name(obj.net)} is too narrow"
+                out.add("trace-width", text, (obj.id,), middle, measured=obj.width, required=need)
+        elif isinstance(obj, Via):
+            net = board.net_limits(obj.net)
+            ring = (obj.diameter - obj.drill) // 2
+            for rule, what, value, need in (
+                ("via-diameter", "is too small", obj.diameter, net.via_diameter or 0),
+                ("drill", "has too small a hole", obj.drill, net.via_drill or 0),
+                ("annular-ring", "has too thin a copper ring", ring, limits.via_ring),
+            ):
+                if value < need:
+                    text = f"A via on {board.net_name(obj.net)} {what}"
+                    out.add(rule, text, (obj.id,), obj.position, measured=value, required=need)
+        elif isinstance(obj, Component):
+            for pad in board.pads(obj):
+                _pad_sizes(obj, pad, limits.pad_drill, limits.pad_ring, out)
+
+
+def _pad_sizes(comp: Component, pad: Pad, drill: int, ring: int, out: _Findings) -> None:
+    if not pad.drill:
+        return
+    if pad.drill < drill:
+        text = f"{pad.label} has too small a hole"
+        out.add("drill", text, (comp.id,), pad.center, measured=pad.drill, required=drill)
+    if pad.kind is PadKind.THROUGH:
+        spec = comp.footprint.pads[pad.index]
+        actual = (min(spec.width, spec.height) - pad.drill) // 2
+        if actual < ring:
+            text = f"{pad.label} has too thin a copper ring"
+            out.add("annular-ring", text, (comp.id,), pad.center, measured=actual, required=ring)
+
+
+# -- holes ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class _Hole:
+    owner: str
+    pad: int | None
+    label: str
+    center: Point
+    shape: Shape
+    net: str | None
+    plated: bool
+
+
+def _holes(board: Board) -> Iterator[_Hole]:
+    for p in board.all_pads():
+        if p.drill:
+            shape = Shape((p.center,), p.drill // 2)
+            plated = p.kind is not PadKind.HOLE
+            name = p.label if plated else f"mounting hole {p.label}"
+            yield _Hole(p.component_id, p.index, name, p.center, shape, p.net, plated)
+    for v in board.vias:
+        yield _Hole(v.id, None, "a via", v.position, Shape((v.position,), v.drill // 2), v.net, True)
+
+
+def _hole_rules(board: Board, conn: Connectivity, holes: list[_Hole], out: _Findings) -> None:
+    limits = board.rules.limits
+    for i, j in near_pairs([h.shape.bbox for h in holes], limits.hole_spacing):
+        a, b = holes[i], holes[j]
+        gap = max(0.0, a.shape.distance(b.shape))
+        if gap < limits.hole_spacing - TOLERANCE:
+            if a.owner == b.owner:
+                text, key = f"Holes of {a.label} and {b.label} are too close", (a.owner, "own holes")
+            else:
+                text = f"The holes of {a.label} and {b.label} are too close"
+                key = tuple(sorted(f"{h.owner}.{h.pad}" for h in (a, b)))  # type: ignore[assignment]
+            at = between(a.shape, b.shape)
+            out.add("hole-spacing", text, (a.owner, b.owner), at, *key, measured=gap, required=limits.hole_spacing)
+
+    # Copper that is already too close to the pad or via around a hole is not reported twice.
+    reported = {k for k in out.found if k.startswith(("clearance|", "short|"))}
+    identity = {(item.owner, item.pad): conn.identity[i] for i, item in enumerate(conn.items)}
+    count = len(holes)
+    boxes = [h.shape.bbox for h in holes] + [item.shape.bbox for item in conn.items]
+    for i, k in near_pairs(boxes, limits.hole_clearance):
+        if i >= count or k < count:
+            continue
+        hole, item = holes[i], conn.items[k - count]
+        if (hole.owner, hole.pad) == (item.owner, item.pad):
+            continue
+        if hole.plated:
+            if identity[hole.owner, hole.pad] == conn.identity[k - count]:
+                continue
+            around = hole.owner if hole.pad is None else f"{hole.owner}.{hole.pad}"
+            if "|".join(("clearance", *sorted((around, _item_key(item))))) in reported or hole.owner == item.owner:
+                continue
+        gap = max(0.0, hole.shape.distance(item.shape))
+        if gap < limits.hole_clearance - TOLERANCE:
+            where = "runs into" if gap == 0 else "is too close to"
+            what = "" if not hole.plated else "the hole of "
+            text = _sentence(f"{_name(board, item)} {where} {what}{hole.label}")
+            key = (_item_key(item), f"{hole.owner}.{hole.pad}")
+            at = between(hole.shape, item.shape)
+            out.add(
+                "hole-clearance",
+                text,
+                (item.owner, hole.owner),
+                at,
+                *key,
+                measured=gap,
+                required=limits.hole_clearance,
+            )
+
+
+# -- board edge ----------------------------------------------------------------
+
+
+def _outline(board: Board, conn: Connectivity, holes: list[_Hole], out: _Findings) -> None:
+    outline = board.outline
+    if outline is None:
+        text = "The board has no outline yet"
+        out.add("outline-missing", text, (), None, found="none", needed="an outline")
+        return
+    if problem := polygon_problem(outline.points):
+        text = f"The board outline is not usable: {problem}"
+        out.add("outline-invalid", text, (outline.id,), outline.points[0], found="invalid", needed="one closed shape")
+        return
+    need = board.rules.limits.edge_clearance
+    sides = [Shape(side) for side in edges(outline.points)]
+    outside: set[str] = set()
+    things = [(i.owner, i.label, i.shape) for i in conn.items]
+    things += [(h.owner, h.label, h.shape) for h in holes if not h.plated]
+    for owner, label, shape in things:
+        if owner in outside:
+            continue
+        obj = board.objects[owner]
+        gap, side = _edge_gap(shape, sides, need)
+        crosses = gap < 0 or (side is not None and gap + shape.radius <= 0)
+        if crosses or not point_in_polygon(shape.points[0], outline.points):
+            outside.add(owner)
+            name = obj.ref if isinstance(obj, Component) else f"A {label}"
+            at = obj.position if isinstance(obj, (Component, Via)) else shape.points[0]
+            text = f"{name} is not completely inside the board outline"
+            out.add("outside-board", text, (owner,), at, found="outside", needed="inside")
+        elif gap < need - TOLERANCE and side is not None:
+            text = _sentence(f"{label if isinstance(obj, Component) else f'a {label}'} is too close to the board edge")
+            out.add("edge-clearance", text, (owner,), between(shape, side), measured=gap, required=need)
+    for owner in outside:
+        out.found.pop(f"edge-clearance|{owner}", None)
+
+
+def _edge_gap(shape: Shape, sides: list[Shape], reach: int) -> tuple[float, Shape | None]:
+    x0, y0, x1, y1 = shape.bbox
+    box = (x0 - reach, y0 - reach, x1 + reach, y1 + reach)
+    best: tuple[float, Shape | None] = (float(reach), None)
+    for side in sides:
+        if bbox_overlap(box, side.bbox) and (gap := shape.distance(side)) < best[0]:
+            best = (gap, side)
+    return best
+
+
+# -- silkscreen ----------------------------------------------------------------
+
+
+def _silkscreen(board: Board, holes: list[_Hole], out: _Findings) -> None:
+    need = board.rules.limits.silk_clearance
+    outline = board.outline
+    usable = outline is not None and polygon_problem(outline.points) is None
+    for side in Layer:
+        strokes = [(c, s) for c in board.components if c.side is side for s in board.silk(c)]
+        boxes = [s.bbox for _, s in strokes]
+        # Silkscreen against bare pads of this side, and holes from any side.
+        targets = [(p.component_id, p.label, p.shape) for p in board.all_pads() if side in p.layers]
+        targets += [(h.owner, h.label, h.shape) for h in holes if not h.plated]
+        count = len(strokes)
+        for i, k in near_pairs(boxes + [t[2].bbox for t in targets], need):
+            if i >= count:
+                continue
+            comp, stroke = strokes[i]
+            if k < count:
+                other, line = strokes[k]
+                if other.id != comp.id and stroke.distance(line) < 0:
+                    text = f"The markings of {comp.ref} and {other.ref} overlap"
+                    at = between(stroke, line)
+                    out.add("silk-overlap", text, (comp.id, other.id), at, found="overlapping", needed="separate")
+                continue
+            owner, label, shape = targets[k - count]
+            gap = max(0.0, stroke.distance(shape))
+            if gap < need - TOLERANCE:
+                text = f"The marking of {comp.ref} is too close to {label}"
+                key = (comp.id, owner)
+                at = between(stroke, shape)
+                out.add("silk-over-pad", text, (comp.id, owner), at, *key, measured=gap, required=need)
+        if outline is not None and usable:
+            _silk_edge(strokes, outline, out)
+
+
+def _silk_edge(strokes: list[tuple[Component, Shape]], outline: Outline, out: _Findings) -> None:
+    sides = [Shape(side) for side in edges(outline.points)]
+    for comp, stroke in strokes:
+        _, side = _edge_gap(stroke, sides, 0)
+        if side is not None or not point_in_polygon(stroke.points[0], outline.points):
+            text = f"The marking of {comp.ref} crosses the board edge"
+            out.add("silk-edge", text, (comp.id,), stroke.points[0], found="outside", needed="inside")
+
+
+__all__ = ["RULES", "reach_for", "run_drc"]

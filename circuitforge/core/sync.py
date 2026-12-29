@@ -202,18 +202,19 @@ def _plan_nets(
                     votes[net_id][pad_net[key, pad]] += 1
     kept_nets = {n for c in (*(board.objects[k] for k in plan.board_only), *extra) for _, n in c.pad_nets}  # type: ignore[union-attr]
 
+    present = {net.id: net for net in board.nets}
     ids: dict[str, str] = {}
     for name in wanted:
         if existing := board.net_by_name(name):
             ids[name] = existing.id
             if existing.name != name:
-                plan.changes[existing.id] = Net(existing.id, name)
+                plan.changes[existing.id] = replace(existing, name=name)
                 plan.differences.append(Difference(Kind.NET, existing.name, f"Rename to {name}"))
     for net_id, count in sorted(votes.items(), key=lambda kv: -kv[1].total()):
         name = max(count, key=lambda n: (count[n], n))
         if name not in ids and net_id not in ids.values() and net_id not in kept_nets:
             ids[name] = net_id
-            plan.changes[net_id] = Net(net_id, name)
+            plan.changes[net_id] = replace(present[net_id], name=name)
             plan.differences.append(Difference(Kind.NET, board.net_name(net_id), f"Rename to {name}"))
     for name in wanted:
         if name not in ids:

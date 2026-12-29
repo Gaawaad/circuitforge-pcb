@@ -10,6 +10,9 @@ from .connectivity import CopperItem, copper_items
 from .geometry import Point, Shape, bbox_overlap
 from .model import Board, Layer, PadKind
 
+#: Rounding to whole nanometres can make a gap this much too small.
+TOLERANCE = 10
+
 
 class CornerMode(StrEnum):
     DIAGONAL = "45°"
@@ -43,11 +46,23 @@ class Obstacle:
     owner: str
 
 
+@dataclass(frozen=True, slots=True)
+class Crowding:
+    """Copper that new copper would come too close to, without touching it."""
+
+    label: str
+    gap: float
+    needed: int
+
+
 class ObstacleMap:
     """Finds copper that new copper of a given net would short to."""
 
     def __init__(self, board: Board) -> None:
         self.items: list[CopperItem] = copper_items(board)
+        self.clearance = {net.id: board.net_limits(net.id).clearance or 0 for net in board.nets}
+        self.default = board.rules.limits.clearance
+        self.hole_clearance = board.rules.limits.hole_clearance
         self.holes = [(p.label, p.shape, p.component_id) for p in board.all_pads() if p.kind is PadKind.HOLE]
 
     def blocking(self, shape: Shape, layers: Collection[Layer], net: str | None) -> Obstacle | None:
@@ -72,6 +87,28 @@ class ObstacleMap:
             ):
                 return Obstacle(item.label, item.net, item.owner)
         return None
+
+    def crowding(self, shape: Shape, layers: Collection[Layer], net: str | None) -> Crowding | None:
+        """The place where new copper would break a clearance rule worst."""
+        own = self.default if net is None else self.clearance.get(net, self.default)
+        worst: Crowding | None = None
+
+        def consider(label: str, other: Shape, needed: int) -> None:
+            nonlocal worst
+            x0, y0, x1, y1 = shape.bbox
+            if bbox_overlap((x0 - needed, y0 - needed, x1 + needed, y1 + needed), other.bbox):
+                gap = shape.distance(other)
+                if 0 < gap < needed - TOLERANCE and (worst is None or gap - needed < worst.gap - worst.needed):
+                    worst = Crowding(label, gap, needed)
+
+        for label, hole, _ in self.holes:
+            consider(f"mounting hole {label}", hole, self.hole_clearance)
+        if net is not None:
+            for item in self.items:
+                if item.net != net and not item.layers.isdisjoint(layers):
+                    needed = max(own, self.default if item.net is None else self.clearance.get(item.net, self.default))
+                    consider(item.label, item.shape, needed)
+        return worst
 
 
 def path_shapes(points: Iterable[Point], width: int) -> list[Shape]:

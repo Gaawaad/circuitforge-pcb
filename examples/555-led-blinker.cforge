@@ -1,12 +1,12 @@
 {
  "format": "circuitforge-project",
- "format_version": 2,
- "app_version": "1.1.0",
+ "format_version": 3,
+ "app_version": "1.2.0",
  "units": "nm",
  "project": {
   "id": "prj_9ad8c1ae1663409f",
   "created": "2026-12-29T21:19:05+00:00",
-  "modified": "2026-12-29T21:19:05+00:00"
+  "modified": "2026-12-29T22:02:37+00:00"
  },
  "board": {
   "info": {
@@ -32,34 +32,67 @@
     35560000
    ]
   ],
+  "rules": {
+   "preset": "generic",
+   "limits": {
+    "clearance": 200000,
+    "trace_width": 200000,
+    "via_diameter": 600000,
+    "via_drill": 300000,
+    "via_ring": 150000,
+    "pad_drill": 300000,
+    "pad_ring": 200000,
+    "hole_spacing": 300000,
+    "hole_clearance": 250000,
+    "edge_clearance": 300000,
+    "silk_clearance": 100000
+   },
+   "classes": [],
+   "severities": {},
+   "accepted": []
+  },
   "nets": [
    {
     "id": "net_1d761187f84b491d",
-    "name": "OUT"
+    "name": "OUT",
+    "class": null,
+    "limits": {}
    },
    {
     "id": "net_32e904a360a2411b",
-    "name": "GND"
+    "name": "GND",
+    "class": null,
+    "limits": {}
    },
    {
     "id": "net_3d967279893c48ed",
-    "name": "TIMING"
+    "name": "TIMING",
+    "class": null,
+    "limits": {}
    },
    {
     "id": "net_623215532d4e4559",
-    "name": "VCC"
+    "name": "VCC",
+    "class": null,
+    "limits": {}
    },
    {
     "id": "net_a5a99178f860464d",
-    "name": "LED_A"
+    "name": "LED_A",
+    "class": null,
+    "limits": {}
    },
    {
     "id": "net_d0c8df63714b411f",
-    "name": "DISCH"
+    "name": "DISCH",
+    "class": null,
+    "limits": {}
    },
    {
     "id": "net_f9bde0dc581f4ddd",
-    "name": "CTRL"
+    "name": "CTRL",
+    "class": null,
+    "limits": {}
    }
   ],
   "footprints": {

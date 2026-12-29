@@ -67,11 +67,18 @@ While routing:
 - **Backspace** goes back one step.
 - **Enter** ends the trace where it is, and **Esc** cancels it.
 
-A trace turns red where it would touch copper of another net, and it cannot be placed there. The spacing between traces is not checked in this version, so leave a sensible gap yourself.
+A trace turns red where it would touch copper of another net, and it cannot be placed there. It shows a warning where it comes closer than the rules allow.
 
 ## 7. Check and save
 
-The Messages panel lists what is left to do. When nothing is unrouted, press **Ctrl+S**.
+The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters.
+
+- **Rules** sets the limits. Start from your manufacturer's preset, and give supplies wider traces with a net class.
+- **Accept** keeps a violation and notes your reason.
+- **Report** saves the results as a web page or a table.
+- **F7** checks the board again. On very large boards you can turn off **Board > Check while editing** and use F7 instead.
+
+When no errors are left, press **Ctrl+S**.
 
 The previous save is kept next to the project as a `.bak` file. If the application or computer stops unexpectedly, you are offered your unsaved work the next time you start.
 

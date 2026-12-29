@@ -7,8 +7,9 @@ from collections.abc import Callable, Iterable
 
 from PySide6.QtCore import QObject, QTimer, Signal, SignalInstance
 
+from ..core.checks import CheckResult
 from ..core.document import Document
-from ..core.erc import ErcResult, run_erc
+from ..core.erc import run_erc
 from ..core.model import IntegrityError
 from ..core.netlist import Netlist, SheetNet, build_netlist
 from ..core.ops import OperationError
@@ -29,7 +30,7 @@ class SheetState(QObject):
         self.highlight: str | None = None  # name of the highlighted net
         self.number_parts = True  # number parts while placing them
         self.netlist = Netlist()
-        self.erc = ErcResult([], [], [])
+        self.erc = CheckResult()
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self.check_now)
         self.doc = Document(schematic)

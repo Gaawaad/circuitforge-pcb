@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 
 from circuitforge.core import ops, project
-from circuitforge.core.checks import board_issues
 from circuitforge.core.connectivity import analyse, copper_items
 from circuitforge.core.document import HISTORY_LIMIT, Document
+from circuitforge.core.drc import run_drc
 from circuitforge.core.example import build_example
 from circuitforge.core.geometry import (
     Shape,
@@ -224,7 +224,7 @@ def test_undo_redo_restores_exact_state():
     steps = 0
     while doc.undo():
         steps += 1
-    assert steps == 4 and doc.design.objects.keys() == {"info"}
+    assert steps == 4 and doc.design.objects.keys() == {"info", "rules"}
     while doc.redo():
         pass
     assert doc.design.objects == after
@@ -491,7 +491,7 @@ def test_example_is_complete():
     board = build_example().board
     conn = analyse(board)
     assert not conn.rats and not conn.shorts and not conn.unassigned
-    assert board_issues(board, conn) == []
+    assert run_drc(board).issues == []
     assert board.vias and {t.layer for t in board.traces} == set(Layer)
     items = copper_items(board)
     gap = min(a.shape.distance(b.shape) for a in items for b in items if a.net != b.net and a.layers & b.layers)
@@ -504,7 +504,7 @@ def test_example_is_complete():
 
 
 def codes(doc: Document) -> set[str]:
-    return {i.code for i in board_issues(doc.design, analyse(doc.design))}
+    return {i.code for i in run_drc(doc.design).issues} - {"pad-open", "trace-end", "silk-edge"}
 
 
 def test_issue_messages():
@@ -653,4 +653,4 @@ def test_core_does_not_depend_on_qt():
 def test_shipped_example_file_opens():
     path = Path(__file__).parent.parent / "examples" / "555-led-blinker.cforge"
     board = project.load(path).board
-    assert board_issues(board, analyse(board)) == [] and len(board.traces) == len(build_example().board.traces)
+    assert run_drc(board).issues == [] and len(board.traces) == len(build_example().board.traces)

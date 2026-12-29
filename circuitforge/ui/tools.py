@@ -15,11 +15,12 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from ..core import ops
 from ..core.geometry import Point, Shape, dist, normalize_angle, point_segment_distance
 from ..core.model import Changes, Component, FootprintDef, Layer, Outline, Trace, Via, new_id
-from ..core.routing import ObstacleMap, corner_path, path_shapes
+from ..core.routing import Crowding, ObstacleMap, corner_path, path_shapes
 
 if TYPE_CHECKING:
     from .base_canvas import ToolEvent
     from .canvas import BoardCanvas
+    from .state import AppState
 
 CLOSE_PIXELS = 10
 
@@ -329,6 +330,7 @@ class RouteTool(Tool):
         self.target: Point | None = None
         self.pending: list[Point] = []
         self.blocked: str | None = None
+        self.crowded: Crowding | None = None
         self.swap = False
         self.obstacles: ObstacleMap | None = None
 
@@ -340,6 +342,24 @@ class RouteTool(Tool):
     def layer(self) -> Layer:
         return self.state.active_layer
 
+    @property
+    def width(self) -> int:
+        """The chosen width, or more where the net's rules ask for it."""
+        return max(self.state.trace_width, self.state.board.net_limits(self.net).trace_width or 0)
+
+    @property
+    def via_size(self) -> tuple[int, int]:
+        return via_for(self.state, self.net)
+
+    def _look(self) -> None:
+        """Find out what the pending trace would touch or come too close to."""
+        shapes = path_shapes(self.pending, self.width)
+        self.blocked = self._obstacle(shapes, {self.layer})
+        self.crowded = None
+        if not self.blocked and self.obstacles:
+            found = [c for s in shapes if (c := self.obstacles.crowding(s, {self.layer}, self.net))]
+            self.crowded = min(found, key=lambda c: c.gap - c.needed, default=None)
+
     def _say(self, text: str, error: bool = True) -> None:
         self.state.message.emit(text, error)
 
@@ -348,7 +368,7 @@ class RouteTool(Tool):
         if self.last is None:
             return
         self.pending = corner_path(self.last, e.point, self.state.corner_mode, self.swap)
-        self.blocked = self._obstacle(path_shapes(self.pending, self.state.trace_width), {self.layer})
+        self._look()
 
     def _obstacle(self, shapes: list[Shape], layers: set[Layer]) -> str | None:
         assert self.obstacles
@@ -373,7 +393,10 @@ class RouteTool(Tool):
         if self.blocked:
             self._say(f"That trace would touch {self.blocked}")
             return
+        crowded = self.crowded
         self._commit_pending()
+        if crowded:
+            self._say(f"This trace is {self._too_close(crowded)}")
         if end and not self._near_start(e.point):
             if end[0] is None and self.net:
                 self._say("The trace ends on copper without a net. Use Connect to put the pad on this net.", False)
@@ -382,6 +405,10 @@ class RouteTool(Tool):
             other = self.canvas.copper_at(e.point, self.layer.other)
             if other and other[0] == self.net and not self._own(other[1]):
                 self._say(f"This pad or trace is on {self.layer.other.label.lower()}. Press V to change layer first.")
+
+    def _too_close(self, crowded: Crowding) -> str:
+        fmt = self.state.fmt
+        return f"{fmt(crowded.gap)} from {crowded.label}, but the rules ask for {fmt(crowded.needed)}"
 
     def _own(self, owner: str) -> bool:
         return any(obj.id == owner for step in self.steps for obj in step)
@@ -400,7 +427,7 @@ class RouteTool(Tool):
                 self._say(f"This route cannot join {self.state.board.net_name(net)}: it touches {hit}")
                 return False
         self.steps = [[_with_net(o, net) for o in step] for step in self.steps]
-        self.blocked = self._obstacle(path_shapes(self.pending, self.state.trace_width), {self.layer})
+        self._look()
         return True
 
     def _begin(self, e: ToolEvent) -> None:
@@ -417,19 +444,21 @@ class RouteTool(Tool):
         else:
             self.net = self.state.active_net
         self.obstacles = ObstacleMap(self.state.board)
-        if not found and (hit := self._obstacle([Shape((e.point,), self.state.trace_width // 2)], {self.layer})):
+        if not found and (hit := self._obstacle([Shape((e.point,), self.width // 2)], {self.layer})):
             self._reset()
             self._say(f"A trace cannot start here: it would touch {hit}")
             return
         self.last = e.point
         self.move(e)
         name = self.state.board.net_name(self.net)
-        self._say(f"Routing {name} on {self.layer.label.lower()}", False)
+        wider = self.width > self.state.trace_width
+        rule = f", {self.state.fmt(self.width)} wide as its rules ask" if wider else ""
+        self._say(f"Routing {name} on {self.layer.label.lower()}{rule}", False)
 
     def _commit_pending(self) -> None:
         assert self.last is not None
         step: list[Trace | Via] = [
-            Trace(new_id("trc"), self.layer, a, b, self.state.trace_width, self.net)
+            Trace(new_id("trc"), self.layer, a, b, self.width, self.net)
             for a, b in zip(self.pending, self.pending[1:], strict=False)
             if a != b
         ]
@@ -444,9 +473,9 @@ class RouteTool(Tool):
         if self.last is None or self.target is None:
             return False
         at = self.target
-        diameter, drill = self.state.via_size
+        diameter, drill = self.via_size
         self.pending = corner_path(self.last, at, self.state.corner_mode, self.swap)
-        hit = self._obstacle(path_shapes(self.pending, self.state.trace_width), {self.layer}) or self._obstacle(
+        hit = self._obstacle(path_shapes(self.pending, self.width), {self.layer}) or self._obstacle(
             [Shape((at,), diameter // 2)], set(Layer)
         )
         if hit:
@@ -460,7 +489,7 @@ class RouteTool(Tool):
             self.steps[-1].append(Via(new_id("via"), at, diameter, drill, self.net))
         self.state.set_option(active_layer=self.layer.other)
         self.pending = [at]
-        self.blocked = None
+        self.blocked = self.crowded = None
         return True
 
     def _step_back(self) -> None:
@@ -476,7 +505,7 @@ class RouteTool(Tool):
     def _retarget(self) -> None:
         if self.last is not None and self.target is not None:
             self.pending = corner_path(self.last, self.target, self.state.corner_mode, self.swap)
-            self.blocked = self._obstacle(path_shapes(self.pending, self.state.trace_width), {self.layer})
+            self._look()
 
     def finish(self) -> None:
         copper = _merge_straight([o for step in self.steps for o in step])
@@ -538,7 +567,7 @@ class RouteTool(Tool):
                     )
         if len(self.pending) > 1:
             color = self._color("error") if self.blocked else self.canvas.renderer.palette.layer(self.layer.value)
-            self._path(p, self.pending, color, max(1.5, view.pixels(state.trace_width)))
+            self._path(p, self.pending, color, max(1.5, view.pixels(self.width)))
         for step in self.steps:
             for obj in step:
                 if isinstance(obj, Via):
@@ -560,9 +589,23 @@ class RouteTool(Tool):
             text = f"{state.board.net_name(self.net)}   {state.fmt(length)}"
             if self.blocked:
                 text += f"\nTouches {self.blocked}"
+            elif self.crowded:
+                text += f"\nToo close to {self.crowded.label}: {state.fmt(self.crowded.gap)}"
+            tint = "error" if self.blocked else "warning"
             self.canvas.label(
-                p, view.to_screen(self.target), text, self._color("error").name() if self.blocked else None
+                p,
+                view.to_screen(self.target),
+                text,
+                self._color(tint).name() if self.blocked or self.crowded else None,
             )
+
+
+def via_for(state: AppState, net: str | None) -> tuple[int, int]:
+    """The chosen via size, or a larger one where the net's rules ask for it."""
+    limits, (diameter, drill) = state.board.net_limits(net), state.via_size
+    ring = max((diameter - drill) // 2, state.board.rules.limits.via_ring)
+    drill = max(drill, limits.via_drill or 0)
+    return max(diameter, limits.via_diameter or 0, drill + 2 * ring), drill
 
 
 def _with_net(obj: Trace | Via, net: str) -> Trace | Via:
@@ -605,7 +648,7 @@ class ViaTool(Tool):
     def press(self, e: ToolEvent) -> None:
         found = self.canvas.copper_at(e.point)
         net = found[0] if found else self.state.active_net
-        diameter, drill = self.state.via_size
+        diameter, drill = via_for(self.state, net)
         if any(v.position == e.point for v in self.state.board.vias):
             self.state.message.emit("There is already a via here", True)
             return

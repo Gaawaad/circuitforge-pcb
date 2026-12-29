@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from .geometry import Point, Shape, dist
+from .geometry import Point, Shape, dist, near_pairs
 from .model import Board, Layer, PadKind
 
 
@@ -61,6 +61,11 @@ class Connectivity:
     shorts: list[Contact] = field(default_factory=list)
     unassigned: list[Contact] = field(default_factory=list)
     nets: dict[str, NetStatus] = field(default_factory=dict)
+    items: list[CopperItem] = field(default_factory=list)
+    #: (item, item, gap) for copper on a shared layer that is closer than the analysis was asked to look.
+    near: list[tuple[int, int, float]] = field(default_factory=list)
+    #: What each item is electrically part of: a net id, or a name for its island of unassigned copper.
+    identity: list[str] = field(default_factory=list)
 
 
 class _Union:
@@ -90,30 +95,26 @@ def copper_items(board: Board) -> list[CopperItem]:
     return items
 
 
-def touching_pairs(items: list[CopperItem]) -> list[tuple[int, int]]:
-    """Index pairs of items whose copper touches (sweep over the X axis)."""
+def close_pairs(items: list[CopperItem], reach: int = 0) -> list[tuple[int, int, float]]:
+    """Pairs of items on a shared layer whose copper is at most ``reach`` apart, with the gap."""
     pairs = []
-    active: list[int] = []
-    for i in sorted(range(len(items)), key=lambda k: items[k].shape.bbox[0]):
-        box = items[i].shape.bbox
-        active = [j for j in active if items[j].shape.bbox[2] >= box[0]]
-        for j in active:
-            other = items[j].shape.bbox
-            if (
-                other[1] <= box[3]
-                and box[1] <= other[3]
-                and items[i].layers & items[j].layers
-                and items[i].shape.distance(items[j].shape) <= 0
-            ):
-                pairs.append((j, i) if j < i else (i, j))
-        active.append(i)
+    for i, j in near_pairs([item.shape.bbox for item in items], reach):
+        a, b = items[i], items[j]
+        if a.layers & b.layers and (gap := a.shape.distance(b.shape)) <= reach:
+            pairs.append((i, j, gap))
     return sorted(pairs)
 
 
-def analyse(board: Board) -> Connectivity:
+def touching_pairs(items: list[CopperItem]) -> list[tuple[int, int]]:
+    return [(i, j) for i, j, _ in close_pairs(items)]
+
+
+def analyse(board: Board, reach: int = 0) -> Connectivity:
+    """Work out connections. ``near`` lists copper up to ``reach`` apart for the clearance check."""
     items = copper_items(board)
-    pairs = touching_pairs(items)
-    result = Connectivity(nets={net.id: NetStatus() for net in board.nets})
+    near = close_pairs(items, reach)
+    pairs = [(i, j) for i, j, gap in near if gap <= 0]
+    result = Connectivity(nets={net.id: NetStatus() for net in board.nets}, items=items, near=near)
 
     # 1. Resolve islands of copper that has no net of its own.
     islands = _Union(len(items))
@@ -149,6 +150,8 @@ def analyse(board: Board) -> Connectivity:
                 )
         elif len({(items[i].owner, items[i].label) for i in pads}) > 1:
             result.unassigned.append(_contact((), [items[i] for i in group], items[pads[0]].anchors[0]))
+
+    result.identity = [net or f"~{islands.find(i)}" for i, net in enumerate(effective)]
 
     # 2. Direct contact between different nets.
     for i, j in pairs:

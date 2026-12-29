@@ -82,10 +82,20 @@ class ChoiceCombo(QComboBox):
 
     def __init__(self, options: Mapping[str, object], current: object = None) -> None:
         super().__init__()
+        self.values: list[object] = []
+        self.set_options(options, current)
+        self.activated.connect(lambda i: self.picked.emit(self.values[i]))
+
+    def set_options(self, options: Mapping[str, object], current: object = None) -> None:
+        self.clear()
         self.values = list(options.values())
         self.addItems(list(options))
         self.show_value(current)
-        self.activated.connect(lambda i: self.picked.emit(self.values[i]))
+
+    @property
+    def value(self) -> object:
+        index = self.currentIndex()
+        return self.values[index] if index >= 0 else None
 
     def show_value(self, value: object) -> None:
         self.setCurrentIndex(self.values.index(value) if value in self.values else -1)

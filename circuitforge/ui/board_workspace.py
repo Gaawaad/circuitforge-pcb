@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtGui import QActionGroup
-from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QMenuBar, QToolBar
+from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QInputDialog, QLabel, QMenu, QMenuBar, QToolBar
 
-from ..core import ops
-from ..core.checks import Issue
+from ..core import ops, rule_ops
+from ..core.checks import Issue, Severity
 from ..core.document import Document
 from ..core.model import BoardInfo, Component, FootprintDef, Layer, Net
+from ..core.project import write_atomic
+from ..core.report import to_csv, to_html
 from ..core.routing import CornerMode
+from ..core.rules import DesignRules
 from ..core.units import Unit
 from .base_canvas import ToolEvent
 from .canvas import BoardCanvas
-from .panels import ExplorerPanel, LayersPanel, LibraryPanel, MessagesPanel, NetsPanel, PropertiesPanel
+from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
 from .render import Renderer
+from .rules_dialog import DesignRulesDialog
 from .state import GRIDS_MIL, GRIDS_MM, TRACE_WIDTHS, TRACE_WIDTHS_MIL, VIA_SIZES
 from .tools import (
     ConnectTool,
@@ -64,7 +69,7 @@ class BoardWorkspace(Workspace):
         self.nets = NetsPanel(state)
         self.properties = PropertiesPanel(state)
         self.layers = LayersPanel(state, colors)
-        self.messages = MessagesPanel(state, colors)
+        self.messages = DrcPanel(state, colors)
         self.canvas.toolChanged.connect(self._tool_changed)
         self.canvas.menuRequested.connect(self.context_menu)
         self.library.placeRequested.connect(self.place_footprint)
@@ -72,6 +77,13 @@ class BoardWorkspace(Workspace):
         self.layers.layerClicked.connect(self.set_layer)
         self.explorer.showRequested.connect(self._show_from_explorer)
         self.messages.showRequested.connect(self.show_issue)
+        self.messages.acceptRequested.connect(self.accept_issue)
+        self.messages.restoreRequested.connect(
+            lambda key: state.run("Stop accepting", lambda: rule_ops.stop_accepting(state.board, key))
+        )
+        self.messages.rulesRequested.connect(self.edit_rules)
+        self.messages.checkRequested.connect(self.check)
+        self.messages.reportRequested.connect(self.save_report)
 
     @property
     def doc(self) -> Document:
@@ -108,12 +120,30 @@ class BoardWorkspace(Workspace):
         board.addSeparator()
         board.addAction(add("new_net", "New &net…", lambda: self._new_net(), "Ctrl+E"))
         board.addAction(add("place", "Find a &footprint…", self.focus_library, "A"))
+        board.addSeparator()
+        board.addAction(add("drc", "&Check design rules", self.check, "F7", "drc", "Check the whole board"))
+        live = add(
+            "drc_live",
+            "Check while &editing",
+            self.state.set_live_check,
+            tip="Check after every change",
+            checkable=True,
+        )
+        live.setChecked(self.state.live_check)
+        board.addAction(live)
+        board.addAction(
+            add("drc_rules", "&Design rules…", self.edit_rules, None, "rules", "Limits, net classes and severities")
+        )
+        board.addAction(add("drc_report", "Save check re&port…", self.save_report))
 
     def build_toolbars(self) -> None:
         state = self.state
         tools = QToolBar("PCB tools", objectName="toolbar_pcb")
         for key in TOOLS:
             tools.addAction(self.window.actions_[f"tool_{key}"])
+        tools.addSeparator()
+        for key in ("drc", "drc_rules"):
+            tools.addAction(self.window.actions_[key])
         self.window.addToolBar(tools)
         self.window.addToolBarBreak()
 
@@ -324,7 +354,9 @@ class BoardWorkspace(Workspace):
     def select_all(self) -> None:
         if not self.tool_takes("select_all"):
             self.state.select(
-                k for k, o in self.state.board.objects.items() if not isinstance(o, BoardInfo) and k != "outline"
+                k
+                for k, o in self.state.board.objects.items()
+                if not isinstance(o, (BoardInfo, DesignRules)) and k != "outline"
             )
 
     def _selected_net(self) -> str | None:
@@ -431,5 +463,50 @@ class BoardWorkspace(Workspace):
         if not isinstance(self.canvas.tool, SelectTool):
             self.use_tool("select")
         self.state.select(issue.objects)
-        if issue.objects:
-            self.canvas.show_objects(issue.objects)
+        self.canvas.show_issue(issue)
+
+    # -- design rules check -----------------------------------------------
+
+    def check(self) -> None:
+        self.state.check_now()
+        self.window.docks["messages"].show()
+        self.window.show_message(f"Design rules check: {self.counts()}", bool(self.state.drc.count(Severity.ERROR)))
+
+    def accept_issue(self, issue: Issue) -> None:
+        reason, ok = QInputDialog.getText(self.window, "Accept a violation", f"{issue.text}\n\nWhy is this acceptable?")
+        if ok:
+            self.state.run("Accept violation", lambda: rule_ops.accept(self.state.board, issue, reason))
+
+    def edit_rules(self) -> None:
+        dialog = DesignRulesDialog(self.state, self.window)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.state.run(
+                "Change design rules", lambda: rule_ops.change_rules(self.state.board, dialog.rules, dialog.nets)
+            )
+
+    def save_report(self) -> None:
+        state = self.state
+        if not state.drc_current:
+            state.check_now()
+        folder = state.path.parent if state.path else Path.home()
+        stem = state.path.stem if state.path else state.display_name
+        name, _ = QFileDialog.getSaveFileName(
+            self.window,
+            "Save check report",
+            str(folder / f"{stem} check.html"),
+            "Web page (*.html);;Table (*.csv)",
+        )
+        if not name:
+            return
+        path = Path(name)
+        if path.suffix.lower() == ".csv":
+            text = "\ufeff" + to_csv(state.board, state.drc, state.units)  # the mark makes Excel read it as UTF-8
+        else:
+            path = path if path.suffix else path.with_suffix(".html")
+            text = to_html(state.board, state.drc, state.units, state.display_name)
+        try:
+            write_atomic(path, text)
+        except OSError as exc:
+            self.window.show_message(f"Could not save {path}: {exc.strerror or exc}", True)
+            return
+        self.window.show_message(f"Saved {path}", False)

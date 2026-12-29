@@ -10,6 +10,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QPen, QPixmap, QWheelEvent
 from PySide6.QtWidgets import QMessageBox, QWidget
 
+from ..core.checks import Issue, Severity
 from ..core.geometry import BBox, Point
 from .render import View
 from .state import AppState
@@ -133,6 +134,22 @@ class BaseCanvas(QWidget):
         x0, y0, x1, y1 = box
         self.view.fit((x0 - margin, y0 - margin, x1 + margin, y1 + margin), self.width(), self.height())
         self.update()
+
+    def issue_marker(self, p: QPainter, issue: Issue, current: bool, size: float = 6.0) -> None:
+        """A ring where a rule is broken; larger for the one being looked at."""
+        if issue.location is None:
+            return
+        theme = self.palette_.theme
+        colors = {Severity.ERROR: theme.error, Severity.WARNING: theme.warning, Severity.INFO: theme.muted}
+        color = QColor(colors[issue.severity])
+        if not current:
+            color.setAlphaF(0.75)
+        p.setPen(QPen(color, 3 if current else 1.4))
+        fill = QColor(color)
+        fill.setAlphaF(0.18)
+        p.setBrush(fill)
+        r = 13 if current else size
+        p.drawEllipse(self.view.to_screen(issue.location), r, r)
 
     def showEvent(self, _event) -> None:
         if self._fit_pending:

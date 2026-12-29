@@ -2,30 +2,32 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDialog,
     QDialogButtonBox,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
+    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from ..core.checks import Severity
-from ..core.erc import OFF, RULES
+from ..core.checks import Rule, Severity
+from ..core.erc import RULES
+from ..core.rules import OFF
 from ..core.schematic import ErcSettings
 from ..core.sync import Difference, SyncPlan
-from .widgets import plural
+from .widgets import ChoiceCombo, plural
 
 
-def _table(headers: list[str], stretch: int) -> QTableWidget:
+def make_table(headers: list[str], stretch: int) -> QTableWidget:
     table = QTableWidget(0, len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.verticalHeader().hide()
@@ -38,23 +40,22 @@ def _table(headers: list[str], stretch: int) -> QTableWidget:
     return table
 
 
-class RulesDialog(QDialog):
-    """Severity of each electrical rule."""
+class SeverityTable(QWidget):
+    """How serious each rule is."""
 
-    def __init__(self, settings: ErcSettings, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Electrical rules")
-        chosen = dict(settings.severities)
-        self.combos: dict[str, QComboBox] = {}
-        self.table = _table(["Rule", "Severity"], 0)
-        self.table.setRowCount(len(RULES))
-        for row, rule in enumerate(RULES.values()):
-            self.table.setItem(row, 0, QTableWidgetItem(rule.title))
-            combo = QComboBox()
-            combo.addItem(f"Default ({rule.severity.value})", None)
-            for name in [*(s.value for s in Severity), OFF]:
-                combo.addItem(name, name)
-            combo.setCurrentIndex(max(0, combo.findData(chosen.get(rule.id))))
+    def __init__(self, rules: Mapping[str, Rule], chosen: Mapping[str, str]) -> None:
+        super().__init__()
+        self._other = {k: v for k, v in chosen.items() if k not in rules}  # from a newer version
+        self.combos: dict[str, ChoiceCombo] = {}
+        self.table = make_table(["Rule", "Severity"], 0)
+        self.table.setRowCount(len(rules))
+        for row, rule in enumerate(rules.values()):
+            item = QTableWidgetItem(rule.title)
+            item.setToolTip(rule.explanation)
+            self.table.setItem(row, 0, item)
+            options: dict[str, object] = {f"Default ({rule.severity.value})": None}
+            options |= {name: name for name in [*(s.value for s in Severity), OFF]}
+            combo = ChoiceCombo(options, chosen.get(rule.id))
             self.combos[rule.id] = combo
             self.table.setCellWidget(row, 1, combo)
         self.table.resizeRowsToContents()
@@ -64,26 +65,44 @@ class RulesDialog(QDialog):
             wordWrap=True,
         )
         note.setProperty("role", "muted")
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok
-            | QDialogButtonBox.StandardButton.Cancel
-            | QDialogButtonBox.StandardButton.RestoreDefaults
-        )
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(
-            lambda: [c.setCurrentIndex(0) for c in self.combos.values()]
-        )
+        self.defaults = QPushButton("Restore defaults")
+        self.defaults.clicked.connect(self.restore_defaults)
+        bottom = QHBoxLayout()
+        bottom.addWidget(note, 1)
+        bottom.addWidget(self.defaults)
         layout = QVBoxLayout(self)
         layout.addWidget(self.table)
-        layout.addWidget(note)
+        layout.addLayout(bottom)
+
+    def restore_defaults(self) -> None:
+        for combo in self.combos.values():
+            combo.setCurrentIndex(0)
+
+    @property
+    def severities(self) -> tuple[tuple[str, str], ...]:
+        found = {rule: str(combo.value) for rule, combo in self.combos.items() if combo.value}
+        return tuple(sorted({**self._other, **found}.items()))
+
+
+class RulesDialog(QDialog):
+    """Severity of each electrical rule."""
+
+    def __init__(self, settings: ErcSettings, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Electrical rules")
+        self.page = SeverityTable(RULES, dict(settings.severities))
+        self.combos = self.page.combos
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.page)
         layout.addWidget(buttons)
         self.resize(560, 640)
 
     @property
     def severities(self) -> tuple[tuple[str, str], ...]:
-        found = ((rule, combo.currentData()) for rule, combo in self.combos.items())
-        return tuple(sorted((rule, value) for rule, value in found if value))
+        return self.page.severities
 
 
 class UpdateDialog(QDialog):
@@ -103,7 +122,7 @@ class UpdateDialog(QDialog):
         self._note = note
         self.summary = QLabel(wordWrap=True)
         self.summary.setProperty("role", "heading")
-        self.table = _table(["Kind", "Item", "What will change"], 2)
+        self.table = make_table(["Kind", "Item", "What will change"], 2)
         self.remove = QCheckBox("Also remove board parts whose symbol was deleted")
         self.remove.setChecked(True)
         self.details = QLabel(wordWrap=True)

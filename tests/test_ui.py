@@ -165,7 +165,8 @@ def test_the_version_1_acceptance_workflow(ui, tmp_path):
     assert ui.board.objects != before
     assert ui.w.open_path(path)
     assert ui.board.objects == before
-    assert analyse(ui.board) == conn
+    again = analyse(ui.board)
+    assert (again.rats, again.nets) == (conn.rats, conn.nets)
 
 
 def test_place_rotate_flip_undo(ui):
@@ -551,7 +552,10 @@ def test_odd_editor_preferences_are_ignored(ui):
     assert (ui.state.grid, ui.state.units, ui.state.via_size[1]) == (mm(0.5), Unit.MM, mm(0.4))
 
 
-def test_every_tool_and_menu_action_runs(ui):
+def test_every_tool_and_menu_action_runs(ui, monkeypatch):
+    # These wait for the user; test_drc_ui.py operates them.
+    monkeypatch.setattr("circuitforge.ui.board_workspace.DesignRulesDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.board_workspace.QFileDialog.getSaveFileName", lambda *_a: ("", ""))
     ui.w.open_example()
     ui.settle()
     for key in TOOLS:

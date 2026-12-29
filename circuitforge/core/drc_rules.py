@@ -1,0 +1,146 @@
+"""The design rules: what each one means, why it matters and what to do."""
+
+from __future__ import annotations
+
+from .checks import Rule, Severity
+
+E, W, INFO = Severity.ERROR, Severity.WARNING, Severity.INFO
+
+RULES = {
+    r.id: r
+    for r in (
+        Rule(
+            "clearance",
+            "Copper of different nets too close",
+            E,
+            "Etching can leave copper between them, which shorts the nets. Move or reroute one of them, or use a "
+            "narrower trace at this place.",
+        ),
+        Rule(
+            "short",
+            "Short circuit",
+            E,
+            "Copper of different nets touches, so the nets are joined on the finished board. Reroute one of them, or "
+            "put both on the same net if that is what you want.",
+        ),
+        Rule(
+            "unrouted",
+            "Connection is not routed",
+            E,
+            "Both ends belong to the same net but no copper joins them. Route a trace between them.",
+        ),
+        Rule(
+            "pad-without-net",
+            "Copper reaches a pad without a net",
+            W,
+            "The pad is joined to other copper, but the design does not say that it should be. Assign the net, or "
+            "remove the copper.",
+        ),
+        Rule(
+            "pad-open",
+            "Pad is not on any net",
+            INFO,
+            "Nothing will be connected to it. That is fine for pins the datasheet allows to stay open.",
+        ),
+        Rule(
+            "single-pad-net", "Net has only one pad", INFO, "A net with one pad connects nothing. It may be unfinished."
+        ),
+        Rule(
+            "trace-end",
+            "Trace ends in the open",
+            W,
+            "A loose end does nothing useful and can act as an antenna. Finish the trace or delete it.",
+        ),
+        Rule(
+            "trace-width",
+            "Trace is too narrow",
+            E,
+            "Thin copper may be etched away, or be too weak for the current this net carries. Make it wider.",
+        ),
+        Rule(
+            "via-diameter",
+            "Via is too small",
+            E,
+            "The manufacturer may not be able to make it reliably. Use a larger via.",
+        ),
+        Rule(
+            "drill",
+            "Hole is too small",
+            E,
+            "Very small holes break drills and are hard to plate, or cost extra. Use a larger hole.",
+        ),
+        Rule(
+            "annular-ring",
+            "Copper ring around a hole is too thin",
+            E,
+            "Drills wander a little. With a thin ring the hole can break out of the copper and the connection fails. "
+            "Use a larger pad or a smaller hole.",
+        ),
+        Rule(
+            "hole-spacing",
+            "Holes are too close together",
+            E,
+            "The thin wall between them can break while drilling. Move them apart.",
+        ),
+        Rule(
+            "hole-clearance",
+            "Copper too close to a hole",
+            E,
+            "The drill can cut into the copper, and a screw or plating can short it. Move the copper away.",
+        ),
+        Rule(
+            "edge-clearance",
+            "Copper too close to the board edge",
+            E,
+            "Cutting the board out can expose or tear this copper. Move it inwards.",
+        ),
+        Rule(
+            "outside-board",
+            "Object crosses the board edge",
+            E,
+            "Anything beyond the outline is cut off. Move it inside, or change the outline.",
+        ),
+        Rule(
+            "outline-missing",
+            "No board outline",
+            W,
+            "The manufacturer cannot know the shape of the board. Draw it with the outline tool.",
+        ),
+        Rule(
+            "outline-invalid",
+            "Board outline is not usable",
+            E,
+            "It must be a single closed shape whose sides do not cross.",
+        ),
+        Rule(
+            "courtyard-overlap",
+            "Parts overlap",
+            E,
+            "The parts need the same space and may not fit when the board is assembled. Move them apart.",
+        ),
+        Rule(
+            "duplicate-reference",
+            "Several parts have the same reference",
+            E,
+            "Assembly lists would mix them up. Give each part its own reference.",
+        ),
+        Rule(
+            "silk-over-pad",
+            "Silkscreen too close to a pad or hole",
+            W,
+            "Ink on a pad disturbs soldering, so manufacturers cut it away. Move the parts apart if the marking matters.",
+        ),
+        Rule(
+            "silk-overlap",
+            "Silkscreens of two parts overlap",
+            W,
+            "The markings will be hard to read. Move the parts apart.",
+        ),
+        Rule(
+            "silk-edge",
+            "Silkscreen crosses the board edge",
+            INFO,
+            "The part beyond the edge will be missing. That is normal for connectors that overhang.",
+        ),
+    )
+}

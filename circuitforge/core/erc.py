@@ -9,25 +9,16 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
 from itertools import combinations
 
-from .checks import Issue, Severity
+from .checks import CheckResult, Issue, Rule, Severity, judge
 from .geometry import Point
 from .library import builtin_library
 from .model import FootprintDef
 from .netlist import Netlist, PinRef, SheetNet, build_netlist
-from .schematic import ErcException, ErcSettings, NoConnect, PinType, Schematic, Symbol
+from .schematic import NoConnect, PinType, Schematic, Symbol
 
-OFF = "Off"
 E, W = Severity.ERROR, Severity.WARNING
-
-
-@dataclass(frozen=True, slots=True)
-class Rule:
-    id: str
-    title: str
-    severity: Severity
 
 
 RULES = {
@@ -70,46 +61,12 @@ _CONFLICTS: dict[frozenset[PinType], str] = {
 }
 
 
-def severity_of(settings: ErcSettings, rule: str) -> Severity | None:
-    """Severity in force for a rule, or None when it is switched off."""
-    chosen = dict(settings.severities).get(rule)
-    if chosen == OFF:
-        return None
-    return Severity(chosen) if chosen else RULES[rule].severity
-
-
-@dataclass(slots=True)
-class ErcResult:
-    issues: list[Issue]
-    excluded: list[tuple[Issue, ErcException]]
-    #: exceptions whose violation no longer exists
-    unused: list[ErcException]
-
-
 def run_erc(
     sch: Schematic, netlist: Netlist | None = None, footprints: dict[str, FootprintDef] | None = None
-) -> ErcResult:
+) -> CheckResult:
     net = netlist or build_netlist(sch)
-    settings = sch.erc
-    exceptions = {e.key: e for e in settings.exceptions}
-    result = ErcResult([], [], [])
-    seen: set[str] = set()
-    for issue in _violations(sch, net, builtin_library() if footprints is None else footprints):
-        if issue.key in seen:
-            continue
-        seen.add(issue.key)
-        severity = severity_of(settings, issue.code)
-        if severity is None:
-            continue
-        issue = replace(issue, severity=severity)
-        if issue.key in exceptions:
-            result.excluded.append((issue, exceptions[issue.key]))
-        else:
-            result.issues.append(issue)
-    result.unused = [e for e in settings.exceptions if e.key not in seen]
-    order = list(Severity)
-    result.issues.sort(key=lambda i: order.index(i.severity))
-    return result
+    found = _violations(sch, net, builtin_library() if footprints is None else footprints)
+    return judge(found, RULES, sch.erc.severities, sch.erc.exceptions)
 
 
 def _issue(rule: str, text: str, objects: Iterable[str], at: Point | None, *key: str) -> Issue:
@@ -323,4 +280,4 @@ def _footprint(part: Symbol, library: dict[str, FootprintDef]) -> Iterable[Issue
         )
 
 
-__all__ = ["OFF", "RULES", "ErcResult", "Rule", "pin_map_problems", "run_erc", "severity_of"]
+__all__ = ["RULES", "pin_map_problems", "run_erc"]

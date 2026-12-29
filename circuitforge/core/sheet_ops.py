@@ -10,9 +10,9 @@ from .geometry import Point, bbox_of, rotate_about
 from .model import natural_key, new_id
 from .netlist import build_netlist, on_wire
 from .ops import OperationError, next_reference
+from .rules import AcceptedIssue
 from .schematic import (
     GRID,
-    ErcException,
     ErcSettings,
     Junction,
     Label,
@@ -437,7 +437,7 @@ def add_exception(sch: Schematic, key: str, text: str, reason: str) -> SheetChan
     if not reason.strip():
         raise OperationError("Give a reason, so that others can follow the decision")
     kept = tuple(e for e in sch.erc.exceptions if e.key != key)
-    return {sch.erc.id: replace(sch.erc, exceptions=(*kept, ErcException(key, text, reason.strip())))}
+    return {sch.erc.id: replace(sch.erc, exceptions=(*kept, AcceptedIssue(key, text, reason.strip())))}
 
 
 def remove_exception(sch: Schematic, key: str) -> SheetChanges:

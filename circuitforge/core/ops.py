@@ -273,7 +273,9 @@ def create_net(board: Board, name: str) -> tuple[str, Changes]:
 
 
 def rename_net(board: Board, net_id: str, name: str) -> Changes:
-    return {net_id: Net(net_id, _clean_net_name(board, name, net_id))}
+    net = board.objects[net_id]
+    assert isinstance(net, Net)
+    return {net_id: replace(net, name=_clean_net_name(board, name, net_id))}
 
 
 def _replace_net(board: Board, old: str, new: str | None) -> Changes:

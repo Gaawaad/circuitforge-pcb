@@ -10,6 +10,7 @@ cathode (diodes, LEDs) or the positive terminal (electrolytic capacitors).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Sequence
 from functools import cache
 
@@ -59,6 +60,15 @@ def _box(x0: float, y0: float, x1: float, y1: float) -> SilkShape:
 
 def _circle(x: float, y: float, r: float) -> SilkShape:
     return SilkShape(((mm(x), mm(y)),), mm(r))
+
+
+def _ring(r: float, pad_x: float, pad_r: float) -> list[SilkShape]:
+    """A circle, left open where it would run over pads at (±pad_x, 0)."""
+    if abs(r - pad_x) >= pad_r + _SILK_GAP:
+        return [_circle(0, 0, r)]
+    start = math.asin(min(1.0, (pad_r + _SILK_GAP) / r))
+    angles = [start + (math.pi - 2 * start) * k / 12 for k in range(13)]
+    return [_line(*((r * math.cos(a), side * r * math.sin(a)) for a in angles)) for side in (1, -1)]
 
 
 def _make(
@@ -149,7 +159,7 @@ def _radial(
 ) -> FootprintDef:
     r = diameter / 2
     pads = [_tht(1, -pitch / 2, 0, pad, drill, names[0], square=True), _tht(2, pitch / 2, 0, pad, drill, names[1])]
-    silk = [_circle(0, 0, r)]
+    silk = _ring(r, pitch / 2, pad / 2)
     if mark == "+":
         x = -r - 0.8
         silk += [_line((x - 0.5, 0), (x + 0.5, 0)), _line((x, -0.5), (x, 0.5))]

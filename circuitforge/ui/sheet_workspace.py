@@ -61,6 +61,9 @@ class SheetWorkspace(Workspace):
         self.explorer.showRequested.connect(self._show_from_explorer)
         self.messages.showRequested.connect(self.show_issue)
         self.messages.acceptRequested.connect(self.accept_issue)
+        self.messages.restoreRequested.connect(
+            lambda key: self.sheet.run("Stop accepting", lambda: sheet_ops.remove_exception(self.sheet.design, key))
+        )
         self.messages.rulesRequested.connect(self.edit_rules)
 
     @property
@@ -306,7 +309,7 @@ class SheetWorkspace(Workspace):
     def board_dialog(self) -> UpdateDialog:
         design, board = self.sheet.design, self.state.board
         self.sheet.check_now()
-        errors = sum(i.severity is Severity.ERROR for i in self.sheet.erc.issues)
+        errors = self.sheet.erc.count(Severity.ERROR)
         warning = f"The electrical rules check still reports {plural(errors, 'error')}." if errors else ""
 
         def note(plan: SyncPlan) -> str:

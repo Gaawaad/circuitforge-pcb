@@ -12,13 +12,14 @@ import pytest
 from circuitforge.core import ops, project, sheet_ops
 from circuitforge.core.connectivity import analyse
 from circuitforge.core.document import Document
-from circuitforge.core.erc import OFF, RULES, pin_map_problems, run_erc
+from circuitforge.core.erc import RULES, pin_map_problems, run_erc
 from circuitforge.core.example import build_example
 from circuitforge.core.library import builtin_library
 from circuitforge.core.model import Board, IntegrityError, Layer, Net, Trace
 from circuitforge.core.netlist import build_netlist
 from circuitforge.core.ops import OperationError
 from circuitforge.core.project import Project, ProjectError
+from circuitforge.core.rules import OFF
 from circuitforge.core.schematic import (
     GRID,
     Junction,

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+Adds the design rules check for the board.
+
+- 22 rules with severity, measured and required values and an explanation: clearances, short circuits, open connections, trace width, vias, drills, annular rings, holes, board edge, outline, overlapping parts and silkscreen
+- Limits for the board, for net classes and for single nets; presets for JLCPCB, OSH Park and AISLER, with their sources
+- Checks while you edit, or on request with F7; markers on the board that lead to each problem
+- Violations can be accepted with a reason, and are reported again if they get worse
+- Reports as a web page or CSV table
+- New traces and vias take at least the size that the rules of their net ask for, and routing warns where a trace comes too close
+- The outline of the 3 mm LED no longer runs over its pads
+- Project files use format version 3. Older projects open and are upgraded when saved; earlier versions cannot open projects saved by 1.2
+
 ## 1.1.1
 
 - Fixed the error "'str' object has no attribute 'value'". It appeared after choosing an entry from the Layer, Corners or Units list in the PCB toolbar, or changing the side of a part or the layer of a trace in the Properties panel. Versions 1.0.0 and 1.1.0 are affected.

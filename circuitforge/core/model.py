@@ -8,6 +8,7 @@ individual edit was written.
 
 from __future__ import annotations
 
+import math
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
@@ -16,9 +17,12 @@ from enum import StrEnum
 from typing import Any
 
 from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points
+from .rules import INHERIT, RULES_ID, DesignRules, NetLimits
 
 INFO_ID = "info"
 OUTLINE_ID = "outline"
+#: Line width of footprint silkscreen.
+SILK_WIDTH = 150_000
 
 
 class Layer(StrEnum):
@@ -117,6 +121,9 @@ class BoardInfo:
 class Net:
     id: str
     name: str
+    net_class: str | None = None
+    #: Limits set for this net alone; they win over its class and the board.
+    limits: NetLimits = INHERIT
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,7 +187,7 @@ class Via:
         return Shape((self.position,), self.diameter // 2)
 
 
-BoardObject = BoardInfo | Net | Outline | Component | Trace | Via
+BoardObject = BoardInfo | DesignRules | Net | Outline | Component | Trace | Via
 #: Object id -> new value, or None to delete it.
 Changes = dict[str, "BoardObject | None"]
 
@@ -231,6 +238,20 @@ def place_pads(comp: Component) -> tuple[Pad, ...]:
     return tuple(result)
 
 
+def place_silk(comp: Component) -> tuple[Shape, ...]:
+    radius = SILK_WIDTH // 2
+    strokes = []
+    for shape in comp.footprint.silk:
+        points = shape.points
+        if len(points) == 1:  # a circle, as a polygon that is off by less than 1 %
+            (x, y), r = points[0], shape.radius
+            turns = [2 * math.pi * k / 24 for k in range(25)]
+            points = tuple((x + round(r * math.cos(t)), y + round(r * math.sin(t))) for t in turns)
+        placed = [comp.to_board(p) for p in points]
+        strokes += [Shape((a, b), radius) for a, b in zip(placed, placed[1:], strict=False)]
+    return tuple(strokes)
+
+
 class IntegrityError(ValueError):
     """An edit would leave the board inconsistent."""
 
@@ -273,9 +294,11 @@ class Board(ObjectStore):
     objects: dict[str, BoardObject] = field(default_factory=dict)
     revision: int = 0
     _pads: dict[str, tuple[Component, tuple[Pad, ...]]] = field(default_factory=dict, repr=False, compare=False)
+    _silk: dict[str, tuple[Component, tuple[Shape, ...]]] = field(default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.objects.setdefault(INFO_ID, BoardInfo())
+        self.objects.setdefault(RULES_ID, DesignRules())
 
     # -- typed access -----------------------------------------------------
 
@@ -284,6 +307,19 @@ class Board(ObjectStore):
         info = self.objects[INFO_ID]
         assert isinstance(info, BoardInfo)
         return info
+
+    @property
+    def rules(self) -> DesignRules:
+        rules = self.objects[RULES_ID]
+        assert isinstance(rules, DesignRules)
+        return rules
+
+    def net_limits(self, net_id: str | None) -> NetLimits:
+        """Limits in force for a net: its own, else its class's, else the board's."""
+        net = self.objects.get(net_id) if net_id else None
+        if isinstance(net, Net):
+            return net.limits.over(self.rules.inherited(net.net_class))
+        return self.rules.board_limits()
 
     @property
     def outline(self) -> Outline | None:
@@ -322,6 +358,15 @@ class Board(ObjectStore):
         self._pads[comp.id] = (comp, pads)
         return pads
 
+    def silk(self, comp: Component) -> tuple[Shape, ...]:
+        """The part's silkscreen strokes on the board."""
+        cached = self._silk.get(comp.id)
+        if cached and cached[0] is comp:
+            return cached[1]
+        strokes = place_silk(comp)
+        self._silk[comp.id] = (comp, strokes)
+        return strokes
+
     def all_pads(self) -> Iterable[Pad]:
         for comp in self.components:
             yield from self.pads(comp)
@@ -352,6 +397,8 @@ class Board(ObjectStore):
     def _check(self, changes: Mapping[str, BoardObject | None]) -> None:
         if INFO_ID not in self.objects:
             raise IntegrityError("The board information cannot be deleted")
+        if RULES_ID not in self.objects:
+            raise IntegrityError("The design rules cannot be deleted")
         for key, obj in changes.items():
             if obj is not None and obj.id != key:
                 raise IntegrityError(f"Object {obj.id} was stored under {key}")
@@ -368,6 +415,10 @@ class Board(ObjectStore):
                 raise IntegrityError("Two nets cannot have the same name")
             if "" in names:
                 raise IntegrityError("A net needs a name")
+        if RULES_ID in changes or any(isinstance(o, Net) for o in changes.values()):
+            classes = {c.id for c in self.rules.classes}
+            if any(n.net_class is not None and n.net_class not in classes for n in self.nets):
+                raise IntegrityError("A net belongs to a net class that does not exist")
 
 
 def net_refs(obj: BoardObject) -> list[str]:

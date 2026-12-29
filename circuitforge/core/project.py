@@ -11,14 +11,13 @@ import json
 import os
 import tempfile
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from .. import __version__
 from .checks import Severity
-from .erc import OFF
 from .model import (
     INFO_ID,
     Board,
@@ -38,8 +37,8 @@ from .model import (
     Via,
     new_id,
 )
+from .rules import NET_LIMITS, OFF, AcceptedIssue, DesignRules, Limits, NetClass, NetLimits
 from .schematic import (
-    ErcException,
     ErcSettings,
     Junction,
     Label,
@@ -56,7 +55,7 @@ from .schematic import (
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 SUFFIX = ".cforge"
 
 
@@ -75,8 +74,28 @@ def _add_schematic(raw: dict[str, Any]) -> dict[str, Any]:
     return {**raw, "board": {**raw["board"], "components": components}, "schematic": empty}
 
 
+def _add_rules(raw: dict[str, Any]) -> dict[str, Any]:
+    """2 to 3: boards gain design rules, and nets a class and limits of their own."""
+    nets: list[dict[str, Any]] = [{**n, "class": None, "limits": {}} for n in raw["board"]["nets"]]
+    limits = {
+        "clearance": 200_000,
+        "trace_width": 200_000,
+        "via_diameter": 600_000,
+        "via_drill": 300_000,
+        "via_ring": 150_000,
+        "pad_drill": 300_000,
+        "pad_ring": 200_000,
+        "hole_spacing": 300_000,
+        "hole_clearance": 250_000,
+        "edge_clearance": 300_000,
+        "silk_clearance": 100_000,
+    }
+    rules = {"preset": "generic", "limits": limits, "classes": [], "severities": {}, "accepted": []}
+    return {**raw, "board": {**raw["board"], "nets": nets, "rules": rules}}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
-MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _add_schematic}
+MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _add_schematic, 2: _add_rules}
 
 
 class ProjectError(Exception):
@@ -150,6 +169,20 @@ def _symbol_out(symbol: SymbolDef) -> dict[str, Any]:
         "shapes": [
             {"points": [list(q) for q in s.points], "radius": s.radius, "filled": s.filled} for s in symbol.shapes
         ],
+    }
+
+
+def _net_limits_out(limits: NetLimits) -> dict[str, int]:
+    return {name: value for name in NET_LIMITS if (value := getattr(limits, name)) is not None}
+
+
+def _rules_out(rules: DesignRules) -> dict[str, Any]:
+    return {
+        "preset": rules.preset,
+        "limits": asdict(rules.limits),
+        "classes": [{"id": c.id, "name": c.name, "limits": _net_limits_out(c.limits)} for c in rules.classes],
+        "severities": dict(rules.severities),
+        "accepted": [asdict(a) for a in rules.accepted],
     }
 
 
@@ -241,7 +274,7 @@ def to_dict(project: Project) -> dict[str, Any]:
                 }
             )
         elif isinstance(obj, Net):
-            nets.append({"id": obj.id, "name": obj.name})
+            nets.append({"id": obj.id, "name": obj.name, "class": obj.net_class, "limits": _net_limits_out(obj.limits)})
     info, outline = board.info, board.outline
     return {
         "format": FORMAT,
@@ -252,6 +285,7 @@ def to_dict(project: Project) -> dict[str, Any]:
         "board": {
             "info": {"title": info.title, "revision": info.revision, "author": info.author},
             "outline": [list(p) for p in outline.points] if outline else None,
+            "rules": _rules_out(board.rules),
             "nets": nets,
             "footprints": {k: _footprint_out(fp) for k, fp in sorted(footprints.items())},
             "components": components,
@@ -398,6 +432,42 @@ def _symbol_in(key: str, raw: dict[str, Any]) -> SymbolDef:
     )
 
 
+def _severities_in(raw: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+    # Rules this version does not know are kept, so that nothing is lost on saving.
+    severities = tuple(sorted((k, _str(v, "a rule setting")) for k, v in raw.items()))
+    if any(v not in {*Severity, OFF} for _, v in severities):
+        raise ProjectError("The file is damaged: a rule has an unknown severity")
+    return severities
+
+
+def _net_limits_in(raw: dict[str, Any], what: str) -> NetLimits:
+    if unknown := set(raw) - set(NET_LIMITS):
+        raise ProjectError(f"The file is damaged: {what} has an unknown limit {sorted(unknown)[0]}")
+    return NetLimits(**{k: _int(v, what, 0) for k, v in raw.items()})
+
+
+def _rules_in(raw: dict[str, Any]) -> DesignRules:
+    limits = {f.name: _int(raw["limits"][f.name], f"the limit {f.name}", 0) for f in fields(Limits)}
+    classes = tuple(
+        NetClass(_str(c["id"], "a net class"), _str(c["name"], "a net class"), _net_limits_in(c["limits"], "a class"))
+        for c in raw["classes"]
+    )
+    if len({c.id for c in classes}) != len(classes):
+        raise ProjectError("The file is damaged: two net classes have the same id")
+    accepted = tuple(
+        AcceptedIssue(
+            _str(a["key"], "an accepted violation"),
+            _str(a["text"], "an accepted violation"),
+            _str(a["reason"], "an accepted violation"),
+            None if a["measured"] is None else _int(a["measured"], "an accepted violation"),
+        )
+        for a in raw["accepted"]
+    )
+    return DesignRules(
+        Limits(**limits), _str(raw["preset"], "the rule preset"), classes, _severities_in(raw["severities"]), accepted
+    )
+
+
 def _schematic_in(raw: dict[str, Any]) -> Schematic:
     symbols = {key: _symbol_in(key, s) for key, s in raw["symbols"].items()}
     objects: list[SheetObject] = []
@@ -433,14 +503,15 @@ def _schematic_in(raw: dict[str, Any]) -> Schematic:
         )
     for m in raw["no_connects"]:
         objects.append(NoConnect(_str(m["id"], "a mark id"), _point(m["position"], "a no-connect mark")))
-    allowed = {*Severity, OFF}
     erc = raw["erc"]
-    # Rules this version does not know are kept, so that nothing is lost on saving.
-    severities = tuple(sorted((k, _str(v, "a rule setting")) for k, v in erc["severities"].items()))
-    if any(v not in allowed for _, v in severities):
-        raise ProjectError("The file is damaged: a rule has an unknown severity")
+    severities = _severities_in(erc["severities"])
     exceptions = tuple(
-        ErcException(*(_str(e[k], "a rule exception") for k in ("key", "text", "reason"))) for e in erc["exceptions"]
+        AcceptedIssue(
+            _str(e["key"], "a rule exception"),
+            _str(e["text"], "a rule exception"),
+            _str(e["reason"], "a rule exception"),
+        )
+        for e in erc["exceptions"]
     )
     objects.append(ErcSettings(severities, exceptions))
     _no_duplicates(objects)
@@ -489,13 +560,16 @@ def _read(raw: dict[str, Any]) -> Project:
     objects: list[BoardObject] = []
     info = data["info"]
     objects.append(BoardInfo(*(_str(info[k], k) for k in ("title", "revision", "author"))))
+    objects.append(_rules_in(data["rules"]))
     if data["outline"] is not None:
         outline = Outline(tuple(_point(p, "the board outline") for p in data["outline"]))
         if len(outline.points) < 3:
             raise ProjectError("The file is damaged: the board outline has fewer than three corners")
         objects.append(outline)
     for n in data["nets"]:
-        objects.append(Net(_str(n["id"], "a net id"), _str(n["name"], "a net name")))
+        net_class = None if n["class"] is None else _str(n["class"], "a net class")
+        limits = _net_limits_in(n["limits"], "a net")
+        objects.append(Net(_str(n["id"], "a net id"), _str(n["name"], "a net name"), net_class, limits))
     for c in data["components"]:
         what = f"component {c['ref']}"
         fp = footprints[c["footprint"]]

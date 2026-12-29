@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QLineF, QPoint, QPointF
 from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen, QPixmap
 
+from ..core.checks import Issue, Severity
 from ..core.geometry import (
     BBox,
     Point,
@@ -36,6 +37,7 @@ class Hit:
 class BoardCanvas(BaseCanvas):
     def __init__(self, state: AppState, renderer: Renderer) -> None:
         self.renderer = renderer
+        self.marked: str | None = None  # key of the rule violation being looked at
         self._anchors: tuple[int, list[tuple[Point, frozenset[Layer]]]] = (-1, [])
         super().__init__(state, state, renderer.palette)
         self.setAccessibleName("Board canvas")
@@ -44,17 +46,31 @@ class BoardCanvas(BaseCanvas):
         state.viewChanged.connect(self.restyle)
 
     def reset(self) -> None:
+        self.marked = None
         self._anchors = (-1, [])
         self.renderer.forget_missing(self.state.board)
         super().reset()
 
     def deselect(self) -> None:
         super().deselect()
+        self.marked = None
         if self.state.highlight_net:
             self.state.set_highlight(None)
 
     def content_box(self) -> BBox:
         return self.state.board.bbox() or (0, 0, 100_000_000, 80_000_000)
+
+    def show_issue(self, issue: Issue) -> None:
+        self.marked = issue.key
+        if issue.location:
+            # Close enough to see the gap, with the objects involved around it.
+            box = self.state.board.bbox(issue.objects)
+            x, y = issue.location
+            size = min(max(box[2] - box[0], box[3] - box[1]), 12_000_000) // 2 if box else 6_000_000
+            self.show_box((x - size, y - size, x + size, y + size), 2_000_000)
+        else:
+            self.show_objects(issue.objects)
+        self.update()
 
     def show_objects(self, ids: tuple[str, ...]) -> None:
         if ids and (box := self.state.board.bbox(ids)):
@@ -213,11 +229,28 @@ class BoardCanvas(BaseCanvas):
             clip = self.view.visible_box(self.width(), self.height())
             self.renderer.draw_objects(p, self.view, moving, state.visible, state.active_layer, clip)
         self._paint_rats(p, preview)
+        if state.visible["markers"] and not preview:
+            self._paint_markers(p)
         objects = state.board.objects
         chosen = [preview.get(k) or objects.get(k) for k in state.selection]
         self.renderer.draw_selection(p, self.view, [o for o in chosen if o is not None])
         self.tool.paint(p)
         p.end()
+
+    def _paint_markers(self, p: QPainter) -> None:
+        if not self.state.drc_current:
+            return
+        for issue in self.state.issues:
+            # Unrouted connections already have their own lines.
+            if issue.code != "unrouted" and issue.severity is not Severity.INFO:
+                self.issue_marker(p, issue, issue.key == self.marked)
+        if self.marked:
+            chosen = [i for i, _ in self.state.drc.excluded] + [
+                i for i in self.state.issues if i.code == "unrouted" or i.severity is Severity.INFO
+            ]
+            for issue in chosen:
+                if issue.key == self.marked:
+                    self.issue_marker(p, issue, True)
 
     def _paint_rats(self, p: QPainter, preview: Changes) -> None:
         state = self.state

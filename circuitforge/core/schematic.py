@@ -17,6 +17,7 @@ from enum import StrEnum
 
 from .geometry import BBox, Point, bbox_of, bbox_union, local_to_board
 from .model import IntegrityError, ObjectStore, natural_key
+from .rules import AcceptedIssue
 from .units import mm
 
 #: Pins, wires and labels sit on this grid (50 mil).
@@ -139,19 +140,10 @@ class NoConnect:
 
 
 @dataclass(frozen=True, slots=True)
-class ErcException:
-    """An accepted rule violation, with the reason it is accepted."""
-
-    key: str
-    text: str
-    reason: str
-
-
-@dataclass(frozen=True, slots=True)
 class ErcSettings:
     #: (rule, "Error" | "Warning" | "Info" | "Off") where changed from the default.
     severities: tuple[tuple[str, str], ...] = ()
-    exceptions: tuple[ErcException, ...] = ()
+    exceptions: tuple[AcceptedIssue, ...] = ()
     id: str = ERC_ID
 
 

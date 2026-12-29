@@ -58,6 +58,7 @@ DARK = Theme(
         "courtyard": "#8a6fd1",
         "outline": "#f0cf5b",
         "rats": "#7fd6e8",
+        "markers": "#ff6b6b",
         "grid": "#2b3340",
     },
     sheet={
@@ -100,6 +101,7 @@ LIGHT = Theme(
         "courtyard": "#7453c4",
         "outline": "#8a6d00",
         "rats": "#0a7f96",
+        "markers": "#c62828",
         "grid": "#d3d9e0",
     },
     sheet={
@@ -187,6 +189,7 @@ def apply_style(app: QApplication, theme: Theme) -> None:
         QLineEdit[invalid="true"] {{ border: 1px solid {theme.error}; }}
         QMainWindow::separator {{ background: {theme.border}; width: 3px; height: 3px; }}
         QLabel[role="muted"] {{ color: {theme.muted}; }}
+        QLabel[role="error"] {{ color: {theme.error}; }}
         QLabel[role="heading"] {{ font-weight: 600; }}
     """)
 
@@ -271,6 +274,9 @@ ICONS: dict[str, Callable[[QPainter], None]] = {
     "annotate": _all(_rect(4, 13, 16, 7), _lines((9, 4), (11, 3), (11, 10)), _lines((9, 10), (13, 10))),
     "update_pcb": _all(
         _rect(3, 4, 9, 7), _rect(12, 14, 9, 6), _lines((16.5, 4.5), (16.5, 11)), _arrow((16.5, 12), 270)
+    ),
+    "drc": _all(
+        _rect(3, 4, 13, 13), _lines((6, 10), (9, 13), (13, 7)), _lines((17, 17), (21, 21)), _lines((19, 14), (19, 19))
     ),
     "rules": _all(
         _lines((4, 7), (6, 9), (9, 4)),

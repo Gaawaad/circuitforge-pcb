@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal, SignalInstance
-from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QApplication,
     QColorDialog,
     QFormLayout,
     QHBoxLayout,
@@ -30,7 +29,8 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import ops
-from ..core.checks import Issue, Severity
+from ..core.checks import CheckResult, Issue, Severity
+from ..core.drc_rules import RULES
 from ..core.geometry import bbox_of, dist, normalize_angle
 from ..core.library import builtin_library, search
 from ..core.model import (
@@ -44,6 +44,8 @@ from ..core.model import (
     Via,
     natural_key,
 )
+from ..core.report import values
+from .issue_panel import IssuePanel
 from .render import Renderer, View
 from .state import LAYERS, AppState
 from .theme import Palette
@@ -428,62 +430,61 @@ class LayersPanel(QWidget):
         menu.exec(self.tree.viewport().mapToGlobal(at))
 
 
-class MessagesPanel(QTreeWidget):
-    showRequested = Signal(object)  # Issue
+class DrcPanel(IssuePanel):
+    """Results of the design rules check."""
+
+    checkRequested = Signal()
+    reportRequested = Signal()
+
+    extra_columns = ("Measured", "Required")
 
     def __init__(self, state: AppState, palette: Palette) -> None:
-        super().__init__()
         self.state = state
-        self.palette_ = palette
-        self.setHeaderLabels(["Type", "Message"])
-        self.setRootIsDecorated(False)
-        self.header().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.customContextMenuRequested.connect(self._menu)
-        self.events: list[tuple[str, str]] = []  # recent application errors
-        self.itemActivated.connect(self._activated)
-        self.itemClicked.connect(self._activated)
+        super().__init__(palette, RULES)
+        self.rules_button.setToolTip("Limits, net classes and how serious each rule is")
+        self.check_button = QPushButton("Check now")
+        self.check_button.setToolTip("Check the whole board (F7)")
+        self.report_button = QPushButton("Report…")
+        self.report_button.setToolTip("Save the results as a web page or a table")
+        self.column.insertWidget(0, self.check_button)
+        self.column.insertWidget(4, self.report_button)
+        self.check_button.clicked.connect(self.checkRequested)
+        self.report_button.clicked.connect(self.reportRequested)
         state.analysisChanged.connect(self.rebuild)
-
-    def log_error(self, text: str) -> None:
-        self.events = [("Error", text), *self.events][:20]
+        state.optionsChanged.connect(self._units_changed)
+        self._shown_units = state.units
         self.rebuild()
 
-    def rebuild(self) -> None:
-        self.clear()
-        theme = self.palette_.theme
-        colors = {Severity.ERROR: theme.error, Severity.WARNING: theme.warning, Severity.INFO: theme.muted}
-        for kind, text in self.events:
-            item = QTreeWidgetItem(self, [kind, text])
-            item.setForeground(0, QBrush(QColor(theme.error)))
-        for issue in sorted(self.state.issues, key=lambda i: list(Severity).index(i.severity)):
-            item = QTreeWidgetItem(self, [issue.severity.value, issue.text])
-            item.setForeground(0, QBrush(QColor(colors[issue.severity])))
-            item.setData(0, ID_ROLE, issue)
-        if not self.topLevelItemCount():
-            QTreeWidgetItem(
-                self, ["", "No connection or outline problems found. Clearances are not checked in this version."]
-            )
+    def _units_changed(self) -> None:
+        if self.state.units is not self._shown_units:
+            self._shown_units = self.state.units
+            self.rebuild()
+
+    def result(self) -> CheckResult:
+        return self.state.drc
+
+    def accepted_keys(self) -> Collection[str]:
+        return {a.key for a in self.state.board.rules.accepted}
+
+    def notes(self) -> list[str]:
+        if self.state.drc_current:
+            return []
+        return ["The board has changed since it was last checked. Press F7 to check it again."]
+
+    def empty_text(self) -> str:
+        return "The design rules check found nothing."
+
+    def extra(self, issue: Issue) -> tuple[str, ...]:
+        return values(issue, self.state.fmt)
 
     def counts(self) -> str:
-        errors = sum(i.severity is Severity.ERROR for i in self.state.issues)
-        left = sum(i.code == "unrouted" for i in self.state.issues)
-        return f"{errors} error{'' if errors == 1 else 's'}, {left} unrouted"
-
-    def _activated(self, item: QTreeWidgetItem) -> None:
-        issue = item.data(0, ID_ROLE)
-        if isinstance(issue, Issue):
-            self.showRequested.emit(issue)
-
-    def _menu(self, at) -> None:
-        menu = QMenu(self)
-        menu.addAction("Copy all messages", self._copy)
-        menu.addAction("Clear application errors", lambda: (self.events.clear(), self.rebuild()))
-        menu.exec(self.viewport().mapToGlobal(at))
-
-    def _copy(self) -> None:
-        rows = [self.topLevelItem(i) for i in range(self.topLevelItemCount())]
-        QApplication.clipboard().setText("\n".join(f"{r.text(0)}\t{r.text(1)}" for r in rows if r))
+        left = sum(s.missing for s in self.state.conn.nets.values())
+        if not self.state.drc_current:
+            return f"Not checked, {left} unrouted"
+        issues = [i for i in self.state.issues if i.code != "unrouted"]
+        errors = sum(i.severity is Severity.ERROR for i in issues)
+        warnings = sum(i.severity is Severity.WARNING for i in issues)
+        return f"{plural(errors, 'error')}, {plural(warnings, 'warning')}, {left} unrouted"
 
 
 class FormPanel(QScrollArea):

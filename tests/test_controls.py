@@ -10,7 +10,7 @@ from __future__ import annotations
 from enum import Enum
 
 import pytest
-from PySide6.QtWidgets import QComboBox, QDialog, QInputDialog, QMenu, QPushButton, QTreeWidget
+from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QInputDialog, QMenu, QPushButton, QTreeWidget
 from test_ui import app, ui  # noqa: F401
 
 from circuitforge.core import project
@@ -57,6 +57,10 @@ def window(ui, monkeypatch):  # noqa: F811
     monkeypatch.setattr(QMenu, "exec", lambda *_a: None)
     for name in ("RulesDialog", "UpdateDialog"):
         monkeypatch.setattr(f"circuitforge.ui.sheet_workspace.{name}.exec", lambda _d: QDialog.DialogCode.Rejected)
+    monkeypatch.setattr(
+        "circuitforge.ui.board_workspace.DesignRulesDialog.exec", lambda _d: QDialog.DialogCode.Rejected
+    )
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a: ("", ""))
     ui.w.open_example()
     ui.w.sheet.canvas.ask_text = lambda *_a: "reason"
     ui.settle()

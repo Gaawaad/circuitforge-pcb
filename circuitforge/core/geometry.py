@@ -6,13 +6,13 @@ turn counter-clockwise, as in Gerber files.
 All copper is described by :class:`Shape`: a point, a segment or a convex
 polygon, swept by a disc of a given radius. Round pads, ovals, rectangles,
 rounded rectangles, traces and vias are all exact in that form, so a single
-distance function serves hit testing, connectivity and (later) clearance checks.
+distance function serves hit testing, connectivity and clearance checks.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -212,6 +212,76 @@ class Shape:
 
     def touches(self, other: Shape) -> bool:
         return bbox_overlap(self.bbox, other.bbox) and self.distance(other) <= 0
+
+
+def nearest_points(a: Shape, b: Shape) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The points of the two cores that are closest to each other (equal where they cross)."""
+    best: tuple[float, tuple[float, float], tuple[float, float]] | None = None
+    for p, q in edges(a.points):
+        for r, s in edges(b.points):
+            if segments_intersect(p, q, r, s):
+                hit = _crossing(p, q, r, s)
+                return hit, hit
+            for near, far in (
+                (p, closest_on_segment(p, r, s)),
+                (q, closest_on_segment(q, r, s)),
+                (closest_on_segment(r, p, q), r),
+                (closest_on_segment(s, p, q), s),
+            ):
+                d = math.hypot(near[0] - far[0], near[1] - far[1])
+                if best is None or d < best[0]:
+                    best = (d, near, far)
+    assert best is not None
+    return best[1], best[2]
+
+
+def _crossing(p: Point, q: Point, r: Point, s: Point) -> tuple[float, float]:
+    dx, dy, ex, ey = q[0] - p[0], q[1] - p[1], s[0] - r[0], s[1] - r[1]
+    cross = dx * ey - dy * ex
+    if cross == 0:  # they overlap along a line
+        return next((c for c in (p, q) if _on_segment(c, r, s)), r)
+    t = ((r[0] - p[0]) * ey - (r[1] - p[1]) * ex) / cross
+    return (p[0] + t * dx, p[1] + t * dy)
+
+
+def between(a: Shape, b: Shape) -> Point:
+    """The middle of the narrowest place between two shapes."""
+    (px, py), (qx, qy) = nearest_points(a, b)
+    d = math.hypot(qx - px, qy - py)
+    if d == 0:
+        return (round(px), round(py))
+    # Halfway between the outlines rather than between the cores.
+    t = min(1.0, max(0.0, (a.radius + d - b.radius) / (2 * d)))
+    return (round(px + t * (qx - px)), round(py + t * (qy - py)))
+
+
+def convex_overlap(a: Sequence[Point], b: Sequence[Point]) -> float:
+    """How deep two convex polygons reach into each other; zero when they only touch."""
+    depth = math.inf
+    for p, q in (*edges(a), *edges(b)):
+        nx, ny = p[1] - q[1], q[0] - p[0]
+        length = math.hypot(nx, ny)
+        if length == 0:
+            continue
+        u = [(x * nx + y * ny) / length for x, y in a]
+        v = [(x * nx + y * ny) / length for x, y in b]
+        depth = min(depth, max(u) - min(v), max(v) - min(u))
+        if depth <= 1e-6:
+            return 0.0
+    return depth
+
+
+def near_pairs(boxes: Sequence[BBox], reach: int = 0) -> Iterator[tuple[int, int]]:
+    """Index pairs of boxes that are at most ``reach`` apart (sweep over the X axis)."""
+    active: list[int] = []
+    for i in sorted(range(len(boxes)), key=lambda k: boxes[k][0]):
+        x0, y0, _, y1 = boxes[i]
+        x0, y0, y1 = x0 - reach, y0 - reach, y1 + reach
+        active = [j for j in active if boxes[j][2] >= x0]
+        for j in active:
+            if boxes[j][1] <= y1 and y0 <= boxes[j][3]:
+                yield (j, i) if j < i else (i, j)
+        active.append(i)
 
 
 def rect_points(width: int, height: int) -> tuple[Point, ...]:

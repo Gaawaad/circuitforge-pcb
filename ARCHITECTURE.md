@@ -14,7 +14,7 @@ CircuitForge uses **Python with Qt (PySide6)**. The alternative considered was T
 
 The deciding factor is that most of the work in this product is a dense desktop interface plus geometry, and Qt supplies the first part. The risk is speed on large boards. It is contained by keeping geometry and connectivity in a core package with no Qt dependency, so that slow parts can move to NumPy or a compiled module without touching the interface.
 
-Measured on the development machine with 325 components, 700 pads and 1,225 traces: redrawing after a zoom takes about 17 ms, an edit about 30 ms, and a full connectivity analysis about 170 ms (run after the edit, not during a drag).
+Measured on the development machine with 325 components, 700 pads and 1,225 traces: redrawing after a zoom takes about 17 ms, an edit about 30 ms, and connectivity with a full design rules check about 220 ms (run after the edit, not during a drag).
 
 The canvas is a custom widget rather than `QGraphicsScene`. The board model stays the only copy of the design, and picking uses the same exact geometry as connectivity.
 
@@ -30,7 +30,13 @@ circuitforge/
     ops.py            every design operation, as a function from board to changes
     connectivity.py   joined copper, missing connections, short circuits
     routing.py        corner geometry, obstacle lookup
-    checks.py         messages about the board
+    rules.py          limits, net classes, accepted violations
+    presets.py        limits published by manufacturers, with sources
+    checks.py         issues, severities and exceptions, shared by both checks
+    drc_rules.py      what each design rule means
+    drc.py            the design rules check
+    rule_ops.py       edits to the rules
+    report.py         check results as HTML and CSV
     schematic.py      symbols, wires, labels and the Schematic
     symbols.py        built-in symbols
     netlist.py        nets worked out from the drawing
@@ -56,7 +62,7 @@ circuitforge/
   app.py              start-up, logging, unexpected-error handling
 ```
 
-Modules for later versions (DRC, export, simulation, AI) do not exist yet. They will be packages beside or inside `core` that read the same model.
+Modules for later versions (export, simulation, AI) do not exist yet. They will be packages beside or inside `core` that read the same model.
 
 ## Rules the code relies on
 
@@ -64,7 +70,7 @@ Modules for later versions (DRC, export, simulation, AI) do not exist yet. They 
 
 **Coordinates.** X grows right, Y grows up, and angles turn counter-clockwise, as in Gerber. A part on the bottom is mirrored in its own X direction, then rotated, then moved.
 
-**Shapes.** Pads, traces and vias are all a point, segment or convex polygon swept by a disc. One distance function covers all of them. The version 1.2 clearance check will use the same function.
+**Shapes.** Pads, traces and vias are all a point, segment or convex polygon swept by a disc. One distance function covers all of them. The clearance check uses the same function, so it measures the real outlines and not boxes around them.
 
 **Edits.** Design objects are immutable and have permanent ids. An operation returns `{id: new object or None}`. `Document.execute` applies it and remembers the reverse, so every operation can be undone without code of its own. `apply` rejects changes that would leave references to missing nets or duplicate net names, and restores the previous state.
 
@@ -78,13 +84,15 @@ Modules for later versions (DRC, export, simulation, AI) do not exist yet. They 
 
 **The board is updated from a plan.** `plan_board_update` returns the differences in words and the matching changes, and the dialog shows them before anything happens. Parts are matched by the symbol id stored on the board part, then by reference. Nets are matched by name, then by the pads they share, so traces survive a renamed net.
 
-**Accepted violations have stable keys.** A key is built from the objects involved, so an exception stays valid when a part is moved or renamed. Exceptions whose violation is gone are listed.
+**The design rules check is deterministic and never edits.** `run_drc` takes a board and returns issues. The limits are an object on the board like any other, so changing a rule can be undone and is saved with the project. The most specific limit wins: the net's own, then its class, then the board. Between two nets the larger clearance counts. Distances may be 10 nm short, because coordinates of turned parts are rounded.
+
+**Accepted violations have stable keys.** A key is built from the objects involved, so an exception stays valid when a part is moved or renamed. A design rule violation also keeps the value that was accepted, and is reported again when it gets worse. Exceptions whose violation is gone are listed.
 
 ## Project files
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 2, which added the schematic. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 3. Version 2 added the schematic and version 3 the design rules. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

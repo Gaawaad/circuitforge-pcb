@@ -10,12 +10,14 @@ from typing import Any
 from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 
 from ..core import ops
-from ..core.checks import Issue, board_issues
+from ..core.checks import CheckResult, Issue
 from ..core.connectivity import Connectivity, analyse
 from ..core.document import Document
+from ..core.drc import reach_for, run_drc
 from ..core.model import Changes, IntegrityError, Layer, Net, Trace, Via
 from ..core.project import Project
 from ..core.routing import CornerMode
+from ..core.rules import DesignRules
 from ..core.units import MAX_COORD, Unit, format_length, mil, mm, parse_length
 from .sheet_state import SheetState
 
@@ -35,6 +37,7 @@ LAYERS = {
     "courtyard": "Courtyards",
     "outline": "Board outline",
     "rats": "Unrouted connections",
+    "markers": "Rule markers",
     "grid": "Grid",
 }
 
@@ -57,7 +60,9 @@ class AppState(QObject):
         self.path: Path | None = None
         self.display_name = "Untitled"
         self.conn = Connectivity()
-        self.issues: list[Issue] = []
+        self.drc = CheckResult()
+        self.drc_current = False  # whether the results belong to the board as it is now
+        self.live_check = bool(settings.value("drc/live", True, type=bool))
         self.selection: set[str] = set()
         self.focus_pad: tuple[str, str] | None = None
         self.highlight_net: str | None = None
@@ -79,6 +84,10 @@ class AppState(QObject):
     def board(self):
         return self.doc.design
 
+    @property
+    def issues(self) -> list[Issue]:
+        return self.drc.issues
+
     # -- project ----------------------------------------------------------
 
     @property
@@ -99,7 +108,7 @@ class AppState(QObject):
         self.selection = set()
         self.focus_pad = self.highlight_net = self.active_net = None
         self._read_editor(project.editor)
-        self.analyse_now()
+        self.check_now()
         self.projectChanged.emit()
         self.boardChanged.emit()
         self.selectionChanged.emit()
@@ -155,17 +164,29 @@ class AppState(QObject):
             self.active_net = None
         if self.highlight_net not in objects:
             self.highlight_net = None
+        self.drc_current = False
         self.boardChanged.emit()
         if kept != self.selection:
             self.select(kept)
         self._timer.start()
 
-    def analyse_now(self) -> None:
-        """Recompute connectivity. Large boards get a longer pause between runs."""
+    def set_live_check(self, on: bool) -> None:
+        self.live_check = on
+        self.settings.setValue("drc/live", on)
+        if on and not self.drc_current:
+            self.analyse_now()
+
+    def check_now(self) -> None:
+        """Check the whole board, also when live checking is off."""
+        self.analyse_now(check=True)
+
+    def analyse_now(self, check: bool | None = None) -> None:
+        """Recompute connectivity and, when live, the design rules. Large boards get a longer pause between runs."""
         self._timer.stop()
         started = time.perf_counter()
-        self.conn = analyse(self.board)
-        self.issues = board_issues(self.board, self.conn)
+        self.conn = analyse(self.board, reach_for(self.board))
+        if self.live_check if check is None else check:
+            self.drc, self.drc_current = run_drc(self.board, self.conn), True
         elapsed = (time.perf_counter() - started) * 1000
         self._timer.setInterval(0 if elapsed < 30 else min(1500, int(elapsed * 3)))
         self.analysisChanged.emit()
@@ -173,7 +194,7 @@ class AppState(QObject):
     # -- selection and options --------------------------------------------
 
     def select(self, ids: Iterable[str], pad: tuple[str, str] | None = None) -> None:
-        new = {k for k in ids if k in self.board.objects and not isinstance(self.board.objects[k], Net)}
+        new = {k for k in ids if k in self.board.objects and not isinstance(self.board.objects[k], (Net, DesignRules))}
         if new == self.selection and pad == self.focus_pad:
             return
         self.selection, self.focus_pad = new, pad

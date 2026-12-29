@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import replace
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter
+from PySide6.QtCore import QSize, Signal
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QApplication,
     QComboBox,
-    QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
-    QMenu,
     QPushButton,
     QTableWidgetItem,
     QTreeWidget,
@@ -24,12 +22,13 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import sheet_ops
-from ..core.checks import Issue, Severity
+from ..core.checks import CheckResult, Severity
 from ..core.erc import RULES, pin_map_problems
 from ..core.library import builtin_library
 from ..core.schematic import Junction, Label, NoConnect, Symbol, SymbolDef, Wire
 from ..core.symbols import search_symbols, symbol_library
 from ..core.units import mm
+from .issue_panel import IssuePanel
 from .panels import ID_ROLE, FormPanel
 from .render import View
 from .sheet_render import SheetRenderer
@@ -407,142 +406,26 @@ class SheetProperties(FormPanel):
             self._footprint(parts)
 
 
-class ErcPanel(QWidget):
+class ErcPanel(IssuePanel):
     """Results of the electrical rules check."""
 
-    showRequested = Signal(object)  # Issue
-    acceptRequested = Signal(object)  # Issue
-    rulesRequested = Signal()
-
     def __init__(self, state: AppState, palette: Palette) -> None:
-        super().__init__()
         self.sheet = state.sheet
-        self.palette_ = palette
-        self.events: list[str] = []  # recent application errors
-        self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Type", "Message", "Rule"])
-        self.tree.setRootIsDecorated(False)
-        header = self.tree.header()
-        header.setStretchLastSection(False)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.accept_button = QPushButton("Accept…")
-        self.accept_button.setToolTip("Keep this violation and note the reason")
-        self.restore_button = QPushButton("Stop accepting")
-        self.restore_button.setToolTip("Report this violation again")
-        self.rules_button = QPushButton("Rules…")
-        self.rules_button.setToolTip("Choose how serious each rule is")
-        column = QVBoxLayout()
-        for button in (self.accept_button, self.restore_button, self.rules_button):
-            column.addWidget(button)
-        column.addStretch()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 8, 0)
-        layout.addWidget(self.tree, 1)
-        layout.addLayout(column)
-        self.tree.itemClicked.connect(self._activated)
-        self.tree.itemActivated.connect(self._activated)
-        self.tree.currentItemChanged.connect(lambda *_: self._sync())
-        self.tree.customContextMenuRequested.connect(self._menu)
-        self.accept_button.clicked.connect(self._accept)
-        self.restore_button.clicked.connect(self._restore)
-        self.rules_button.clicked.connect(self.rulesRequested)
+        super().__init__(palette, RULES)
         self.sheet.checked.connect(self.rebuild)
         self.rebuild()
 
-    def log_error(self, text: str) -> None:
-        self.events = [text, *self.events][:20]
-        self.rebuild()
+    def result(self) -> CheckResult:
+        return self.sheet.erc
 
-    def rebuild(self) -> None:
-        theme, erc = self.palette_.theme, self.sheet.erc
-        colors = {Severity.ERROR: theme.error, Severity.WARNING: theme.warning, Severity.INFO: theme.muted}
-        current = self.current()
-        key = current[1] if current else None
+    def accepted_keys(self) -> Collection[str]:
+        return {e.key for e in self.sheet.design.erc.exceptions}
 
-        def add(kind: str, text: str, rule: str, color: str, data: tuple[Issue | None, str] | None) -> None:
-            item = QTreeWidgetItem(self.tree, [kind, text, rule])
-            item.setForeground(0, QBrush(QColor(color)))
-            item.setForeground(2, QBrush(QColor(theme.muted)))
-            item.setToolTip(1, text)
-            item.setData(0, ID_ROLE, data)
-            if data and data[1] == key:
-                self.tree.setCurrentItem(item)
-
-        with QSignalBlocker(self.tree):
-            self.tree.clear()
-            for text in self.events:
-                add("Error", text, "Application", theme.error, None)
-            for issue in erc.issues:
-                add(
-                    issue.severity.value,
-                    issue.text,
-                    RULES[issue.code].title,
-                    colors[issue.severity],
-                    (issue, issue.key),
-                )
-            for issue, accepted in erc.excluded:
-                text = f"{issue.text}. Reason: {accepted.reason}"
-                add("Accepted", text, RULES[issue.code].title, theme.muted, (issue, issue.key))
-            for accepted in erc.unused:
-                text = f"No longer occurs: {accepted.text}. Reason given: {accepted.reason}"
-                add("Accepted", text, "", theme.muted, (None, accepted.key))
-            if not self.tree.topLevelItemCount():
-                empty = self.sheet.design.empty
-                text = (
-                    "Place symbols from the library to begin." if empty else "The electrical rules check found nothing."
-                )
-                add("", text, "", theme.muted, None)
-        self._sync()
-
-    def current(self) -> tuple[Issue | None, str] | None:
-        item = self.tree.currentItem()
-        return item.data(0, ID_ROLE) if item else None
-
-    def _accepted(self, key: str) -> bool:
-        return any(e.key == key for e in self.sheet.design.erc.exceptions)
-
-    def _sync(self) -> None:
-        now = self.current()
-        accepted = bool(now and self._accepted(now[1]))
-        self.accept_button.setEnabled(now is not None and not accepted)
-        self.restore_button.setEnabled(accepted)
-
-    def _activated(self, item: QTreeWidgetItem) -> None:
-        data = item.data(0, ID_ROLE)
-        if data and data[0]:
-            self.showRequested.emit(data[0])
-
-    def _accept(self) -> None:
-        now = self.current()
-        if now and now[0]:
-            self.acceptRequested.emit(now[0])
-
-    def _restore(self) -> None:
-        if now := self.current():
-            self.sheet.run("Stop accepting", lambda: sheet_ops.remove_exception(self.sheet.design, now[1]))
-
-    def _menu(self, at) -> None:
-        menu = QMenu(self)
-        for button in (self.accept_button, self.restore_button):
-            if button.isEnabled():
-                menu.addAction(button.text(), button.click)
-        menu.addAction("Rules…", self.rulesRequested)
-        menu.addSeparator()
-        menu.addAction("Copy all messages", self._copy)
-        if self.events:
-            menu.addAction("Clear application errors", lambda: (self.events.clear(), self.rebuild()))
-        menu.exec(self.tree.viewport().mapToGlobal(at))
-        menu.deleteLater()
-
-    def _copy(self) -> None:
-        rows = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
-        QApplication.clipboard().setText("\n".join("\t".join(r.text(c) for c in range(3)) for r in rows if r))
+    def empty_text(self) -> str:
+        if self.sheet.design.empty:
+            return "Place symbols from the library to begin."
+        return "The electrical rules check found nothing."
 
     def counts(self) -> str:
-        issues = self.sheet.erc.issues
-        errors = sum(i.severity is Severity.ERROR for i in issues)
-        warnings = sum(i.severity is Severity.WARNING for i in issues)
-        return f"{plural(errors, 'error')}, {plural(warnings, 'warning')}"
+        erc = self.sheet.erc
+        return f"{plural(erc.count(Severity.ERROR), 'error')}, {plural(erc.count(Severity.WARNING), 'warning')}"

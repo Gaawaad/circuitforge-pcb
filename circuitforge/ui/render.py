@@ -9,11 +9,10 @@ from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPainterPathStroker, QPen, QPolygonF, QTransform
 
 from ..core.geometry import BBox, Point, Shape, bbox_of, bbox_overlap
-from ..core.model import Board, BoardObject, Component, Layer, Outline, Pad, PadKind, Trace, Via, place_pads
+from ..core.model import SILK_WIDTH, Board, BoardObject, Component, Layer, Outline, Pad, PadKind, Trace, Via, place_pads
 from .theme import Palette
 
 NM = 1e-6  # nanometres to the millimetres used while painting
-SILK_WIDTH = 0.12
 
 
 class View:
@@ -269,7 +268,7 @@ class Renderer:
                 p.drawPolygon(g.courtyard)
         for side, key in ((Layer.BOTTOM, "silk_bottom"), (Layer.TOP, "silk_top")):
             if visible[key]:
-                pen = QPen(tint(self.palette.layer(key), None), SILK_WIDTH)
+                pen = QPen(tint(self.palette.layer(key), None), SILK_WIDTH * NM)
                 pen.setCapStyle(Qt.PenCapStyle.RoundCap)
                 pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
                 p.setPen(pen)

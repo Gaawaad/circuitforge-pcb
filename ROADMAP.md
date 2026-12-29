@@ -25,7 +25,7 @@ Acceptance: a user can create a board, place footprints, assign nets, route copp
 | Windows program (`.exe`) | Done | CI builds it on Windows, runs all tests there and starts it |
 | Used by hand on a Windows desktop | Open | |
 
-## Version 1.1: schematic editor (this version)
+## Version 1.1: schematic editor
 
 Acceptance: a user can draw a circuit, pass the electrical rules check, send it to the PCB after seeing the differences, save, reopen, change the schematic and update again.
 
@@ -45,12 +45,33 @@ Acceptance: a user can draw a circuit, pass the electrical rules check, send it 
 | Version 1.0 projects still open | Done | `test_version_1_projects_open` |
 | Hierarchical sheets | Planned for 3.0 | |
 
+## Version 1.2: design rules check (this version)
+
+Acceptance: a user can set limits for the board, for classes and for single nets, sees violations while editing, can click, understand, fix or accept each one, and can save a report. Nothing in it needs AI or a connection.
+
+| Requirement | Status | Checked by |
+| --- | --- | --- |
+| Clearances and short circuits | Done | `test_clearance_is_exact`, `test_clearance_agrees_with_a_brute_force_search`, `test_short` |
+| Unconnected pads and unrouted nets | Done | `test_unconnected_pads`, `test_an_unrouted_board_lists_every_connection` |
+| Trace width, via drill, annular ring | Done | `test_trace_width`, `test_via_sizes`, `test_pad_hole_and_ring` |
+| Board edge, hole spacing, outlines | Done | `test_edge_clearance_on_a_notched_board`, `test_hole_spacing`, `test_board_outline` |
+| Overlapping footprints, silkscreen | Done | `test_overlapping_parts`, `test_silkscreen` |
+| Trace and pad geometry conflicts | Done | `test_trace_over_a_mounting_hole`, `test_open_ends`, `test_hole_clearance_to_a_thin_ring` |
+| Global rules, net classes, overrides, severity | Done | `test_net_classes_and_overrides`, `test_severity`, `test_rules_dialog` |
+| Manufacturer presets | Done for JLCPCB, OSH Park and AISLER | `test_presets_are_complete_and_sourced` |
+| Live and full checks | Done | `test_live_check_marks_and_clears`, `test_checking_on_request` |
+| Clickable markers, documented exclusions | Done | `test_clicking_accepting_and_restoring`, `test_accepted_violations` |
+| Reports | Done | `test_reports`, `test_report` |
+| Rule, severity, objects, location, measured and required value, explanation in every issue | Done | `test_every_rule_has_a_test_and_every_issue_is_complete` |
+| Valid boards pass | Done | `test_the_example_is_valid`, `test_every_footprint_is_valid_by_itself` |
+| Older projects open | Done | `test_older_projects_get_the_generic_rules` |
+| Silkscreen of reference and value texts | Planned for 1.3 | |
+
 ## Later versions
 
 | Version | Scope |
 | --- | --- |
-| 1.2 (next) | Design rules check: clearances, widths, holes, edges, net classes, presets, live checks, exclusions |
-| 1.3 | Gerber, drill, BOM and position export; copper zones; 3D view |
+| 1.3 (next) | Gerber, drill, BOM and position export; copper zones; 3D view |
 | 2.0 | Optional AI assistant: Groq, Gemini, NVIDIA and local Ollama models, with previews before any change |
 | 2.1 | Engineering calculators, placement proposals, assisted routing |
 | 2.2 | Simulation with ngspice |

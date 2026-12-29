@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPoint, QPointF
-from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen, QPixmap
+from PySide6.QtCore import QPoint
+from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPixmap
 from PySide6.QtWidgets import QInputDialog
 
 from ..core.checks import Issue, Severity
@@ -209,18 +209,7 @@ class SheetCanvas(BaseCanvas):
         p.end()
 
     def _paint_issues(self, p: QPainter) -> None:
-        theme = self.palette_.theme
+        size = max(3.5, min(6.0, self.view.pixels(GRID) * 0.7))
         for issue in self.sheet.erc.issues:
-            if issue.location is None or issue.severity is Severity.INFO:
-                continue
-            current = self.marked is not None and issue.key == self.marked.key
-            at: QPointF = self.view.to_screen(issue.location)
-            color = QColor(theme.error if issue.severity is Severity.ERROR else theme.warning)
-            if not current:
-                color.setAlphaF(0.75)
-            p.setPen(QPen(color, 3 if current else 1.4))
-            fill = QColor(color)
-            fill.setAlphaF(0.18)
-            p.setBrush(fill)
-            r = 13 if current else max(3.5, min(6.0, self.view.pixels(GRID) * 0.7))
-            p.drawEllipse(at, r, r)
+            if issue.severity is not Severity.INFO:
+                self.issue_marker(p, issue, self.marked is not None and issue.key == self.marked.key, size)
