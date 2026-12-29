@@ -22,7 +22,8 @@ Acceptance: a user can create a board, place footprints, assign nets, route copp
 | Nets, connectivity, unrouted indicators | Done | `test_net_operations`, `test_rats_form_a_spanning_tree` |
 | Layer visibility | Done | `test_canvas_draws_the_layers`, `test_hidden_layers_cannot_be_picked` |
 | Example library and example project | Done | `test_library_covers_the_requested_categories`, `test_example_is_complete` |
-| Tried on a real Windows computer | Open | Tested with Wine only |
+| Windows program (`.exe`) | Done | CI builds it on Windows, runs all tests there and starts it |
+| Used by hand on a Windows desktop | Open | |
 
 ## Version 1.1: schematic editor (next)
 

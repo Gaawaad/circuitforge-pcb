@@ -1,4 +1,4 @@
-# Builds dist\CircuitForge and a ZIP of it. Needs Python 3.11 or newer.
+# Builds dist\CircuitForge-<version>.exe, and the same program as a folder in a ZIP. Needs Python 3.11 or newer.
 # Run from anywhere:  powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 param([string]$Python = "python", [switch]$SkipTests)
 
@@ -19,12 +19,19 @@ Run $py @("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r"
 if (-not $SkipTests) { Run $py @("-m", "pytest", "-q") }
 Run $py @("-m", "PyInstaller", "packaging\circuitforge.spec", "--noconfirm", "--clean")
 
-# Start the packaged program once, draw the example board, and quit.
-$smoke = Start-Process "dist\CircuitForge\CircuitForge.exe" -ArgumentList "--smoke-test" -Wait -PassThru
-if ($smoke.ExitCode -ne 0) { throw "The packaged program did not start correctly" }
-
 $version = & $py -c "import circuitforge; print(circuitforge.__version__)"
+$single = "dist\CircuitForge-$version.exe"
+Move-Item "dist\CircuitForge-single.exe" $single -Force
+
+# Start each packaged program once, draw the example board, save a picture, and quit.
+foreach ($program in @("dist\CircuitForge\CircuitForge.exe", $single)) {
+    $picture = Join-Path $root "dist\smoke-test.png"
+    if (Test-Path $picture) { Remove-Item $picture }
+    $smoke = Start-Process $program -ArgumentList "--smoke-test", "`"$picture`"" -Wait -PassThru
+    if ($smoke.ExitCode -ne 0 -or -not (Test-Path $picture)) { throw "$program did not start correctly" }
+}
+
 $zip = "dist\CircuitForge-$version-windows-x64.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path "dist\CircuitForge" -DestinationPath $zip
-Write-Host "Built $zip"
+Write-Host "Built $single and $zip"

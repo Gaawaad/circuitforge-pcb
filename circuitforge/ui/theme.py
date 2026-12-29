@@ -119,6 +119,8 @@ class Palette:
 
 def apply_style(app: QApplication, theme: Theme) -> None:
     app.setStyle("Fusion")
+    # Windows gives panel titles a larger font than the space Qt reserves for them.
+    app.setFont(app.font(), "QDockWidgetTitle")
     pal = QPalette()
     roles = {
         QPalette.ColorRole.Window: theme.window,
@@ -150,7 +152,6 @@ def apply_style(app: QApplication, theme: Theme) -> None:
         QMenuBar {{ background: {theme.panel}; }}
         QStatusBar {{ background: {theme.panel}; border-top: 1px solid {theme.border}; }}
         QStatusBar::item {{ border: none; }}
-        QDockWidget::title {{ background: {theme.panel}; padding: 3px 8px; border-bottom: 1px solid {theme.border}; }}
         QHeaderView::section {{ background: {theme.panel}; color: {theme.muted}; border: none; padding: 4px 6px;
                                 border-bottom: 1px solid {theme.border}; }}
         QTreeView, QTableView {{ border: none; }}

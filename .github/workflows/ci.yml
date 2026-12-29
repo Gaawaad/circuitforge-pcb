@@ -32,4 +32,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: CircuitForge-windows
-          path: dist/*.zip
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/smoke-test.png
+          if-no-files-found: error

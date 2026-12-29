@@ -10,7 +10,7 @@ Version 1.0 covers the path from an empty board to a routed one: draw the outlin
 
 ## Run it
 
-**Windows, without installing anything:** unpack `CircuitForge-1.0.0-windows-x64.zip` and start `CircuitForge.exe`. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-1.0.0.exe`. The same program is also available as `CircuitForge-1.0.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -46,7 +46,7 @@ Press **F2** in the application for all shortcuts.
 - Footprints cannot be edited or imported. The built-in ones are generic land patterns, so compare them with your part's datasheet.
 - Traces that follow a moved part stretch; they are not rerouted and may end up at odd angles.
 - Flipping a part does not move its traces to the other layer.
-- Windows builds have been tested with Wine, not yet on a real Windows computer. macOS is untested.
+- On Windows, the automated tests and a start-up check run on Windows Server in GitHub Actions. Nobody has yet worked with it by hand on a Windows desktop. macOS is untested.
 
 ## Develop
 
@@ -62,6 +62,6 @@ Build the Windows program on Windows with:
 powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 ```
 
-It installs pinned versions in a private environment, runs the tests, builds the program, starts it once as a check, and writes a ZIP to `dist`.
+It installs pinned versions in a private environment, runs the tests, builds the program, starts it once as a check, and writes the `.exe` and a ZIP to `dist`.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organised, [ROADMAP.md](ROADMAP.md) for what comes next and the acceptance checklist, and [CHANGELOG.md](CHANGELOG.md) for the history.

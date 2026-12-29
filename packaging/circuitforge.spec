@@ -27,3 +27,16 @@ exe = EXE(
     icon=str(root / "packaging" / "circuitforge.ico"),
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="CircuitForge", upx=False)
+
+# The same program as one self-contained file. It unpacks itself at every start,
+# so it opens a little more slowly than the folder version.
+single = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    name="CircuitForge-single",
+    console=False,
+    upx=False,
+    icon=str(root / "packaging" / "circuitforge.ico"),
+)

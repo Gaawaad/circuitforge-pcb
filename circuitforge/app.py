@@ -84,7 +84,10 @@ def main(argv: list[str] | None = None) -> int:
     if "--smoke-test" in argv:
         # Used by the build to prove that a packaged copy starts and can draw a board.
         window.open_example()
-        app.processEvents()
+        for _ in range(10):
+            app.processEvents()
+        if len(argv) > argv.index("--smoke-test") + 1:
+            window.grab().save(argv[argv.index("--smoke-test") + 1])
         ok = not window.canvas.grab().isNull() and not window.state.issues and window.state.board.traces
         print("smoke test", "passed" if ok else "FAILED")
         window.state.doc.mark_saved()
