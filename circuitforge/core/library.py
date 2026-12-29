@@ -315,6 +315,31 @@ def _build() -> list[FootprintDef]:
                 (-width / 2, -1.25, width / 2, 1.25),
             )
         )
+    for code, metric, pitch, pad, body in chips[2:]:
+        lib.append(_chip(f"L_{code}", "Inductors", f"Chip inductor {code} ({metric} metric)", "L", pitch, pad, body))
+    lib.append(
+        _make(
+            "Crystal_HC49_P4.88",
+            "Crystals",
+            "HC-49 crystal, standing, 4.88 mm lead pitch",
+            "Y",
+            [_tht(1, -2.44, 0, 1.5, 0.8), _tht(2, 2.44, 0, 1.5, 0.8)],
+            [_box(-5.6, -2.4, 5.6, 2.4)],
+            (-5.6, -2.4, 5.6, 2.4),
+        )
+    )
+    # Pads with the same number are joined inside the switch.
+    lib.append(
+        _make(
+            "Button_THT_6x6",
+            "Switches",
+            "Push button, 6 x 6 mm body, 6.5 x 4.5 mm pin grid, equal pad numbers are joined inside",
+            "SW",
+            [_tht(n, x, y, 1.9, 1.1) for n, y in ((1, 2.25), (2, -2.25)) for x in (-3.25, 3.25)],
+            [_box(-2.1, -3.3, 2.1, 3.3), _circle(0, 0, 1.6)],
+            (-3.1, -3.3, 3.1, 3.3),
+        )
+    )
     for dia, pitch in ((5.0, 2.0), (6.3, 2.5), (8.0, 3.5)):
         size = 1.4 if pitch == 2.0 else 1.6
         lib.append(

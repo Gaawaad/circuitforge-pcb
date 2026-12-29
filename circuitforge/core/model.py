@@ -9,9 +9,11 @@ individual edit was written.
 from __future__ import annotations
 
 import uuid
+from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Any
 
 from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points
 
@@ -139,6 +141,8 @@ class Component:
     side: Layer = Layer.TOP
     #: (pad number, net id) pairs, sorted by pad number; unassigned pads are absent.
     pad_nets: tuple[tuple[str, str], ...] = ()
+    #: Id of the schematic symbol this part belongs to; None for parts that only exist on the board.
+    symbol: str | None = None
 
     def net_of(self, number: str) -> str | None:
         return dict(self.pad_nets).get(number)
@@ -231,8 +235,41 @@ class IntegrityError(ValueError):
     """An edit would leave the board inconsistent."""
 
 
+class ObjectStore(ABC):
+    """A dictionary of immutable objects that is only changed through :meth:`apply`."""
+
+    objects: dict[str, Any]
+    revision: int
+
+    def apply(self, changes: Mapping[str, Any]) -> dict[str, Any]:
+        """Apply changes and return the changes that would reverse them.
+
+        The store is left untouched if the result would be inconsistent.
+        """
+        before = {key: self.objects.get(key) for key in changes}
+        self._write(changes)
+        try:
+            self._check(changes)
+        except IntegrityError:
+            self._write(before)
+            raise
+        self.revision += 1
+        return before
+
+    def _write(self, changes: Mapping[str, Any]) -> None:
+        for key, obj in changes.items():
+            if obj is None:
+                self.objects.pop(key, None)
+            else:
+                self.objects[key] = obj
+
+    @abstractmethod
+    def _check(self, changes: Mapping[str, Any]) -> None:
+        """Raise IntegrityError if the store is not consistent after ``changes``."""
+
+
 @dataclass
-class Board:
+class Board(ObjectStore):
     objects: dict[str, BoardObject] = field(default_factory=dict)
     revision: int = 0
     _pads: dict[str, tuple[Component, tuple[Pad, ...]]] = field(default_factory=dict, repr=False, compare=False)
@@ -311,29 +348,6 @@ class Board:
         return bbox_union(b for o in objs if (b := self.object_bbox(o)))
 
     # -- editing ----------------------------------------------------------
-
-    def apply(self, changes: Mapping[str, BoardObject | None]) -> Changes:
-        """Apply changes and return the changes that would reverse them.
-
-        The board is left untouched if the result would be inconsistent.
-        """
-        before: Changes = {key: self.objects.get(key) for key in changes}
-        self._write(changes)
-        try:
-            self._check(changes)
-        except IntegrityError:
-            self._write(before)
-            raise
-        self.revision += 1
-        return before
-
-    def _write(self, changes: Mapping[str, BoardObject | None]) -> None:
-        for key, obj in changes.items():
-            if obj is None:
-                self.objects.pop(key, None)
-                self._pads.pop(key, None)
-            else:
-                self.objects[key] = obj
 
     def _check(self, changes: Mapping[str, BoardObject | None]) -> None:
         if INFO_ID not in self.objects:

@@ -1,4 +1,4 @@
-"""The example project: a 555 LED blinker, fully placed and routed.
+"""The example project: a 555 LED blinker, drawn, placed and routed.
 
 The timer runs as an astable oscillator. With R1 = 1 k, R2 = 68 k and
 C1 = 10 uF the usual formula f = 1.44 / ((R1 + 2 R2) C1) gives about 1 Hz.
@@ -8,12 +8,16 @@ R3 = 470 ohm keeps the LED current near 12 mA from a 9 V supply, assuming a
 
 from __future__ import annotations
 
-from . import ops
+from dataclasses import replace
+
+from . import ops, sheet_ops
 from .document import Document
 from .geometry import Point
 from .library import builtin_library
-from .model import BoardInfo, Layer, Trace, new_id
+from .model import BoardInfo, Component, Layer, Trace, new_id
 from .project import Project
+from .schematic import GRID, Schematic, Symbol
+from .symbols import symbol_library
 from .units import mil, mm
 
 WIDTH, HEIGHT = mil(2000), mil(1400)
@@ -72,19 +76,81 @@ ROUTES: list[tuple[str, Layer, float, list[str | tuple[int, int]]]] = [
 VIAS: list[tuple[str, int, int]] = [("GND", 1150, 325)]
 
 
+#: reference: (symbol, x, y, rotation) in 50 mil steps on the sheet
+SYMBOLS: dict[str, tuple[str, int, int, int]] = {
+    "U1": ("NE555", 110, 80, 0),
+    "J1": ("Connector_02", 58, 80, 0),
+    "R1": ("Resistor", 90, 86, 270),
+    "R2": ("Resistor", 90, 74, 270),
+    "R3": ("Resistor", 134, 84, 180),
+    "C1": ("Capacitor_Polarised", 90, 62, 270),
+    "C2": ("Capacitor", 124, 72, 270),
+    "C3": ("Capacitor", 72, 80, 270),
+    "D1": ("LED", 142, 78, 90),
+}
+SUPPLIES = [("VCC", 90, 92), ("VCC", 100, 90), ("VCC", 72, 88)]
+SUPPLIES += [("GND", x, y) for x, y in ((90, 58), (118, 68), (124, 68), (142, 74), (72, 76), (66, 76))]
+WIRES = [
+    [(90, 92), (90, 90)],
+    [(100, 90), (100, 82), (102, 82)],
+    [(100, 84), (102, 84)],
+    [(90, 82), (90, 78)],
+    [(90, 80), (102, 80)],
+    [(102, 78), (98, 78), (98, 70), (90, 70)],
+    [(98, 76), (102, 76)],
+    [(90, 70), (90, 66)],
+    [(118, 84), (130, 84)],
+    [(138, 84), (142, 84), (142, 82)],
+    [(118, 80), (124, 80), (124, 76)],
+    [(118, 76), (118, 68)],
+    [(61, 82), (66, 82), (66, 86), (72, 86)],
+    [(72, 88), (72, 84)],
+    [(61, 80), (66, 80), (66, 76)],
+]
+LABELS = [("DISCH", 92, 80), ("TIMING", 91, 70), ("OUT", 121, 84), ("LED_A", 138, 84), ("CTRL", 119, 80)]
+
+
+def _draw_schematic(sch: Schematic) -> dict[str, str]:
+    """Fill the sheet and return the symbol id of each part."""
+
+    def at(x: int, y: int) -> Point:
+        return (x * GRID, y * GRID)
+
+    library = symbol_library()
+    ids: dict[str, str] = {}
+    for ref, (name, x, y, rotation) in SYMBOLS.items():
+        key, changes = sheet_ops.add_symbol(sch, library[name], at(x, y), rotation)
+        part = changes[key]
+        assert isinstance(part, Symbol)
+        footprint, value = PARTS[ref][:2]
+        sch.apply({key: replace(part, ref=ref, value=value, footprint=footprint)})
+        ids[ref] = key
+    for name, x, y in SUPPLIES:
+        sch.apply(sheet_ops.add_symbol(sch, library[name], at(x, y))[1])
+    for path in WIRES:
+        sch.apply(sheet_ops.add_wires(at(x, y) for x, y in path))
+    for name, x, y in LABELS:
+        sch.apply(sheet_ops.add_label(at(x, y), name))
+    sch.revision = 0
+    return ids
+
+
 def build_example(routed: bool = True) -> Project:
     project = Project(editor={"grid": mil(25), "units": "mil"})
     doc = Document(project.board)
-    board = doc.board
+    board = doc.design
     library = builtin_library()
     doc.execute("Info", {"info": BoardInfo("555 LED blinker", "A", "")})
     doc.execute("Outline", ops.set_outline(ops.rectangle((0, 0), (WIDTH, HEIGHT))))
+    symbols = _draw_schematic(project.schematic)
     ids: dict[str, str] = {}
     for ref, (footprint, value, x, y, rotation) in PARTS.items():
         ids[ref], changes = ops.add_component(
             board, library[footprint], (mil(x), mil(y)), rotation, value=value, ref=ref
         )
-        doc.execute("Place", changes)
+        part = changes[ids[ref]]
+        assert isinstance(part, Component)
+        doc.execute("Place", {part.id: replace(part, symbol=symbols.get(ref))})
     nets: dict[str, str] = {}
     for name, pads in NETS.items():
         nets[name], changes = ops.create_net(board, name)

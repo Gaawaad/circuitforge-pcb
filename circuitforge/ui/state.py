@@ -75,7 +75,7 @@ class AppState(QObject):
 
     @property
     def board(self):
-        return self.doc.board
+        return self.doc.design
 
     # -- project ----------------------------------------------------------
 

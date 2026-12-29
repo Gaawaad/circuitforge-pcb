@@ -215,7 +215,7 @@ def duplicate(board: Board, ids: Iterable[str], dx: int, dy: int) -> Changes:
             prefix = re.sub(r"\d+$", "", new.ref) or new.footprint.prefix
             ref = next_reference(prefix, taken)
             taken.add(ref)
-            new = replace(new, id=new_id("cmp"), ref=ref)
+            new = replace(new, id=new_id("cmp"), ref=ref, symbol=None)
         elif isinstance(new, Trace):
             new = replace(new, id=new_id("trc"))
         elif isinstance(new, Via):

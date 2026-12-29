@@ -27,6 +27,7 @@ from circuitforge.core.geometry import (
 )
 from circuitforge.core.library import builtin_library, search
 from circuitforge.core.model import (
+    Board,
     BoardInfo,
     Component,
     IntegrityError,
@@ -185,13 +186,13 @@ def test_pin_order_is_counter_clockwise():
 
 
 def place(doc: Document, name: str, x: float, y: float, rotation: float = 0, side: Layer = Layer.TOP) -> str:
-    key, changes = ops.add_component(doc.board, LIB[name], (mm(x), mm(y)), rotation, side)
+    key, changes = ops.add_component(doc.design, LIB[name], (mm(x), mm(y)), rotation, side)
     doc.execute("Place", changes)
     return key
 
 
 def net(doc: Document, name: str) -> str:
-    key, changes = ops.create_net(doc.board, name)
+    key, changes = ops.create_net(doc.design, name)
     doc.execute("Net", changes)
     return key
 
@@ -203,14 +204,14 @@ def trace(doc: Document, a, b, net_id=None, layer=Layer.TOP, width=0.25) -> str:
 
 
 def center(doc: Document, comp: str, number: str):
-    return next(p.center for p in doc.board.pads(doc.board.objects[comp]) if p.number == number)
+    return next(p.center for p in doc.design.pads(doc.design.objects[comp]) if p.number == number)
 
 
 def two_resistors():
-    doc = Document()
+    doc = Document(Board())
     r1, r2 = place(doc, "R_0805", 10, 10), place(doc, "R_0805", 20, 10)
     sig = net(doc, "SIG")
-    doc.execute("Assign", ops.assign_pads(doc.board, [(r1, "2"), (r2, "1")], sig))
+    doc.execute("Assign", ops.assign_pads(doc.design, [(r1, "2"), (r2, "1")], sig))
     return doc, r1, r2, sig
 
 
@@ -219,26 +220,26 @@ def two_resistors():
 
 def test_undo_redo_restores_exact_state():
     doc, r1, _, _ = two_resistors()
-    after = dict(doc.board.objects)
+    after = dict(doc.design.objects)
     steps = 0
     while doc.undo():
         steps += 1
-    assert steps == 4 and doc.board.objects.keys() == {"info"}
+    assert steps == 4 and doc.design.objects.keys() == {"info"}
     while doc.redo():
         pass
-    assert doc.board.objects == after
-    doc.execute("Move", ops.move(doc.board, [r1], 5, 5))
+    assert doc.design.objects == after
+    doc.execute("Move", ops.move(doc.design, [r1], 5, 5))
     doc.undo()
-    assert doc.board.objects == after
-    assert not doc.execute("Nothing", {r1: doc.board.objects[r1]})
+    assert doc.design.objects == after
+    assert not doc.execute("Nothing", {r1: doc.design.objects[r1]})
 
 
 def test_random_edits_undo_to_every_earlier_state():
     rng = random.Random(7)
     doc = Document(build_example().board)
-    states = [dict(doc.board.objects)]
+    states = [dict(doc.design.objects)]
     for _ in range(150):
-        board = doc.board
+        board = doc.design
         movable = [k for k, o in board.objects.items() if not isinstance(o, (Net, BoardInfo))]
         picked = rng.sample(movable, min(len(movable), rng.randint(1, 4)))
         nets = [n.id for n in board.nets]
@@ -266,18 +267,18 @@ def test_random_edits_undo_to_every_earlier_state():
         text = json.dumps(project.to_dict(project.Project(board)))
         assert project.loads(text).board.objects == board.objects
     for expected in reversed(states):
-        assert doc.board.objects == expected
+        assert doc.design.objects == expected
         doc.undo()
 
 
 def test_merge_key_makes_one_step():
     doc, r1, _, _ = two_resistors()
-    start = doc.board.objects[r1]
+    start = doc.design.objects[r1]
     for _ in range(5):
-        doc.execute("Nudge", ops.move(doc.board, [r1], 10, 0), merge_key="nudge")
-    assert doc.board.objects[r1].position[0] == start.position[0] + 50
+        doc.execute("Nudge", ops.move(doc.design, [r1], 10, 0), merge_key="nudge")
+    assert doc.design.objects[r1].position[0] == start.position[0] + 50
     doc.undo()
-    assert doc.board.objects[r1] == start
+    assert doc.design.objects[r1] == start
 
 
 def test_dirty_tracking():
@@ -285,23 +286,23 @@ def test_dirty_tracking():
     assert doc.dirty
     doc.mark_saved()
     assert not doc.dirty
-    doc.execute("Move", ops.move(doc.board, [r1], 5, 0), merge_key="m")
+    doc.execute("Move", ops.move(doc.design, [r1], 5, 0), merge_key="m")
     assert doc.dirty
     doc.undo()
     assert not doc.dirty
     doc.undo()
     assert doc.dirty
-    doc.execute("Other", ops.move(doc.board, [r1], 7, 0))  # the saved state is gone for good
+    doc.execute("Other", ops.move(doc.design, [r1], 7, 0))  # the saved state is gone for good
     doc.undo()
     assert doc.dirty
 
 
 def test_dirty_after_history_overflow():
-    doc = Document()
+    doc = Document(Board())
     r1 = place(doc, "R_0805", 0, 0)
     doc.mark_saved()
     for _ in range(HISTORY_LIMIT + 5):
-        doc.execute("Move", ops.move(doc.board, [r1], 1, 0))
+        doc.execute("Move", ops.move(doc.design, [r1], 1, 0))
     while doc.undo():
         pass
     assert doc.dirty
@@ -309,14 +310,14 @@ def test_dirty_after_history_overflow():
 
 def test_integrity_is_enforced_and_rolled_back():
     doc, _, _, sig = two_resistors()
-    before = dict(doc.board.objects)
+    before = dict(doc.design.objects)
     with pytest.raises(IntegrityError):
         doc.execute("Bad", {sig: None})
     with pytest.raises(IntegrityError):
         doc.execute("Bad", {"t": Trace("t", Layer.TOP, (0, 0), (1, 1), 10, "missing")})
     with pytest.raises(IntegrityError):
         doc.execute("Bad", {"n": Net("n", "sig")})
-    assert doc.board.objects == before
+    assert doc.design.objects == before
 
 
 # -- operations ----------------------------------------------------------------
@@ -324,12 +325,12 @@ def test_integrity_is_enforced_and_rolled_back():
 
 def test_references():
     doc, r1, r2, _ = two_resistors()
-    assert doc.board.objects[r2].ref == "R2"
+    assert doc.design.objects[r2].ref == "R2"
     with pytest.raises(OperationError):
-        ops.set_reference(doc.board, r2, "r1")
+        ops.set_reference(doc.design, r2, "r1")
     with pytest.raises(OperationError):
-        ops.set_reference(doc.board, r2, " ")
-    copies = ops.duplicate(doc.board, [r1, r2], 0, 100)
+        ops.set_reference(doc.design, r2, " ")
+    copies = ops.duplicate(doc.design, [r1, r2], 0, 100)
     assert sorted(c.ref for c in copies.values()) == ["R3", "R4"]
     assert sorted(["R10", "R2", "C1", "10", "9"], key=natural_key) == ["9", "10", "C1", "R2", "R10"]
 
@@ -337,22 +338,22 @@ def test_references():
 def test_traces_follow_moved_and_rotated_parts():
     doc, r1, r2, sig = two_resistors()
     t = trace(doc, center(doc, r1, "2"), center(doc, r2, "1"), sig)
-    assert not analyse(doc.board).rats
-    doc.execute("Move", ops.move(doc.board, [r1], mm(1), mm(3)))
-    doc.execute("Rotate", ops.rotate(doc.board, [r2], 90))
-    assert doc.board.objects[t].start == center(doc, r1, "2")
-    assert doc.board.objects[t].end == center(doc, r2, "1")
-    assert not analyse(doc.board).rats
-    doc.execute("Move", ops.move(doc.board, [r1], mm(3), 0, follow=False))
-    assert len(analyse(doc.board).rats) == 1
+    assert not analyse(doc.design).rats
+    doc.execute("Move", ops.move(doc.design, [r1], mm(1), mm(3)))
+    doc.execute("Rotate", ops.rotate(doc.design, [r2], 90))
+    assert doc.design.objects[t].start == center(doc, r1, "2")
+    assert doc.design.objects[t].end == center(doc, r2, "1")
+    assert not analyse(doc.design).rats
+    doc.execute("Move", ops.move(doc.design, [r1], mm(3), 0, follow=False))
+    assert len(analyse(doc.design).rats) == 1
 
 
 def test_trace_on_other_layer_does_not_follow_smd_pad():
     doc, r1, _, _ = two_resistors()
     t = trace(doc, center(doc, r1, "2"), (mm(30), mm(30)), layer=Layer.BOTTOM)
-    before = doc.board.objects[t]
-    doc.execute("Move", ops.move(doc.board, [r1], mm(1), 0))
-    assert doc.board.objects[t] == before
+    before = doc.design.objects[t]
+    doc.execute("Move", ops.move(doc.design, [r1], mm(1), 0))
+    assert doc.design.objects[t] == before
 
 
 def test_moving_a_trace_keeps_neighbours_on_fixed_pads():
@@ -361,53 +362,53 @@ def test_moving_a_trace_keeps_neighbours_on_fixed_pads():
     a = trace(doc, pad, (mm(15), mm(10)), sig)
     b = trace(doc, (mm(15), mm(10)), (mm(15), mm(15)), sig)
     c = trace(doc, pad, (mm(11), mm(15)), sig)
-    doc.execute("Move", ops.move(doc.board, [a], 0, mm(1)))
-    assert doc.board.objects[b].start == (mm(15), mm(11))  # free corner follows
-    assert doc.board.objects[c].start == pad  # held by the pad
+    doc.execute("Move", ops.move(doc.design, [a], 0, mm(1)))
+    assert doc.design.objects[b].start == (mm(15), mm(11))  # free corner follows
+    assert doc.design.objects[c].start == pad  # held by the pad
 
 
 def test_flip_twice_is_identity():
-    doc = Document()
+    doc = Document(Board())
     key = place(doc, "SOIC-8", 12.7, 8, rotation=37.5)
-    before = doc.board.objects[key]
-    pads = {p.number: p.center for p in doc.board.pads(before)}
-    doc.execute("Flip", ops.flip(doc.board, [key]))
-    flipped = doc.board.objects[key]
+    before = doc.design.objects[key]
+    pads = {p.number: p.center for p in doc.design.pads(before)}
+    doc.execute("Flip", ops.flip(doc.design, [key]))
+    flipped = doc.design.objects[key]
     assert flipped.side is Layer.BOTTOM
-    for p in doc.board.pads(flipped):
+    for p in doc.design.pads(flipped):
         assert p.layers == {Layer.BOTTOM}
         x, y = pads[p.number]
         assert abs(p.center[0] - (2 * before.position[0] - x)) <= 1 and abs(p.center[1] - y) <= 1
-    doc.execute("Flip", ops.flip(doc.board, [key]))
-    assert doc.board.objects[key] == before
+    doc.execute("Flip", ops.flip(doc.design, [key]))
+    assert doc.design.objects[key] == before
 
 
 def test_net_operations():
     doc, r1, r2, sig = two_resistors()
     t = trace(doc, center(doc, r1, "2"), center(doc, r2, "1"), sig)
     with pytest.raises(OperationError):
-        ops.create_net(doc.board, "sig")
+        ops.create_net(doc.design, "sig")
     with pytest.raises(OperationError):
-        ops.create_net(doc.board, "a b")
-    other, changes = ops.connect_pads(doc.board, (r1, "1"), (r2, "2"))
+        ops.create_net(doc.design, "a b")
+    other, changes = ops.connect_pads(doc.design, (r1, "1"), (r2, "2"))
     doc.execute("Connect", changes)
-    assert doc.board.objects[r1].net_of("1") == other == doc.board.objects[r2].net_of("2")
+    assert doc.design.objects[r1].net_of("1") == other == doc.design.objects[r2].net_of("2")
     with pytest.raises(OperationError):
-        ops.connect_pads(doc.board, (r1, "1"), (r1, "2"))
-    doc.execute("Merge", ops.merge_nets(doc.board, sig, other))
-    assert [n.id for n in doc.board.nets] == [sig]
-    assert doc.board.objects[r1].net_of("1") == sig
-    doc.execute("Delete", ops.delete(doc.board, [sig]))
-    assert not doc.board.nets and doc.board.objects[t].net is None and not doc.board.objects[r1].pad_nets
+        ops.connect_pads(doc.design, (r1, "1"), (r1, "2"))
+    doc.execute("Merge", ops.merge_nets(doc.design, sig, other))
+    assert [n.id for n in doc.design.nets] == [sig]
+    assert doc.design.objects[r1].net_of("1") == sig
+    doc.execute("Delete", ops.delete(doc.design, [sig]))
+    assert not doc.design.nets and doc.design.objects[t].net is None and not doc.design.objects[r1].pad_nets
 
 
 def test_assigning_a_pad_adopts_loose_copper():
-    doc = Document()
+    doc = Document(Board())
     r1, r2 = place(doc, "R_0805", 10, 10), place(doc, "R_0805", 20, 10)
     t = trace(doc, center(doc, r1, "2"), center(doc, r2, "1"))
-    _, changes = ops.connect_pads(doc.board, (r1, "2"), (r2, "1"))
+    _, changes = ops.connect_pads(doc.design, (r1, "2"), (r2, "1"))
     doc.execute("Connect", changes)
-    assert doc.board.objects[t].net == doc.board.nets[0].id
+    assert doc.design.objects[t].net == doc.design.nets[0].id
 
 
 def test_outline_and_via_validation():
@@ -424,25 +425,25 @@ def test_outline_and_via_validation():
 
 def test_route_through_a_via():
     doc, r1, r2, sig = two_resistors()
-    conn = analyse(doc.board)
+    conn = analyse(doc.design)
     assert len(conn.rats) == 1 and {conn.rats[0].a, conn.rats[0].b} == {center(doc, r1, "2"), center(doc, r2, "1")}
     mid = (mm(15), mm(10))
     trace(doc, center(doc, r1, "2"), mid, sig)
     trace(doc, mid, center(doc, r2, "1"), sig, Layer.BOTTOM)
-    assert len(analyse(doc.board).rats) == 1  # layers are not joined, and r2 is on top
+    assert len(analyse(doc.design).rats) == 1  # layers are not joined, and r2 is on top
     _, changes = ops.add_via(mid, mm(0.8), mm(0.4), sig)
     doc.execute("Via", changes)
-    assert len(analyse(doc.board).rats) == 1
-    doc.execute("Flip", {r2: replace(doc.board.objects[r2], side=Layer.BOTTOM, rotation=180.0)})
-    assert not analyse(doc.board).rats
+    assert len(analyse(doc.design).rats) == 1
+    doc.execute("Flip", {r2: replace(doc.design.objects[r2], side=Layer.BOTTOM, rotation=180.0)})
+    assert not analyse(doc.design).rats
 
 
 def test_shorts():
     doc, r1, r2, sig = two_resistors()
     other = net(doc, "OTHER")
-    doc.execute("Assign", ops.assign_pads(doc.board, [(r2, "2")], other))
+    doc.execute("Assign", ops.assign_pads(doc.design, [(r2, "2")], other))
     trace(doc, center(doc, r1, "2"), center(doc, r2, "2"), sig)  # runs over both pads of R2
-    conn = analyse(doc.board)
+    conn = analyse(doc.design)
     assert [set(s.nets) for s in conn.shorts] == [{sig, other}]
     assert "R2.2" in conn.shorts[0].labels
 
@@ -450,39 +451,39 @@ def test_shorts():
 def test_short_through_copper_without_net():
     doc, r1, r2, sig = two_resistors()
     other = net(doc, "OTHER")
-    doc.execute("Assign", ops.assign_pads(doc.board, [(r1, "1")], other))
+    doc.execute("Assign", ops.assign_pads(doc.design, [(r1, "1")], other))
     mid = (mm(9), mm(14))
     trace(doc, center(doc, r1, "1"), mid)
-    assert not analyse(doc.board).shorts
+    assert not analyse(doc.design).shorts
     trace(doc, mid, center(doc, r2, "1"))
-    conn = analyse(doc.board)
+    conn = analyse(doc.design)
     assert len(conn.shorts) == 1 and set(conn.shorts[0].nets) == {sig, other}
 
 
 def test_loose_copper_can_complete_a_net():
     doc, r1, r2, _ = two_resistors()
     trace(doc, center(doc, r1, "2"), center(doc, r2, "1"))
-    conn = analyse(doc.board)
+    conn = analyse(doc.design)
     assert not conn.rats and not conn.shorts and not conn.unassigned
 
 
 def test_rats_form_a_spanning_tree():
-    doc = Document()
+    doc = Document(Board())
     parts = [place(doc, "R_0603", x, y) for x, y in ((0, 0), (10, 0), (20, 0), (20, 30), (50, 5))]
     gnd = net(doc, "GND")
-    doc.execute("Assign", ops.assign_pads(doc.board, [(p, "1") for p in parts], gnd))
-    conn = analyse(doc.board)
+    doc.execute("Assign", ops.assign_pads(doc.design, [(p, "1") for p in parts], gnd))
+    conn = analyse(doc.design)
     assert conn.nets[gnd].missing == 4 and conn.nets[gnd].pads == 5
     total = sum(math.dist(r.a, r.b) for r in conn.rats)
     assert total == pytest.approx(mm(10 + 10 + 30) + math.dist((mm(20), 0), (mm(50), mm(5))))
 
 
 def test_pads_with_the_same_number_are_one_terminal_but_still_need_copper():
-    doc = Document()
+    doc = Document(Board())
     reg = place(doc, "SOT-223", 0, 0)
     out = net(doc, "OUT")
-    doc.execute("Assign", ops.assign_pads(doc.board, [(reg, "2")], out))
-    conn = analyse(doc.board)
+    doc.execute("Assign", ops.assign_pads(doc.design, [(reg, "2")], out))
+    conn = analyse(doc.design)
     assert conn.nets[out].pads == 1 and conn.nets[out].missing == 1
 
 
@@ -503,7 +504,7 @@ def test_example_is_complete():
 
 
 def codes(doc: Document) -> set[str]:
-    return {i.code for i in board_issues(doc.board, analyse(doc.board))}
+    return {i.code for i in board_issues(doc.design, analyse(doc.design))}
 
 
 def test_issue_messages():
@@ -511,16 +512,16 @@ def test_issue_messages():
     assert codes(doc) == {"outline-missing", "unrouted"}
     doc.execute("Outline", ops.set_outline(ops.rectangle((0, 0), (mm(20), mm(20)))))
     assert "outside-board" in codes(doc)  # R2 sits on the edge
-    doc.execute("Move", ops.move(doc.board, [r2], mm(-4), 0))
+    doc.execute("Move", ops.move(doc.design, [r2], mm(-4), 0))
     assert codes(doc) == {"unrouted"}
-    doc.execute("Ref", {r2: replace(doc.board.objects[r2], ref="R1")})
+    doc.execute("Ref", {r2: replace(doc.design.objects[r2], ref="R1")})
     assert "duplicate-reference" in codes(doc)
     trace(doc, center(doc, r1, "1"), (mm(5), mm(25)))
     assert "outside-board" in codes(doc)
 
 
 def test_part_in_a_notch_is_outside():
-    doc = Document()
+    doc = Document(Board())
     place(doc, "R_0402", 5, 8)
     doc.execute("Outline", ops.set_outline([(0, 0), (mm(10), 0), (mm(10), mm(10)), (mm(5), mm(2)), (0, mm(10))]))
     assert codes(doc) == {"outside-board"}
@@ -542,9 +543,9 @@ def test_corner_paths():
 def test_obstacles():
     doc, _, r2, sig = two_resistors()
     other = net(doc, "OTHER")
-    doc.execute("Assign", ops.assign_pads(doc.board, [(r2, "2")], other))
+    doc.execute("Assign", ops.assign_pads(doc.design, [(r2, "2")], other))
     place(doc, "MountingHole_M3", 40, 40)
-    obstacles = ObstacleMap(doc.board)
+    obstacles = ObstacleMap(doc.design)
     over_r2 = Shape(((mm(15), mm(10)), (mm(30), mm(10))), mm(0.1))
     hit = obstacles.blocking(over_r2, {Layer.TOP}, sig)
     assert hit and hit.label == "R2.2" and hit.net == other
@@ -569,12 +570,12 @@ def test_save_and_reopen_is_lossless(tmp_path):
 
 
 def test_modified_footprints_with_one_name_stay_distinct():
-    doc = Document()
+    doc = Document(Board())
     a, b = place(doc, "R_0805", 0, 0), place(doc, "R_0805", 10, 0)
-    comp = doc.board.objects[b]
+    comp = doc.design.objects[b]
     assert isinstance(comp, Component)
     doc.execute("Edit", {b: replace(comp, footprint=replace(comp.footprint, description="changed"))})
-    loaded = project.from_dict(project.to_dict(project.Project(doc.board)))
+    loaded = project.from_dict(project.to_dict(project.Project(doc.design)))
     assert loaded.board.objects[a].footprint.description != "changed"
     assert loaded.board.objects[b].footprint.description == "changed"
 

@@ -1,13 +1,17 @@
-"""Undoable editing history on top of a board."""
+"""Undoable editing history on top of a board or a schematic."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any, Generic, TypeVar
 
-from .model import Board, Changes
+from .model import ObjectStore
 
 HISTORY_LIMIT = 500
+
+Changes = dict[str, Any]
+Store = TypeVar("Store", bound=ObjectStore)
 
 
 @dataclass(slots=True)
@@ -18,11 +22,11 @@ class Edit:
     merge_key: str | None = None
 
 
-class Document:
-    """The only route by which the application modifies a board."""
+class Document(Generic[Store]):
+    """The only route by which the application modifies a design."""
 
-    def __init__(self, board: Board | None = None) -> None:
-        self.board = board or Board()
+    def __init__(self, design: Store) -> None:
+        self.design = design
         self.on_change: Callable[[], None] = lambda: None
         self._done: list[Edit] = []
         self._undone: list[Edit] = []
@@ -34,11 +38,11 @@ class Document:
 
         Consecutive edits with the same ``merge_key`` become one undo step.
         """
-        objects = self.board.objects
+        objects = self.design.objects
         changes = {k: v for k, v in changes.items() if objects.get(k) != v}
         if not changes:
             return False
-        before = self.board.apply(changes)
+        before = self.design.apply(changes)
         if self._undone:
             if any(edit is self._saved for edit in self._undone):
                 self._saved_reachable = False
@@ -63,7 +67,7 @@ class Document:
         if not self._done:
             return None
         edit = self._done.pop()
-        self.board.apply(edit.before)
+        self.design.apply(edit.before)
         edit.merge_key = None
         self._undone.append(edit)
         self.on_change()
@@ -73,7 +77,7 @@ class Document:
         if not self._undone:
             return None
         edit = self._undone.pop()
-        self.board.apply(edit.after)
+        self.design.apply(edit.after)
         self._done.append(edit)
         self.on_change()
         return edit.label

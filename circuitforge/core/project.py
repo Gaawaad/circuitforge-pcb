@@ -10,13 +10,15 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from .. import __version__
+from .checks import Severity
+from .erc import OFF
 from .model import (
     INFO_ID,
     Board,
@@ -36,14 +38,45 @@ from .model import (
     Via,
     new_id,
 )
+from .schematic import (
+    ErcException,
+    ErcSettings,
+    Junction,
+    Label,
+    NoConnect,
+    PinDef,
+    PinType,
+    Schematic,
+    SheetObject,
+    Symbol,
+    SymbolDef,
+    SymbolShape,
+    Wire,
+)
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 SUFFIX = ".cforge"
 
+
+def _add_schematic(raw: dict[str, Any]) -> dict[str, Any]:
+    """1 to 2: projects gain a schematic, and board parts may belong to a symbol."""
+    components = [{**c, "symbol": None} for c in raw["board"]["components"]]
+    empty: dict[str, Any] = {
+        "symbols": {},
+        "parts": [],
+        "wires": [],
+        "junctions": [],
+        "labels": [],
+        "no_connects": [],
+        "erc": {"severities": {}, "exceptions": []},
+    }
+    return {**raw, "board": {**raw["board"], "components": components}, "schematic": empty}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
-MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {}
+MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _add_schematic}
 
 
 class ProjectError(Exception):
@@ -53,6 +86,7 @@ class ProjectError(Exception):
 @dataclass
 class Project:
     board: Board = field(default_factory=Board)
+    schematic: Schematic = field(default_factory=Schematic)
     id: str = field(default_factory=lambda: new_id("prj"))
     created: str = field(default_factory=lambda: _now())
     #: Editor preferences that travel with the project (grid, units, widths). Not undoable.
@@ -91,6 +125,77 @@ def _footprint_out(fp: FootprintDef) -> dict[str, Any]:
     }
 
 
+def _symbol_out(symbol: SymbolDef) -> dict[str, Any]:
+    return {
+        "name": symbol.name,
+        "category": symbol.category,
+        "description": symbol.description,
+        "prefix": symbol.prefix,
+        "value": symbol.value,
+        "footprints": list(symbol.footprints),
+        "power": symbol.power,
+        "show_pins": symbol.show_pins,
+        "pins": [
+            {
+                "number": p.number,
+                "name": p.name,
+                "x": p.x,
+                "y": p.y,
+                "angle": p.angle,
+                "length": p.length,
+                "type": p.type.value,
+            }
+            for p in symbol.pins
+        ],
+        "shapes": [
+            {"points": [list(q) for q in s.points], "radius": s.radius, "filled": s.filled} for s in symbol.shapes
+        ],
+    }
+
+
+def _schematic_out(sch: Schematic) -> dict[str, Any]:
+    symbols: dict[str, SymbolDef] = {}
+    parts = []
+    for part in sorted(sch.symbols, key=lambda s: s.id):
+        key, n = part.symbol.name, 2
+        while key in symbols and symbols[key] != part.symbol:
+            key, n = f"{part.symbol.name}#{n}", n + 1
+        symbols[key] = part.symbol
+        parts.append(
+            {
+                "id": part.id,
+                "ref": part.ref,
+                "value": part.value,
+                "symbol": key,
+                "position": list(part.position),
+                "rotation": part.rotation,
+                "mirrored": part.mirrored,
+                "footprint": part.footprint,
+                "pin_map": dict(part.pin_map),
+                "properties": dict(part.properties),
+            }
+        )
+
+    def by_id(items):
+        return sorted(items, key=lambda o: o.id)
+
+    return {
+        "symbols": {k: _symbol_out(v) for k, v in sorted(symbols.items())},
+        "parts": parts,
+        "wires": [{"id": w.id, "start": list(w.start), "end": list(w.end)} for w in by_id(sch.wires)],
+        "junctions": [{"id": j.id, "position": list(j.position)} for j in by_id(sch.junctions)],
+        "labels": [
+            {"id": x.id, "position": list(x.position), "text": x.text, "rotation": x.rotation}
+            for x in by_id(sch.labels)
+        ],
+        "no_connects": [{"id": m.id, "position": list(m.position)} for m in by_id(sch.no_connects)],
+        "erc": {
+            "severities": dict(sch.erc.severities),
+            "exceptions": [{"key": e.key, "text": e.text, "reason": e.reason} for e in sch.erc.exceptions],
+        },
+    }
+
+
 def to_dict(project: Project) -> dict[str, Any]:
     board = project.board
     footprints: dict[str, FootprintDef] = {}
@@ -111,6 +216,7 @@ def to_dict(project: Project) -> dict[str, Any]:
                     "rotation": obj.rotation,
                     "side": obj.side.value,
                     "pad_nets": dict(obj.pad_nets),
+                    "symbol": obj.symbol,
                 }
             )
         elif isinstance(obj, Trace):
@@ -152,6 +258,7 @@ def to_dict(project: Project) -> dict[str, Any]:
             "traces": traces,
             "vias": vias,
         },
+        "schematic": _schematic_out(project.schematic),
         "editor": project.editor,
     }
 
@@ -244,6 +351,111 @@ def _footprint_in(key: str, raw: dict[str, Any]) -> FootprintDef:
     )
 
 
+def _bool(value: Any, what: str) -> bool:
+    if not isinstance(value, bool):
+        raise ProjectError(f"The file is damaged: {what} is {value!r}")
+    return value
+
+
+def _quarter(value: Any, what: str) -> int:
+    if isinstance(value, bool) or value not in (0, 90, 180, 270):
+        raise ProjectError(f"The file is damaged: {what} is turned by {value!r}")
+    return int(value)
+
+
+def _symbol_in(key: str, raw: dict[str, Any]) -> SymbolDef:
+    what = f"symbol {key}"
+    pins = tuple(
+        PinDef(
+            _str(p["number"], what),
+            _str(p["name"], what),
+            _int(p["x"], what),
+            _int(p["y"], what),
+            _quarter(p["angle"], what),
+            _int(p["length"], what, 0),
+            PinType(p["type"]),
+        )
+        for p in raw["pins"]
+    )
+    shapes = tuple(
+        SymbolShape(tuple(_point(q, what) for q in s["points"]), _int(s["radius"], what, 0), _bool(s["filled"], what))
+        for s in raw["shapes"]
+    )
+    if any(not s.points for s in shapes):
+        raise ProjectError(f"The file is damaged: {what} is incomplete")
+    text = {k: _str(raw[k], what) for k in ("name", "category", "description", "prefix", "value")}
+    return SymbolDef(
+        text["name"],
+        text["category"],
+        text["description"],
+        text["prefix"],
+        pins,
+        shapes,
+        text["value"],
+        tuple(_str(f, what) for f in raw["footprints"]),
+        _bool(raw["power"], what),
+        _bool(raw["show_pins"], what),
+    )
+
+
+def _schematic_in(raw: dict[str, Any]) -> Schematic:
+    symbols = {key: _symbol_in(key, s) for key, s in raw["symbols"].items()}
+    objects: list[SheetObject] = []
+    for s in raw["parts"]:
+        what = f"symbol {s['ref']}"
+        footprint = s["footprint"]
+        objects.append(
+            Symbol(
+                _str(s["id"], what),
+                _str(s["ref"], what),
+                _str(s["value"], what),
+                symbols[s["symbol"]],
+                _point(s["position"], what),
+                _quarter(s["rotation"], what),
+                _bool(s["mirrored"], what),
+                None if footprint is None else _str(footprint, what),
+                tuple((k, _str(v, what)) for k, v in s["pin_map"].items()),
+                tuple((k, _str(v, what)) for k, v in s["properties"].items()),
+            )
+        )
+    for w in raw["wires"]:
+        objects.append(Wire(_str(w["id"], "a wire id"), _point(w["start"], "a wire"), _point(w["end"], "a wire")))
+    for j in raw["junctions"]:
+        objects.append(Junction(_str(j["id"], "a junction id"), _point(j["position"], "a junction")))
+    for x in raw["labels"]:
+        objects.append(
+            Label(
+                _str(x["id"], "a label id"),
+                _point(x["position"], "a label"),
+                _str(x["text"], "a label"),
+                _quarter(x["rotation"], "a label"),
+            )
+        )
+    for m in raw["no_connects"]:
+        objects.append(NoConnect(_str(m["id"], "a mark id"), _point(m["position"], "a no-connect mark")))
+    allowed = {*Severity, OFF}
+    erc = raw["erc"]
+    # Rules this version does not know are kept, so that nothing is lost on saving.
+    severities = tuple(sorted((k, _str(v, "a rule setting")) for k, v in erc["severities"].items()))
+    if any(v not in allowed for _, v in severities):
+        raise ProjectError("The file is damaged: a rule has an unknown severity")
+    exceptions = tuple(
+        ErcException(*(_str(e[k], "a rule exception") for k in ("key", "text", "reason"))) for e in erc["exceptions"]
+    )
+    objects.append(ErcSettings(severities, exceptions))
+    _no_duplicates(objects)
+    sch = Schematic()
+    sch.apply({o.id: o for o in objects})
+    sch.revision = 0
+    return sch
+
+
+def _no_duplicates(objects: Sequence[BoardObject | SheetObject]) -> None:
+    ids = [o.id for o in objects]
+    if len(set(ids)) != len(ids):
+        raise ProjectError("The file is damaged: two objects have the same id")
+
+
 def from_dict(raw: Any) -> Project:
     """Build a project from parsed JSON, upgrading older formats."""
     if not isinstance(raw, dict) or raw.get("format") != FORMAT:
@@ -256,10 +468,10 @@ def from_dict(raw: Any) -> Project:
             f"This project was saved by a newer version of CircuitForge (file format {version}; "
             f"this version reads up to {FORMAT_VERSION}). Update the application to open it."
         )
-    while version < FORMAT_VERSION:
-        raw = MIGRATIONS[version](raw)
-        version += 1
     try:
+        while version < FORMAT_VERSION:
+            raw = MIGRATIONS[version](raw)
+            version += 1
         return _read(raw)
     except ProjectError:
         raise
@@ -300,6 +512,7 @@ def _read(raw: dict[str, Any]) -> Project:
                 _rotation(c["rotation"], what),
                 Layer(c["side"]),
                 tuple(nets.items()),
+                None if c["symbol"] is None else _str(c["symbol"], what),
             )
         )
     for t in data["traces"]:
@@ -324,9 +537,7 @@ def _read(raw: dict[str, Any]) -> Project:
         if via.drill >= via.diameter:
             raise ProjectError("The file is damaged: a via drill is not smaller than the via")
         objects.append(via)
-    ids = [o.id for o in objects]
-    if len(set(ids)) != len(ids):
-        raise ProjectError("The file is damaged: two objects have the same id")
+    _no_duplicates(objects)
     board = Board()
     board.apply({o.id: o for o in objects})
     assert INFO_ID in board.objects
@@ -335,6 +546,7 @@ def _read(raw: dict[str, Any]) -> Project:
     editor = raw.get("editor")
     return Project(
         board,
+        _schematic_in(raw["schematic"]),
         _str(meta["id"], "the project id"),
         _str(meta["created"], "the creation date"),
         editor if isinstance(editor, dict) else {},

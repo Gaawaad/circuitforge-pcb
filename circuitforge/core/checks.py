@@ -29,6 +29,7 @@ class Issue:
     text: str
     objects: tuple[str, ...] = ()
     location: Point | None = None
+    key: str = ""  # identifies the violation in documented exceptions
 
 
 def board_issues(board: Board, conn: Connectivity) -> list[Issue]:
