@@ -111,8 +111,8 @@ Acceptance: a user can connect a service, see what is sent, ask for an explanati
 | --- | --- |
 | 2.1 (next) | Engineering calculators, placement proposals, assisted routing |
 | 2.2 | Simulation with ngspice |
-| 2.3 (proposed) | Open other projects, part 1: recognise files by their content, import KiCad projects, read Gerber and drill files |
-| 2.4 (proposed) | Open other projects, part 2: Altium, and Proteus as far as its closed format allows |
+| 2.3 (proposed) | Open other projects, part 1: recognise files by their content, import Proteus and KiCad projects, read Gerber and drill files |
+| 2.4 (proposed) | Open other projects, part 2: Altium |
 | 2.5 (proposed) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
 | 2.6 (proposed) | Assistant as an agent: work through a task in several steps, and learn from corrections |
 | 3.0 | Multilayer boards, differential pairs, library editors, variants, KiCad export |
