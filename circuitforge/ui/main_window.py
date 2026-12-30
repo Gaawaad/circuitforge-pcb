@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from ..core.units import Unit
 from .board_link import BoardLink
 from .board_workspace import BoardWorkspace
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
+from .export_dialog import ExportDialog
 from .recovery import RecoveryStore
 from .sheet_workspace import SheetWorkspace
 from .state import AppState
@@ -218,6 +220,17 @@ class MainWindow(QMainWindow):
         file.addAction(add("save", "&Save", self.save, "Ctrl+S", "save"))
         file.addAction(add("save_as", "Save &As…", self.save_as, "Ctrl+Shift+S"))
         file.addSeparator()
+        file.addAction(
+            add(
+                "export",
+                "&Export manufacturing files…",
+                self.export_files,
+                "Ctrl+Shift+E",
+                "export",
+                "Gerber and drill files, parts list, placement file and drawings",
+            )
+        )
+        file.addSeparator()
         file.addAction(add("quit", "E&xit", self.close, "Ctrl+Q"))
 
         edit = bar.addMenu("&Edit")
@@ -336,6 +349,7 @@ class MainWindow(QMainWindow):
             ("undo", "redo"),
             ("rotate", "flip", "delete"),
             ("fit", "zoom_in", "zoom_out"),
+            ("export",),
         )
         for i, group in enumerate(groups):
             if i:
@@ -545,6 +559,14 @@ class MainWindow(QMainWindow):
 
     def save(self) -> bool:
         return self._save_to(self.state.path) if self.state.path else self.save_as()
+
+    def export_files(self) -> None:
+        self.show_workspace("pcb")  # also brings the latest schematic changes
+        state = self.state
+        stem = state.path.stem if state.path else state.display_name
+        stem = re.sub(r"[^\w.-]+", "-", stem, flags=re.ASCII).strip("-.") or "board"
+        base = state.path.parent if state.path else self._projects_folder()
+        ExportDialog(state, self.colors, stem, base / "manufacturing", self.link.open_points(), self).exec()
 
     def save_as(self) -> bool:
         start = self.state.path or self._projects_folder() / f"{self.state.display_name}{SUFFIX}"

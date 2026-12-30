@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ..core.checks import Severity
+from ..core.package import Finding
 from ..core.sync import Kind, SyncPlan, plan_board_update, plan_schematic_update
 from .widgets import plural
 
@@ -46,6 +48,20 @@ class BoardLink:
 
     def plan(self) -> SyncPlan:
         return plan_board_update(self.state.sheet.design, self.state.board, skip_problems=True)
+
+    def open_points(self) -> list[Finding]:
+        """Where the PCB does not follow the schematic, for someone about to order it."""
+        sheet = self.state.sheet.design
+        if sheet.empty:
+            return []
+        plan = self.plan()
+        found = [Finding(Severity.ERROR, f"Not on the PCB: {text}.") for text in plan.problems[:3]]
+        if plan.changes and plan.differences:
+            text = (
+                f"The PCB differs from the schematic in {plural(len(plan.differences), 'place')}. Press F8 to compare."
+            )
+            found.append(Finding(Severity.ERROR, text))
+        return found
 
     def show_board(self) -> tuple[str, bool] | None:
         """Bring schematic changes to the PCB. Returns a message to show, and whether it is a warning."""
