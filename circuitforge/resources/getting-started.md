@@ -43,13 +43,17 @@ Select a part to set its value and footprint in the Properties panel.
 
 The Messages panel lists what the electrical rules check found. Click a line to see the place. If a violation is intended, choose **Accept** and write down why. **Rules** sets how serious each kind is.
 
-## 5. Send it to the PCB
+## 5. Go to the PCB
 
-Press **F8** or **Update PCB**. A list shows every part and connection that will change. Choose **Apply**. The parts appear beside the board, and thin lines show what must be connected.
+Click the **PCB** tab above the drawing area. The parts from your schematic are there, beside the board, and thin lines show what must be connected.
 
 Drag the parts onto the board. **R** rotates and **F** moves a part to the other side.
 
-You can return to the schematic at any time, change it, and update again. Parts keep their place, and nets keep their traces.
+You can return to the schematic at any time and change it. The PCB follows when you open its tab again: parts keep their place, and nets keep their traces. Names and values that you change on the PCB go back to the schematic. **Ctrl+Z** takes an update back.
+
+A part without a number or a footprint stays off the PCB, and the status bar says which one.
+
+To see every change before it is made, turn off **Schematic > Keep the PCB and schematic in step** and press **F8** when you want to update.
 
 ## 6. Route the traces
 

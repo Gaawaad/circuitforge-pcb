@@ -26,6 +26,7 @@ from ..core.example import build_example
 from ..core.model import BoardInfo
 from ..core.project import SUFFIX, Project, ProjectError
 from ..core.units import Unit
+from .board_link import BoardLink
 from .board_workspace import BoardWorkspace
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
 from .recovery import RecoveryStore
@@ -50,6 +51,7 @@ class MainWindow(QMainWindow):
         self.actions_: dict[str, QAction] = {}
         self._icons: list[tuple[str, QAction]] = []
 
+        self.link = BoardLink(self)
         self.sheet = SheetWorkspace(self)
         self.pcb = BoardWorkspace(self)
         self.workspaces: dict[str, Workspace] = {w.key: w for w in (self.sheet, self.pcb)}
@@ -87,7 +89,11 @@ class MainWindow(QMainWindow):
         if carry_selection:
             self._carry_selection(new)
         self.active.remember_bars()
+        self.active.canvas.tool.cancel()
+        news = self.link.show_board() if new is self.pcb else self.link.show_schematic()
         self._activate(new)
+        if news:
+            self.show_message(*news)
 
     def _activate(self, new: Workspace) -> None:
         self.active = new

@@ -142,6 +142,18 @@ class SheetWorkspace(Workspace):
                 tip="Bring references and values that were changed on the PCB back into the schematic",
             )
         )
+        automatic = add(
+            "link",
+            "Keep the PCB and schematic in step",
+            self.window.link.set_automatic,
+            tip="Parts and connections appear on the PCB as soon as you open its tab",
+            checkable=True,
+        )
+        automatic.setChecked(self.window.link.automatic)
+        menu.addAction(automatic)
+        # These work from the PCB as well.
+        shared = {self.window.actions_[key] for key in ("update_pcb", "update_sheet", "link")}
+        self.actions = [a for a in self.actions if a not in shared]
         menu.addAction(add("show_on_pcb", "Show selection on the P&CB", self.show_on_board, "Ctrl+Shift+P"))
 
     def build_toolbars(self) -> None:
@@ -340,6 +352,7 @@ class SheetWorkspace(Workspace):
     def apply_to_board(self, plan: SyncPlan) -> None:
         if not self.state.run("Update from schematic", plan.changes):
             return
+        self.window.link.mark()
         self.window.show_workspace("pcb", carry_selection=False)
         if plan.added:
             self.state.select(plan.added)
@@ -364,6 +377,7 @@ class SheetWorkspace(Workspace):
 
     def show_on_board(self) -> None:
         ids = {s.id for s in self.sheet.selected_symbols()}
+        self.window.link.show_board()
         found = [c.id for c in self.state.board.components if c.symbol in ids]
         if not found:
             self.window.show_message("This part is not on the PCB yet. Update the PCB first", True)

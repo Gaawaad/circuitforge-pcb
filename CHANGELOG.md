@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- Parts and connections drawn in the schematic now appear on the PCB when you open its tab. Names and values changed on the PCB go back to the schematic. Each update can be undone, and **Schematic > Keep the PCB and schematic in step** turns this off
+- Parts that are not ready, for example without a footprint, no longer hold up the others
+- F8 and the Update PCB button also work while the PCB tab is open. Before, F8 did nothing there
+
 ## 1.2.0
 
 Adds the design rules check for the board.

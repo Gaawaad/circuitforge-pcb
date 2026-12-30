@@ -14,7 +14,7 @@ Version 1.2 covers the path from a circuit to a checked board: draw the schemati
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-1.2.0.exe`. The same program is also available as `CircuitForge-1.2.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-1.2.1.exe`. The same program is also available as `CircuitForge-1.2.1-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 

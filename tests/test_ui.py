@@ -553,7 +553,8 @@ def test_odd_editor_preferences_are_ignored(ui):
 
 
 def test_every_tool_and_menu_action_runs(ui, monkeypatch):
-    # These wait for the user; test_drc_ui.py operates them.
+    # These wait for the user; other tests operate them.
+    monkeypatch.setattr("circuitforge.ui.sheet_workspace.UpdateDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.DesignRulesDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.QFileDialog.getSaveFileName", lambda *_a: ("", ""))
     ui.w.open_example()

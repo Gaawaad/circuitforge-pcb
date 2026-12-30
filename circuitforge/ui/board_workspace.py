@@ -135,6 +135,9 @@ class BoardWorkspace(Workspace):
             add("drc_rules", "&Design rules…", self.edit_rules, None, "rules", "Limits, net classes and severities")
         )
         board.addAction(add("drc_report", "Save check re&port…", self.save_report))
+        board.addSeparator()
+        for key in ("update_pcb", "update_sheet", "link"):
+            board.addAction(self.window.actions_[key])
 
     def build_toolbars(self) -> None:
         state = self.state
@@ -142,7 +145,7 @@ class BoardWorkspace(Workspace):
         for key in TOOLS:
             tools.addAction(self.window.actions_[f"tool_{key}"])
         tools.addSeparator()
-        for key in ("drc", "drc_rules"):
+        for key in ("drc", "drc_rules", "update_pcb"):
             tools.addAction(self.window.actions_[key])
         self.window.addToolBar(tools)
         self.window.addToolBarBreak()

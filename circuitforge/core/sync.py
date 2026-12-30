@@ -44,7 +44,7 @@ class Difference:
 class SyncPlan:
     differences: list[Difference] = field(default_factory=list)
     changes: Changes = field(default_factory=dict)
-    #: reasons why the update cannot be made yet
+    #: reasons why the update cannot be made yet, or why parts were left out
     problems: list[str] = field(default_factory=list)
     #: ids of parts that will be new on the board
     added: list[str] = field(default_factory=list)
@@ -58,8 +58,16 @@ def plan_board_update(
     remove_missing: bool = True,
     library: dict[str, FootprintDef] | None = None,
     netlist: Netlist | None = None,
+    skip_problems: bool = False,
 ) -> SyncPlan:
+    """Compare the two. With ``skip_problems``, parts that are not ready are left as they are on the board."""
     plan = SyncPlan()
+    not_ready: set[str] = set()
+
+    def problem(part: Symbol, text: str) -> None:
+        plan.problems.append(text)
+        not_ready.add(part.id)
+
     library = builtin_library() if library is None else library
     netlist = netlist or build_netlist(sch)
     known = {c.footprint.name: c.footprint for c in board.components}
@@ -68,29 +76,33 @@ def plan_board_update(
     seen: dict[str, Symbol] = {}
     for part in parts:
         if not part.ref[-1:].isdigit():
-            plan.problems.append(f"{part.ref} has no number. Use Number parts first")
+            problem(part, f"{part.ref} has no number. Use Number parts first")
         elif part.ref.casefold() in seen:
-            plan.problems.append(f"Two parts are called {part.ref}")
+            problem(part, f"Two parts are called {part.ref}")
         seen[part.ref.casefold()] = part
         if not part.footprint:
-            plan.problems.append(f"{part.ref} has no footprint")
+            problem(part, f"{part.ref} has no footprint")
             continue
         footprint = library.get(part.footprint) or known.get(part.footprint)
         if footprint is None:
-            plan.problems.append(f"{part.ref}: footprint {part.footprint} is not in the library")
+            problem(part, f"{part.ref}: footprint {part.footprint} is not in the library")
             continue
         footprints[part.id] = footprint
-        plan.problems += [f"{part.ref}: {p}" for p in pin_map_problems(part, footprint)]
+        for text in pin_map_problems(part, footprint):
+            problem(part, f"{part.ref}: {text}")
 
     matches, orphans, plan.board_only = _match(parts, board)
     board_refs = {c.ref.casefold(): c for c in board.components if c.id in plan.board_only}
     for part in parts:
         clash = board_refs.get(part.ref.casefold())
         if clash and part.id not in matches:
-            plan.problems.append(f"{part.ref} is also a board part without a symbol. Rename one of them")
-    if plan.problems:
-        plan.problems = list(dict.fromkeys(plan.problems))
+            problem(part, f"{part.ref} is also a board part without a symbol. Rename one of them")
+    plan.problems = list(dict.fromkeys(plan.problems))
+    if plan.problems and not skip_problems:
         return plan
+    parts = [p for p in parts if p.id not in not_ready]
+    # What is already on the board of a part that is not ready stays untouched.
+    waiting = [matches.pop(key) for key in not_ready if key in matches]
 
     # Parts, without their nets.
     target: dict[str, Component] = {}
@@ -132,7 +144,7 @@ def plan_board_update(
             plan.changes[comp.id] = None
             plan.differences.append(Difference(Kind.REMOVE, comp.ref, "Its symbol is no longer in the schematic"))
 
-    _plan_nets(plan, netlist, board, target, [] if remove_missing else orphans)
+    _plan_nets(plan, netlist, board, target, waiting if remove_missing else [*orphans, *waiting])
     order = list(Kind)
     plan.differences.sort(key=lambda d: (order.index(d.kind), natural_key(d.subject)))
     plan.changes = {k: v for k, v in plan.changes.items() if board.objects.get(k) != v}
