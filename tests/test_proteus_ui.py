@@ -12,7 +12,9 @@ from circuitforge.ui.import_report import ImportReportDialog, report_html
 @pytest.fixture
 def source(tmp_path):
     parts = pf.parts_list([divider()], {"R1": "RES40", "R2": "RES40"})
-    return pf.write(tmp_path / "Lamp &amp; 1.pdsprj", pf.schematic({"RES": pf.TWO_PINS}, [divider()]), parts, make_board())
+    return pf.write(
+        tmp_path / "Lamp &amp; 1.pdsprj", pf.schematic({"RES": pf.TWO_PINS}, [divider()]), parts, make_board()
+    )
 
 
 def test_a_proteus_file_opens_as_a_new_unsaved_project(ui, source, tmp_path, monkeypatch):  # noqa: F811
