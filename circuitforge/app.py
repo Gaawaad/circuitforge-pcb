@@ -8,12 +8,13 @@ import traceback
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QStandardPaths
+from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths, Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import APP_NAME, __version__
 from .ui.main_window import MainWindow
 from .ui.theme import app_icon
+from .ui.view3d_window import SOFTWARE_SETTING
 
 log = logging.getLogger("circuitforge")
 
@@ -63,6 +64,9 @@ def main(argv: list[str] | None = None) -> int:
 
         # Gives the taskbar button this application's icon instead of Python's.
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("CircuitForge.Editor")
+    if "--software-3d" in argv or QSettings(APP_NAME, APP_NAME).value(SOFTWARE_SETTING, False, type=bool):
+        # Must be decided before the application exists.
+        QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_UseSoftwareOpenGL)
     app = QApplication(argv[:1])
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(APP_NAME)
@@ -92,6 +96,12 @@ def main(argv: list[str] | None = None) -> int:
         window.show_workspace("schematic")
         for _ in range(10):
             app.processEvents()
+        window.show_3d()
+        for _ in range(10):
+            app.processEvents()
+        view = window._view3d.view if window._view3d else None
+        seen = view and not view.problem and not view.grabFramebuffer().isNull()
+        print("3D view", "works" if seen else "is not available here")
         sheet = window.state.sheet
         ok = drawn and not window.sheet.canvas.grab().isNull() and sheet.design.wires and not sheet.erc.issues
         print("smoke test", "passed" if ok else "FAILED")

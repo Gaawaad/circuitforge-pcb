@@ -1,0 +1,102 @@
+"""Finds the 3D shape of every part: its model file, a typical body, or a stand-in."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from .meshes import Mesh, MeshError, box_mesh, placed, read_model, solid_mesh
+from .model import Board, Changes, Component, FootprintDef
+from .output_settings import OUTPUT_ID, ModelRef
+from .solids import Extent, solids_for
+
+STAND_IN_HEIGHT = 3.0
+
+
+@dataclass(slots=True)
+class Shape3D:
+    mesh: Mesh
+    source: str  # for people: a file name, or what is shown instead
+    problem: str = ""  # why the real shape is not shown
+
+
+@dataclass(slots=True)
+class ShapeStore:
+    """Loads shapes once and remembers them."""
+
+    folder: Path | None = None  # of the project; relative model paths start here
+    _files: dict[tuple[Path, float], Mesh] = field(default_factory=dict)
+    _made: dict[tuple[str, ModelRef | None, float], Shape3D] = field(default_factory=dict)
+
+    def locate(self, path: str) -> Path:
+        found = Path(path)
+        return found if found.is_absolute() or self.folder is None else self.folder / found
+
+    def stored_path(self, path: Path) -> str:
+        """Relative to the project when the file lies beside it, so that the folder can be moved."""
+        if self.folder:
+            try:
+                return path.resolve().relative_to(self.folder.resolve()).as_posix()
+            except ValueError:
+                pass
+        return str(path)
+
+    def _load(self, path: Path) -> Mesh:
+        try:
+            key = (path, path.stat().st_mtime)
+        except OSError:
+            raise MeshError(f"{path.name} was not found in {path.parent}") from None
+        if key not in self._files:
+            self._files[key] = read_model(path)
+        return self._files[key]
+
+    def measured(self, ref: ModelRef) -> ModelRef:
+        """The reference with the size of the placed model. Raises MeshError when it cannot be read."""
+        return replace(ref, extent=placed(self._load(self.locate(ref.path)), ref).extent())
+
+    def shape(self, footprint: FootprintDef, ref: ModelRef | None) -> Shape3D:
+        path = self.locate(ref.path) if ref else None
+        time = path.stat().st_mtime if path and path.is_file() else 0.0
+        key = (footprint.name, ref, time)
+        if key not in self._made:
+            self._made[key] = self._make(footprint, ref, path)
+        return self._made[key]
+
+    def _make(self, footprint: FootprintDef, ref: ModelRef | None, path: Path | None) -> Shape3D:
+        if ref and path:
+            try:
+                return Shape3D(placed(self._load(path), ref), path.name)
+            except MeshError as exc:
+                return Shape3D(_stand_in(footprint, ref.extent), f"Missing: {path.name}", str(exc))
+        solids = solids_for(footprint)
+        if solids is None:
+            return Shape3D(_stand_in(footprint, None), "No shape", "The library has no shape for this footprint")
+        return Shape3D(solid_mesh(solids), "Typical body")
+
+    def shapes(self, board: Board) -> dict[str, Shape3D]:
+        """footprint name -> shape, for everything on the board except plain holes."""
+        found: dict[str, Shape3D] = {}
+        for comp in board.components:
+            name = comp.footprint.name
+            if name not in found and (solids_for(comp.footprint) != () or board.output.model(name)):
+                found[name] = self.shape(comp.footprint, board.output.model(name))
+        return found
+
+
+def _stand_in(footprint: FootprintDef, extent: Extent | None) -> Mesh:
+    mesh = Mesh()
+    x0, y0, x1, y1 = (v / 1e6 for v in footprint.courtyard)
+    box_mesh(mesh, extent or (x0, y0, 0.0, x1, y1, STAND_IN_HEIGHT), (0.9, 0.4, 0.3))
+    return mesh
+
+
+def set_model(board: Board, footprint: str, ref: ModelRef | None) -> Changes:
+    models = {name: m for name, m in board.output.models if name != footprint}
+    if ref:
+        models[footprint] = ref
+    return {OUTPUT_ID: replace(board.output, models=tuple(sorted(models.items())))}
+
+
+def users(board: Board, footprint: str, key: Callable[[Component], str] = lambda c: c.ref) -> list[str]:
+    return [key(c) for c in board.components if c.footprint.name == footprint]

@@ -35,6 +35,7 @@ from .recovery import RecoveryStore
 from .sheet_workspace import SheetWorkspace
 from .state import AppState
 from .theme import Palette, apply_style, icon
+from .view3d_window import View3DWindow
 from .workspace import Workspace
 
 AUTOSAVE_SECONDS = 20
@@ -54,6 +55,7 @@ class MainWindow(QMainWindow):
         self._icons: list[tuple[str, QAction]] = []
 
         self.link = BoardLink(self)
+        self._view3d: View3DWindow | None = None  # made when it is first asked for
         self.sheet = SheetWorkspace(self)
         self.pcb = BoardWorkspace(self)
         self.workspaces: dict[str, Workspace] = {w.key: w for w in (self.sheet, self.pcb)}
@@ -293,6 +295,7 @@ class MainWindow(QMainWindow):
                     f"Ctrl+{number}",
                 )
             )
+        view.addAction(add("view3d", "&3D view", self.show_3d, "Ctrl+3", "view3d", "The finished board with its parts"))
         view.addSeparator()
         grid = add("grid", "Show &grid", lambda on: self.state.set_visible("grid", on), "Shift+G", checkable=True)
         view.addAction(grid)
@@ -349,7 +352,7 @@ class MainWindow(QMainWindow):
             ("undo", "redo"),
             ("rotate", "flip", "delete"),
             ("fit", "zoom_in", "zoom_out"),
-            ("export",),
+            ("view3d", "export"),
         )
         for i, group in enumerate(groups):
             if i:
@@ -560,6 +563,14 @@ class MainWindow(QMainWindow):
     def save(self) -> bool:
         return self._save_to(self.state.path) if self.state.path else self.save_as()
 
+    def show_3d(self) -> None:
+        self.link.show_board()
+        if self._view3d is None:
+            self._view3d = View3DWindow(self.state, self.colors, self.settings, self)
+        self._view3d.show()
+        self._view3d.raise_()
+        self._view3d.activateWindow()
+
     def export_files(self) -> None:
         self.show_workspace("pcb")  # also brings the latest schematic changes
         state = self.state
@@ -711,4 +722,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue(LAYOUT_KEY, self._layout())
         self._timer.stop()
         self.recovery.close()
+        if self._view3d is not None:
+            self._view3d.view.closing()
+            self._view3d.close()
         event.accept()
