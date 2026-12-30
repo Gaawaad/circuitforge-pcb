@@ -19,7 +19,7 @@ from ..core.geometry import (
     point_segment_distance,
     polygon_area,
 )
-from ..core.model import Changes, Component, Layer, Outline, Pad, PadKind, Trace, Via
+from ..core.model import Changes, Component, Layer, Outline, Pad, PadKind, Trace, Via, Zone
 from .base_canvas import BaseCanvas
 from .render import Renderer
 from .state import AppState
@@ -159,6 +159,14 @@ class BoardCanvas(BaseCanvas):
             and any(point_segment_distance(p, a, b) <= margin * 1.5 for a, b in edges(outline.points))
         ):
             result.append((9, Hit(outline.id)))
+        for zone in board.zones:
+            if not state.visible["zones"] or not state.visible[zone.layer.value]:
+                continue
+            active = 0 if zone.layer is state.active_layer else 0.1
+            if any(point_segment_distance(p, a, b) <= margin * 1.5 for a, b in edges(zone.points)):
+                result.append((8 + active, Hit(zone.id)))
+            elif (fill := state.fills.get(zone.id)) and any(piece.contains(p) for piece in fill.pieces):
+                result.append((10 + active, Hit(zone.id)))
         result.sort(key=lambda r: r[0])
         return [hit for _, hit in result]
 
@@ -176,6 +184,15 @@ class BoardCanvas(BaseCanvas):
         found.sort(key=lambda f: f[0] is None)
         return found[0] if found else None
 
+    def zone_net_at(self, p: Point) -> str | None:
+        """The net of the zone that fills a point, preferring the active layer."""
+        nets = [
+            (f.zone.layer is not self.state.active_layer, f.zone.net)
+            for f in self.state.fills.values()
+            if f.zone.net and any(piece.contains(p) for piece in f.pieces)
+        ]
+        return min(nets, key=lambda n: n[0])[1] if nets else None
+
     # -- painting ---------------------------------------------------------
 
     def _paint_static(self, hidden: Changes) -> QPixmap:
@@ -184,6 +201,7 @@ class BoardCanvas(BaseCanvas):
         key = (
             id(state.doc),
             state.board.revision,
+            state.analysis_serial if state.board.zones else 0,
             self.view.key(),
             self.size().toTuple(),
             ratio,
@@ -214,6 +232,7 @@ class BoardCanvas(BaseCanvas):
             self.view.visible_box(self.width(), self.height()),
             state.highlight_net,
             names,
+            state.fills,
         )
         p.end()
         self._static, self._static_key = pixmap, key
@@ -302,6 +321,11 @@ class BoardCanvas(BaseCanvas):
                 shapes, state_visible = [obj.shape()], self.state.visible[obj.layer.value]
             elif isinstance(obj, Via):
                 shapes, state_visible = [obj.shape()], self._layers_visible(frozenset(Layer))
+            elif isinstance(obj, Zone):
+                shown = self.state.visible["zones"] and self.state.visible[obj.layer.value]
+                if enclosed and shown and bbox_contains(area.bbox, bbox_of(obj.points)):
+                    found.add(key)
+                continue
             else:
                 continue
             if not state_visible:
@@ -313,12 +337,15 @@ class BoardCanvas(BaseCanvas):
                 found.add(key)
         return found
 
-    def outline_corner(self, screen: QPointF) -> int | None:
-        """Index of the selected outline's corner under the cursor."""
-        outline = self.state.board.outline
-        if not isinstance(outline, Outline) or outline.id not in self.state.selection:
-            return None
-        for i, corner in enumerate(outline.points):
-            if (self.view.to_screen(corner) - screen).manhattanLength() <= 9:
-                return i
+    def on_edge(self, shape: Outline | Zone, p: Point) -> bool:
+        return any(point_segment_distance(p, a, b) <= self.view.nm(PICK_PIXELS) * 1.5 for a, b in edges(shape.points))
+
+    def corner_at(self, screen: QPointF) -> tuple[Outline | Zone, int] | None:
+        """The corner of a selected outline or zone under the cursor."""
+        for key in self.state.selection:
+            obj = self.state.board.objects.get(key)
+            if isinstance(obj, (Outline, Zone)):
+                for i, corner in enumerate(obj.points):
+                    if (self.view.to_screen(corner) - screen).manhattanLength() <= 9:
+                        return obj, i
         return None

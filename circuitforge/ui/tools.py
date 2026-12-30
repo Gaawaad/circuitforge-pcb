@@ -7,6 +7,8 @@ progress lives in the tool, and :attr:`Tool.preview` shows it on the canvas.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -14,7 +16,7 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 
 from ..core import ops
 from ..core.geometry import Point, Shape, dist, normalize_angle, point_segment_distance
-from ..core.model import Changes, Component, FootprintDef, Layer, Outline, Trace, Via, new_id
+from ..core.model import Changes, Component, FootprintDef, Layer, Outline, Trace, Via, Zone, new_id
 from ..core.routing import Crowding, ObstacleMap, corner_path, path_shapes
 
 if TYPE_CHECKING:
@@ -110,6 +112,7 @@ class SelectTool(Tool):
         self.was_selected = False
         self.anchor: Point = (0, 0)
         self.corner = 0
+        self.shape: Outline | Zone | None = None  # whose corner is being moved
         self.valid = True
 
     @property
@@ -118,12 +121,12 @@ class SelectTool(Tool):
 
     def press(self, e: ToolEvent) -> None:
         self.start = self.now = e
-        corner = self.canvas.outline_corner(e.screen)
+        corner = self.canvas.corner_at(e.screen)
         if corner is not None and not e.extend:
-            self.corner, self.mode = corner, "corner"
+            (self.shape, self.corner), self.mode = corner, "corner"
             return
         hits = self.canvas.hits(e.raw)
-        # The outline only moves when it was selected on purpose.
+        # The outline and zones only move when they were selected on purpose.
         current = next((h for h in hits if h.id in self.model.selection), None)
         target = current or (hits[0] if hits else None)
         self.was_selected = current is not None
@@ -165,8 +168,12 @@ class SelectTool(Tool):
             assert self.start
             if (e.screen - self.start.screen).manhattanLength() < 5:
                 return
-            outline_only = self.model.selection == {"outline"} and not self.was_selected
-            if outline_only or not self.model.selection:
+            chosen = [self.state.board.objects.get(k) for k in self.model.selection]
+            if not self.was_selected and all(isinstance(o, (Outline, Zone)) for o in chosen):
+                # Dragging across a zone selects what lies on it.
+                if any(isinstance(o, Zone) for o in chosen):
+                    self.model.select(())
+                    self.mode = "window"
                 return
             self.anchor = self._drag_origin(self.start)
             self.mode = "drag"
@@ -176,11 +183,10 @@ class SelectTool(Tool):
             self.preview = self._corner_changes(e)
 
     def _corner_changes(self, e: ToolEvent) -> Changes:
-        outline = self.state.board.outline
-        assert outline
-        points = list(outline.points)
+        assert self.shape
+        points = list(self.shape.points)
         points[self.corner] = self.canvas.to_grid(e.raw)
-        return {outline.id: Outline(tuple(points))}
+        return {self.shape.id: replace(self.shape, points=tuple(points))}
 
     def release(self, e: ToolEvent) -> None:
         self.now = e
@@ -194,9 +200,10 @@ class SelectTool(Tool):
             count = len(state.selection)
             self._run_move("Move" if count == 1 else f"Move {count} objects", *delta)
         elif mode == "corner" and moved:
-            changed = self._corner_changes(e)["outline"]
-            assert isinstance(changed, Outline)
-            self.state.run("Move outline corner", lambda: ops.set_outline(changed.points))
+            ((key, changed),) = self._corner_changes(e).items()
+            assert isinstance(changed, (Outline, Zone))
+            what = "outline" if isinstance(changed, Outline) else "zone"
+            self.state.run(f"Move {what} corner", lambda: ops.set_corners(self.state.board, key, changed.points))
         elif mode == "window":
             if moved:
                 found = self.canvas.selection_in(self.start.raw, e.raw)
@@ -647,7 +654,7 @@ class ViaTool(Tool):
 
     def press(self, e: ToolEvent) -> None:
         found = self.canvas.copper_at(e.point)
-        net = found[0] if found else self.state.active_net
+        net = found[0] if found else self.state.active_net or self.canvas.zone_net_at(e.point)
         diameter, drill = via_for(self.state, net)
         if any(v.position == e.point for v in self.state.board.vias):
             self.state.message.emit("There is already a via here", True)
@@ -807,9 +814,11 @@ class OutlineRectTool(Tool):
             self.canvas.label(p, self.now.screen, f"{self.state.fmt(w)} × {self.state.fmt(h)}")
 
 
-class OutlinePolygonTool(Tool):
-    name = "outline_polygon"
+class PolygonTool(Tool):
+    """Draws a closed shape corner by corner."""
+
     hint = "Click each corner. Click the first corner again or press Enter to close. Backspace removes the last corner."
+    color = "outline"
 
     def __init__(self, canvas: BoardCanvas) -> None:
         super().__init__(canvas)
@@ -839,9 +848,12 @@ class OutlinePolygonTool(Tool):
 
     def _finish(self) -> None:
         points = list(self.points)
-        if self.state.run("Draw board outline", lambda: ops.set_outline(points)):
+        if self.complete(points):
             self.points = []
             self.canvas.escape()
+
+    def complete(self, points: list[Point]) -> bool:
+        raise NotImplementedError
 
     def double_click(self, e: ToolEvent) -> None:
         if self.busy:
@@ -875,7 +887,7 @@ class OutlinePolygonTool(Tool):
     def paint(self, p: QPainter) -> None:
         if not self.points or not self.now:
             return
-        color = self.canvas.renderer.palette.layer("outline")
+        color = self.canvas.renderer.palette.layer(self.color)
         closing = self._closing(self.now)
         end = self.points[0] if closing else self.canvas.to_grid(self.now.raw)
         self._path(p, [*self.points, end], color, 2)
@@ -883,6 +895,48 @@ class OutlinePolygonTool(Tool):
             self._path(p, [end, self.points[0]], color, 1, style=Qt.PenStyle.DashLine)
         self._marker(p, self.points[0], self._color("accent") if closing else color)
         self.canvas.label(p, self.now.screen, self.state.fmt(dist(self.points[-1], end)))
+
+
+class OutlinePolygonTool(PolygonTool):
+    name = "outline_polygon"
+
+    def complete(self, points: list[Point]) -> bool:
+        return self.state.run("Draw board outline", lambda: ops.set_outline(points))
+
+
+class ZoneTool(PolygonTool):
+    name = "zone"
+    hint = "Click each corner of the copper zone. Click the first corner or press Enter to close."
+
+    @property
+    def color(self) -> str:  # type: ignore[override]
+        return self.state.active_layer.value
+
+    def complete(self, points: list[Point]) -> bool:
+        state = self.state
+        return add_zone(state, lambda: ops.add_zone(points, state.active_layer, zone_net(state)))
+
+
+def zone_net(state: AppState) -> str | None:
+    """The net for a new zone: the active one, or else ground."""
+    if state.active_net:
+        return state.active_net
+    return next((n.id for n in state.board.nets if n.name.upper() in ("GND", "GROUND", "0V", "AGND")), None)
+
+
+def add_zone(state: AppState, make: Callable[[], tuple[str, Changes]]) -> bool:
+    """Add a zone and select it, so that its properties can be set."""
+    key = ""
+
+    def action() -> Changes:
+        nonlocal key
+        key, changes = make()
+        return changes
+
+    if not state.run("Draw copper zone", action):
+        return False
+    state.select({key})
+    return True
 
 
 class MeasureTool(Tool):
@@ -941,7 +995,7 @@ class MeasureTool(Tool):
             self._marker(p, end, color)
 
 
-def insert_corner(outline: Outline, at: Point) -> tuple[Point, ...]:
+def insert_corner(outline: Outline | Zone, at: Point) -> tuple[Point, ...]:
     """Outline points with a new corner on the side nearest to ``at``."""
     n = len(outline.points)
     side = min(range(n), key=lambda i: point_segment_distance(at, outline.points[i], outline.points[(i + 1) % n]))

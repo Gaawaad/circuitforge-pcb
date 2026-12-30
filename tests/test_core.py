@@ -224,7 +224,7 @@ def test_undo_redo_restores_exact_state():
     steps = 0
     while doc.undo():
         steps += 1
-    assert steps == 4 and doc.design.objects.keys() == {"info", "rules"}
+    assert steps == 4 and doc.design.objects.keys() == {"info", "rules", "output"}
     while doc.redo():
         pass
     assert doc.design.objects == after

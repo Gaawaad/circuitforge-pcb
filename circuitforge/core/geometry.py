@@ -284,6 +284,40 @@ def near_pairs(boxes: Sequence[BBox], reach: int = 0) -> Iterator[tuple[int, int
         active.append(i)
 
 
+def swept_outline(shape: Shape, grow: int = 0, tolerance: int = 2_000) -> list[Point]:
+    """A polygon around a shape grown by ``grow``.
+
+    Round corners are replaced by tangents, so the polygon never lies inside
+    the true outline and exceeds it by at most about ``tolerance``.
+    """
+    r = shape.radius + grow
+    core = list(shape.points)
+    if len(core) > 2 and polygon_area(core) < 0:
+        core.reverse()
+    if len(core) == 2 and core[0] == core[1]:
+        core.pop()
+    if r <= 0:
+        return core
+    # A step angle whose circumscribed corner sticks out by the tolerance.
+    step = 2 * math.acos(r / (r + tolerance))
+    result: list[Point] = []
+    n = len(core)
+    for i, (x, y) in enumerate(core):
+        if n == 1:
+            start, turn = 0.0, 2 * math.pi
+        else:
+            px, py = core[i - 1]
+            qx, qy = core[(i + 1) % n]
+            start = math.atan2(y - py, x - px) - math.pi / 2
+            turn = (math.atan2(qy - y, qx - x) - math.pi / 2 - start) % (2 * math.pi)
+        parts = max(1, math.ceil(turn / step - 1e-9))
+        reach = r / math.cos(turn / parts / 2)
+        for k in range(parts):
+            angle = start + turn * (k + 0.5) / parts
+            result.append((round(x + reach * math.cos(angle)), round(y + reach * math.sin(angle))))
+    return result
+
+
 def rect_points(width: int, height: int) -> tuple[Point, ...]:
     """Corners of a rectangle centred on the origin, counter-clockwise."""
     x, y = width // 2, height // 2

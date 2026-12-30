@@ -14,11 +14,11 @@ from ..core.checks import CheckResult, Issue
 from ..core.connectivity import Connectivity, analyse
 from ..core.document import Document
 from ..core.drc import reach_for, run_drc
-from ..core.model import Changes, IntegrityError, Layer, Net, Trace, Via
+from ..core.model import SETTINGS, Changes, IntegrityError, Layer, Net, Trace, Via
 from ..core.project import Project
 from ..core.routing import CornerMode
-from ..core.rules import DesignRules
 from ..core.units import MAX_COORD, Unit, format_length, mil, mm, parse_length
+from ..core.zones import ZoneFill
 from .sheet_state import SheetState
 
 TRACE_WIDTHS = [mm(w) for w in (0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5, 2.0, 3.0)]
@@ -31,9 +31,10 @@ GRIDS_MIL = [mil(g) for g in (1, 5, 10, 25, 50, 100)]
 LAYERS = {
     "top": "Top copper",
     "bottom": "Bottom copper",
+    "zones": "Copper zones",
     "silk_top": "Top silkscreen",
     "silk_bottom": "Bottom silkscreen",
-    "text": "References and values",
+    "text": "Values",
     "courtyard": "Courtyards",
     "outline": "Board outline",
     "rats": "Unrouted connections",
@@ -60,6 +61,7 @@ class AppState(QObject):
         self.path: Path | None = None
         self.display_name = "Untitled"
         self.conn = Connectivity()
+        self.analysis_serial = 0
         self.drc = CheckResult()
         self.drc_current = False  # whether the results belong to the board as it is now
         self.live_check = bool(settings.value("drc/live", True, type=bool))
@@ -185,16 +187,22 @@ class AppState(QObject):
         self._timer.stop()
         started = time.perf_counter()
         self.conn = analyse(self.board, reach_for(self.board))
+        self.analysis_serial += 1
         if self.live_check if check is None else check:
             self.drc, self.drc_current = run_drc(self.board, self.conn), True
         elapsed = (time.perf_counter() - started) * 1000
         self._timer.setInterval(0 if elapsed < 30 else min(1500, int(elapsed * 3)))
         self.analysisChanged.emit()
 
+    @property
+    def fills(self) -> dict[str, ZoneFill]:
+        """The copper of the zones, as of the last analysis."""
+        return self.conn.fills
+
     # -- selection and options --------------------------------------------
 
     def select(self, ids: Iterable[str], pad: tuple[str, str] | None = None) -> None:
-        new = {k for k in ids if k in self.board.objects and not isinstance(self.board.objects[k], (Net, DesignRules))}
+        new = {k for k in ids if k in self.board.objects and not isinstance(self.board.objects[k], (Net, *SETTINGS))}
         if new == self.selection and pad == self.focus_pad:
             return
         self.selection, self.focus_pad = new, pad

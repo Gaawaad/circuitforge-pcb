@@ -52,6 +52,7 @@ DARK = Theme(
         "top": "#d9474b",
         "bottom": "#3f7fe0",
         "through": "#cfa24a",
+        "zones": "#5fae78",
         "silk_top": "#e9e6d8",
         "silk_bottom": "#7fb5aa",
         "text": "#c9d1dc",
@@ -95,6 +96,7 @@ LIGHT = Theme(
         "top": "#c8323a",
         "bottom": "#2563c4",
         "through": "#a87a1c",
+        "zones": "#2f7d4a",
         "silk_top": "#4b5563",
         "silk_bottom": "#3d8479",
         "text": "#2f3947",
@@ -253,6 +255,13 @@ ICONS: dict[str, Callable[[QPainter], None]] = {
         _lines((8, 8.5), (10, 10.2)),
         _lines((11.2, 11.2), (13.2, 12.9)),
         _lines((14.4, 13.9), (16.4, 15.6)),
+    ),
+    "zone": _all(
+        _lines((3, 5), (21, 5), (21, 19), (3, 19), (3, 5)),
+        _lines((3, 12), (10, 5)),
+        _lines((3, 19), (17, 5)),
+        _lines((10, 19), (21, 8)),
+        _lines((17, 19), (21, 15)),
     ),
     "outline_rect": _all(
         _lines((4, 6), (20, 6), (20, 18), (4, 18), (4, 6)), _circle(4, 6, 1.6, True), _circle(20, 18, 1.6, True)

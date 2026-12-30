@@ -11,7 +11,8 @@ from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QInputDialog, QLa
 from ..core import ops, rule_ops
 from ..core.checks import Issue, Severity
 from ..core.document import Document
-from ..core.model import BoardInfo, Component, FootprintDef, Layer, Net
+from ..core.geometry import Point
+from ..core.model import BoardInfo, Component, FootprintDef, Layer, Net, Outline, Zone
 from ..core.project import write_atomic
 from ..core.report import to_csv, to_html
 from ..core.routing import CornerMode
@@ -33,7 +34,10 @@ from .tools import (
     SelectTool,
     Tool,
     ViaTool,
+    ZoneTool,
+    add_zone,
     insert_corner,
+    zone_net,
 )
 from .widgets import ChoiceCombo, ask_new_net, value_combo
 from .workspace import Workspace
@@ -46,6 +50,7 @@ TOOLS: dict[str, type[Tool]] = {
     "route": RouteTool,
     "via": ViaTool,
     "connect": ConnectTool,
+    "zone": ZoneTool,
     "outline_rect": OutlineRectTool,
     "outline_polygon": OutlinePolygonTool,
     "measure": MeasureTool,
@@ -104,6 +109,7 @@ class BoardWorkspace(Workspace):
             ("connect", "&Connect pads", "C", "Put two pads on the same net"),
             ("route", "&Route trace", "X", "Draw copper traces"),
             ("via", "Place &via", "V", "Place a via, or change layer while routing"),
+            ("zone", "Copper &zone", "N", "Draw an area that is filled with copper, such as a ground plane"),
             ("outline_rect", "Rectangular &outline", "B", "Draw a rectangular board outline"),
             ("outline_polygon", "&Polygon outline", "P", "Draw a board outline corner by corner"),
             ("measure", "&Measure distance", "M", "Measure between two points"),
@@ -118,6 +124,14 @@ class BoardWorkspace(Workspace):
         board.addAction(add("next_width", "Next trace width", lambda: self.step_width(1), "W"))
         board.addAction(add("prev_width", "Previous trace width", lambda: self.step_width(-1), "Shift+W"))
         board.addSeparator()
+        board.addAction(
+            add(
+                "board_zone",
+                "Cover the board with a copper zone",
+                self.cover_board,
+                tip="Adds a zone on the active layer, for the active net or ground",
+            )
+        )
         board.addAction(add("new_net", "New &net…", lambda: self._new_net(), "Ctrl+E"))
         board.addAction(add("place", "Find a &footprint…", self.focus_library, "A"))
         board.addSeparator()
@@ -416,19 +430,9 @@ class BoardWorkspace(Workspace):
                 )
             sub.addSeparator()
             sub.addAction("New net…", lambda: self._new_net(key))
-        if hits and hits[0].id == "outline" and board.outline:
-            outline = board.outline
-            corner = self.canvas.to_grid(e.raw)
-            menu.addAction(
-                "Add corner here",
-                lambda: state.run("Add outline corner", lambda: ops.set_outline(insert_corner(outline, corner))),
-            )
-            index = self.canvas.outline_corner(e.screen)
-            if index is not None and len(outline.points) > 3:
-                rest = outline.points[:index] + outline.points[index + 1 :]
-                menu.addAction(
-                    "Remove this corner", lambda: state.run("Remove outline corner", lambda: ops.set_outline(rest))
-                )
+        shape = board.objects[hits[0].id] if hits else None
+        if isinstance(shape, (Outline, Zone)):
+            self._corner_menu(menu, shape, e)
         if state.selection:
             if menu.actions():
                 menu.addSeparator()
@@ -443,6 +447,25 @@ class BoardWorkspace(Workspace):
                 menu.addAction(self.window.actions_[key_])
         menu.exec(at)
         menu.deleteLater()
+
+    def _corner_menu(self, menu: QMenu, shape: Outline | Zone, e: ToolEvent) -> None:
+        state, corner = self.state, self.canvas.to_grid(e.raw)
+
+        def change(label: str, points: tuple[Point, ...]) -> None:
+            state.run(label, lambda: ops.set_corners(state.board, shape.id, points))
+
+        if self.canvas.on_edge(shape, e.raw):
+            menu.addAction("Add corner here", lambda: change("Add corner", insert_corner(shape, corner)))
+        found = self.canvas.corner_at(e.screen)
+        if found and found[0] is shape and len(shape.points) > 3:
+            rest = shape.points[: found[1]] + shape.points[found[1] + 1 :]
+            menu.addAction("Remove this corner", lambda: change("Remove corner", rest))
+
+    def cover_board(self) -> None:
+        state = self.state
+        if add_zone(state, lambda: ops.board_zone(state.board, state.active_layer, zone_net(state))):
+            net = state.board.net_name(zone_net(state)) if zone_net(state) else "no net yet"
+            self.window.show_message(f"Added a zone on {state.active_layer.label.lower()} for {net}", False)
 
     # -- navigation from panels -------------------------------------------
 

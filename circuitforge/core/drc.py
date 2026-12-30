@@ -67,7 +67,7 @@ def run_drc(board: Board, conn: Connectivity | None = None) -> CheckResult:
     """Check everything. ``conn`` must have been made with :func:`reach_for` if it is given."""
     conn = conn or analyse(board, reach_for(board))
     out = _Findings()
-    for check in (_shorts, _clearance, _connections, _parts):
+    for check in (_shorts, _clearance, _connections, _zones, _parts):
         check(board, conn, out)
     _sizes(board, out)
     holes = list(_holes(board))
@@ -186,12 +186,17 @@ def _connections(board: Board, conn: Connectivity, out: _Findings) -> None:
         if gap <= 0:
             touching[i].append(j)
             touching[j].append(i)
+    poured: dict[int, list[int]] = defaultdict(list)
+    for i, k in conn.covered:
+        poured[i].append(k)
     for i, item in enumerate(conn.items):
         trace = board.objects[item.owner]
         if not isinstance(trace, Trace):
             continue
         for end, point in (("start", trace.start), ("end", trace.end)):
             tip = Shape((point,), trace.width // 2)
+            if any(conn.areas[k].piece.touches(tip) for k in poured[i]):
+                continue
             if not any(conn.items[j].shape.touches(tip) for j in touching[i]):
                 text = f"A trace on {board.net_name(trace.net)} ends without reaching anything"
                 out.add("trace-end", text, (trace.id,), point, trace.id, end, found="open", needed="joined")
@@ -209,6 +214,27 @@ def _end_key(board: Board, owner: str, at: Point) -> str:
     if isinstance(obj, Component):
         return next((f"{owner}.{p.index}" for p in board.pads(obj) if p.center == at), owner)
     return owner
+
+
+def _zones(board: Board, conn: Connectivity, out: _Findings) -> None:
+    for zone in board.zones:
+        fill = conn.fills[zone.id]
+        name = f"The zone on {board.net_name(zone.net)}" if zone.net else "A zone"
+        x0, y0, x1, y1 = bbox_of(zone.points)
+        middle = ((x0 + x1) // 2, (y0 + y1) // 2)
+        if zone.net is None:
+            out.add("zone-net", "A copper zone has no net", (zone.id,), middle, found="no net", needed="a net")
+        if not fill.pieces:
+            out.add("zone-empty", f"{name} has no copper", (zone.id,), middle, found="empty", needed="copper")
+        if zone.net is not None:
+            for n, piece in enumerate(fill.islands):
+                text = f"{name} has a part that reaches nothing"
+                at = piece.outer[0]
+                out.add("zone-island", text, (zone.id,), at, zone.id, str(n), found="isolated", needed="joined")
+        for owner, label, at, count in fill.starved:
+            text = f"{label} is joined to its zone by a single spoke"
+            key = (zone.id, owner, label)
+            out.add("zone-spokes", text, (zone.id, owner), at, *key, found=f"{count} spoke", needed="2 spokes")
 
 
 # -- parts ---------------------------------------------------------------------
@@ -407,8 +433,9 @@ def _silkscreen(board: Board, holes: list[_Hole], out: _Findings) -> None:
     outline = board.outline
     usable = outline is not None and polygon_problem(outline.points) is None
     for side in Layer:
-        strokes = [(c, s) for c in board.components if c.side is side for s in board.silk(c)]
-        boxes = [s.bbox for _, s in strokes]
+        strokes = [(c, s, "marking") for c in board.components if c.side is side for s in board.silk(c)]
+        strokes += [(c, s, "name") for c in board.components if c.side is side for s in board.label(c)]
+        boxes = [s.bbox for _, s, _ in strokes]
         # Silkscreen against bare pads of this side, and holes from any side.
         targets = [(p.component_id, p.label, p.shape) for p in board.all_pads() if side in p.layers]
         targets += [(h.owner, h.label, h.shape) for h in holes if not h.plated]
@@ -416,32 +443,32 @@ def _silkscreen(board: Board, holes: list[_Hole], out: _Findings) -> None:
         for i, k in near_pairs(boxes + [t[2].bbox for t in targets], need):
             if i >= count:
                 continue
-            comp, stroke = strokes[i]
+            comp, stroke, what = strokes[i]
             if k < count:
-                other, line = strokes[k]
+                other, line, _ = strokes[k]
                 if other.id != comp.id and stroke.distance(line) < 0:
-                    text = f"The markings of {comp.ref} and {other.ref} overlap"
+                    text = f"The printed markings of {comp.ref} and {other.ref} overlap"
                     at = between(stroke, line)
                     out.add("silk-overlap", text, (comp.id, other.id), at, found="overlapping", needed="separate")
                 continue
             owner, label, shape = targets[k - count]
             gap = max(0.0, stroke.distance(shape))
             if gap < need - TOLERANCE:
-                text = f"The marking of {comp.ref} is too close to {label}"
-                key = (comp.id, owner)
+                text = f"The printed {what} of {comp.ref} is too close to {label}"
+                key = (comp.id, owner, what)
                 at = between(stroke, shape)
                 out.add("silk-over-pad", text, (comp.id, owner), at, *key, measured=gap, required=need)
         if outline is not None and usable:
             _silk_edge(strokes, outline, out)
 
 
-def _silk_edge(strokes: list[tuple[Component, Shape]], outline: Outline, out: _Findings) -> None:
+def _silk_edge(strokes: list[tuple[Component, Shape, str]], outline: Outline, out: _Findings) -> None:
     sides = [Shape(side) for side in edges(outline.points)]
-    for comp, stroke in strokes:
+    for comp, stroke, what in strokes:
         _, side = _edge_gap(stroke, sides, 0)
         if side is not None or not point_in_polygon(stroke.points[0], outline.points):
-            text = f"The marking of {comp.ref} crosses the board edge"
-            out.add("silk-edge", text, (comp.id,), stroke.points[0], found="outside", needed="inside")
+            text = f"The printed {what} of {comp.ref} crosses the board edge"
+            out.add("silk-edge", text, (comp.id,), stroke.points[0], comp.id, what, found="outside", needed="inside")
 
 
 __all__ = ["RULES", "reach_for", "run_drc"]

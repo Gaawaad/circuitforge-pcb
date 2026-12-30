@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,16 +26,30 @@ from .model import (
     Component,
     FootprintDef,
     IntegrityError,
+    Islands,
+    LabelPlace,
     Layer,
     Net,
     Outline,
+    PadConnection,
     PadDef,
     PadKind,
     PadShape,
     SilkShape,
     Trace,
     Via,
+    Zone,
     new_id,
+)
+from .output_settings import (
+    BOTTOM_ANGLES,
+    FILE_NAMES,
+    MASK_COLORS,
+    ORIGINS,
+    UNITS,
+    ExportSettings,
+    ModelRef,
+    OutputSettings,
 )
 from .rules import NET_LIMITS, OFF, AcceptedIssue, DesignRules, Limits, NetClass, NetLimits
 from .schematic import (
@@ -55,7 +69,7 @@ from .schematic import (
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 SUFFIX = ".cforge"
 
 
@@ -94,8 +108,39 @@ def _add_rules(raw: dict[str, Any]) -> dict[str, Any]:
     return {**raw, "board": {**raw["board"], "nets": nets, "rules": rules}}
 
 
+def _add_zones(raw: dict[str, Any]) -> dict[str, Any]:
+    """3 to 4: boards gain copper zones, output settings and a place for each reference."""
+    board = raw["board"]
+    bare = {k for k, f in board["footprints"].items() if all(p["kind"] == "hole" for p in f["pads"])}
+    components = [{**c, "label": "hidden" if c["footprint"] in bare else "above"} for c in board["components"]]
+    export = {
+        "units": "mm",
+        "origin": "board",
+        "origin_x": 0,
+        "origin_y": 0,
+        "names": "descriptive",
+        "mask_margin": 50_000,
+        "paste_margin": 0,
+        "tent_vias": True,
+        "clip_silk": True,
+        "merge_drill": False,
+        "place_through_hole": False,
+        "bottom_angle": "through",
+        "angle_offsets": {},
+    }
+    output = {
+        "export": export,
+        "thickness": 1_600_000,
+        "mask_color": "green",
+        "max_height_top": 0,
+        "max_height_bottom": 0,
+        "models": {},
+    }
+    return {**raw, "board": {**board, "components": components, "zones": [], "output": output}}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
-MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _add_schematic, 2: _add_rules}
+MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _add_schematic, 2: _add_rules, 3: _add_zones}
 
 
 class ProjectError(Exception):
@@ -186,6 +231,20 @@ def _rules_out(rules: DesignRules) -> dict[str, Any]:
     }
 
 
+def _output_out(output: OutputSettings) -> dict[str, Any]:
+    raw = {f.name: getattr(output, f.name) for f in fields(OutputSettings) if f.name != "id"}
+    raw["export"] = {**asdict(output.export), "angle_offsets": dict(output.export.angle_offsets)}
+    raw["models"] = {
+        name: {"path": m.path, "offset": list(m.offset), "rotation": list(m.rotation), "scale": m.scale}
+        for name, m in output.models
+    }
+    return raw
+
+
+def _zone_out(zone: Zone) -> dict[str, Any]:
+    return {**asdict(zone), "points": [list(p) for p in zone.points]}
+
+
 def _schematic_out(sch: Schematic) -> dict[str, Any]:
     symbols: dict[str, SymbolDef] = {}
     parts = []
@@ -250,6 +309,7 @@ def to_dict(project: Project) -> dict[str, Any]:
                     "side": obj.side.value,
                     "pad_nets": dict(obj.pad_nets),
                     "symbol": obj.symbol,
+                    "label": obj.label.value,
                 }
             )
         elif isinstance(obj, Trace):
@@ -286,11 +346,13 @@ def to_dict(project: Project) -> dict[str, Any]:
             "info": {"title": info.title, "revision": info.revision, "author": info.author},
             "outline": [list(p) for p in outline.points] if outline else None,
             "rules": _rules_out(board.rules),
+            "output": _output_out(board.output),
             "nets": nets,
             "footprints": {k: _footprint_out(fp) for k, fp in sorted(footprints.items())},
             "components": components,
             "traces": traces,
             "vias": vias,
+            "zones": [_zone_out(z) for z in sorted(board.zones, key=lambda z: z.id)],
         },
         "schematic": _schematic_out(project.schematic),
         "editor": project.editor,
@@ -468,6 +530,82 @@ def _rules_in(raw: dict[str, Any]) -> DesignRules:
     )
 
 
+def _choice(value: Any, allowed: Collection[str], what: str) -> str:
+    if value not in allowed:
+        raise ProjectError(f"The file is damaged: {what} is {value!r}")
+    return str(value)
+
+
+def _number(value: Any, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not abs(value) < 1e6:
+        raise ProjectError(f"The file is damaged: {what} is {value!r}")
+    return float(value)
+
+
+def _triple(value: Any, what: str) -> tuple[float, float, float]:
+    x, y, z = value
+    return (_number(x, what), _number(y, what), _number(z, what))
+
+
+def _output_in(raw: dict[str, Any]) -> OutputSettings:
+    e, what = raw["export"], "an export setting"
+    export = ExportSettings(
+        units=_choice(e["units"], UNITS, what),
+        origin=_choice(e["origin"], ORIGINS, what),
+        origin_x=_int(e["origin_x"], what),
+        origin_y=_int(e["origin_y"], what),
+        names=_choice(e["names"], FILE_NAMES, what),
+        mask_margin=_int(e["mask_margin"], what, 0),
+        paste_margin=_int(e["paste_margin"], what, 0),
+        tent_vias=_bool(e["tent_vias"], what),
+        clip_silk=_bool(e["clip_silk"], what),
+        merge_drill=_bool(e["merge_drill"], what),
+        place_through_hole=_bool(e["place_through_hole"], what),
+        bottom_angle=_choice(e["bottom_angle"], BOTTOM_ANGLES, what),
+        angle_offsets=tuple((k, _number(v, what)) for k, v in e["angle_offsets"].items()),
+    )
+    models = tuple(
+        (
+            name,
+            ModelRef(
+                _str(m["path"], "a 3D model"),
+                _triple(m["offset"], "a 3D model"),
+                _triple(m["rotation"], "a 3D model"),
+                _number(m["scale"], "a 3D model"),
+            ),
+        )
+        for name, m in raw["models"].items()
+    )
+    return OutputSettings(
+        export,
+        _int(raw["thickness"], "the board thickness", 1),
+        _choice(raw["mask_color"], MASK_COLORS, "the mask colour"),
+        _int(raw["max_height_top"], "a height limit", 0),
+        _int(raw["max_height_bottom"], "a height limit", 0),
+        models,
+    )
+
+
+def _zone_in(raw: dict[str, Any]) -> Zone:
+    what = "a copper zone"
+    points = tuple(_point(p, what) for p in raw["points"])
+    if len(points) < 3:
+        raise ProjectError("The file is damaged: a copper zone has fewer than three corners")
+    return Zone(
+        _str(raw["id"], what),
+        Layer(raw["layer"]),
+        points,
+        None if raw["net"] is None else _str(raw["net"], what),
+        _int(raw["clearance"], what, 0),
+        _int(raw["min_width"], what, 1),
+        PadConnection(raw["connection"]),
+        _int(raw["thermal_gap"], what, 0),
+        _int(raw["spoke_width"], what, 1),
+        Islands(raw["islands"]),
+        _int(raw["priority"], what),
+    )
+
+
 def _schematic_in(raw: dict[str, Any]) -> Schematic:
     symbols = {key: _symbol_in(key, s) for key, s in raw["symbols"].items()}
     objects: list[SheetObject] = []
@@ -561,6 +699,8 @@ def _read(raw: dict[str, Any]) -> Project:
     info = data["info"]
     objects.append(BoardInfo(*(_str(info[k], k) for k in ("title", "revision", "author"))))
     objects.append(_rules_in(data["rules"]))
+    objects.append(_output_in(data["output"]))
+    objects += [_zone_in(z) for z in data["zones"]]
     if data["outline"] is not None:
         outline = Outline(tuple(_point(p, "the board outline") for p in data["outline"]))
         if len(outline.points) < 3:
@@ -587,6 +727,7 @@ def _read(raw: dict[str, Any]) -> Project:
                 Layer(c["side"]),
                 tuple(nets.items()),
                 None if c["symbol"] is None else _str(c["symbol"], what),
+                LabelPlace(c["label"]),
             )
         )
     for t in data["traces"]:

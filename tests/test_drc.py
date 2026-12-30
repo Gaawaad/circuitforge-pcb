@@ -23,6 +23,7 @@ from circuitforge.core.model import (
     Board,
     FootprintDef,
     IntegrityError,
+    LabelPlace,
     Layer,
     Outline,
     PadDef,
@@ -292,13 +293,17 @@ def test_silkscreen(b):
     marked = footprint(pad(0, 1.2, 0.5, 0.5, kind=PadKind.SMD), silk=(line,))
     b.part(marked, 10, 10)
     assert not run_drc(b.board).issues or {i.code for i in run_drc(b.board).issues} == {"pad-open"}
-    b.part(marked, 10, 8.8)  # its pad lies under the first marking
-    assert b.one("silk-over-pad").measured == 0
+    b.part(marked, 10, 8.8)  # its pad and its name lie on the first part
+    marking, name = sorted(b.found("silk-over-pad"), key=lambda i: "name" in i.text)
+    assert marking.measured == 0 and "printed name" in name.text
+    second = next(c for c in b.board.components if c.ref == "X2")
+    b.do({second.id: replace(second, label=LabelPlace.HIDDEN)})
+    assert b.one("silk-over-pad") == marking
     b.part(marked, 30, 10)
     b.part(marked, 30, 10, rotation=90)
     assert b.found("silk-overlap")
     b.part(marked, 39.5, 30)
-    assert b.one("silk-edge").severity is Severity.INFO
+    assert {i.severity for i in b.found("silk-edge")} == {Severity.INFO}
 
 
 def test_open_ends(b):
@@ -322,6 +327,7 @@ def test_unconnected_pads(b):
 
 def test_every_rule_has_a_test_and_every_issue_is_complete():
     source = Path(__file__).read_text(encoding="utf-8")
+    source += Path(__file__).with_name("test_zones.py").read_text(encoding="utf-8")
     for rule in RULES.values():
         assert f'"{rule.id}"' in source or rule.id in ("duplicate-reference", "pad-without-net"), rule.id
         assert rule.title and rule.explanation

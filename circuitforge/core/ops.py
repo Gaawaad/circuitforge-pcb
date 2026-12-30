@@ -18,11 +18,13 @@ from .model import (
     Changes,
     Component,
     FootprintDef,
+    LabelPlace,
     Layer,
     Net,
     Outline,
     Trace,
     Via,
+    Zone,
     natural_key,
     net_refs,
     new_id,
@@ -61,6 +63,8 @@ def add_component(
         position,
         normalize_angle(rotation),
         side,
+        # A mounting hole needs no name on the board.
+        label=LabelPlace.ABOVE if footprint.pad_numbers else LabelPlace.HIDDEN,
     )
     return comp.id, {comp.id: comp}
 
@@ -79,12 +83,12 @@ def set_reference(board: Board, comp_id: str, ref: str) -> Changes:
 # -- transforming --------------------------------------------------------------
 
 
-def _moved(obj: object, move) -> Component | Trace | Via | Outline | None:
+def _moved(obj: object, move) -> Component | Trace | Via | Outline | Zone | None:
     if isinstance(obj, (Component, Via)):
         return replace(obj, position=move(obj.position))
     if isinstance(obj, Trace):
         return replace(obj, start=move(obj.start), end=move(obj.end))
-    if isinstance(obj, Outline):
+    if isinstance(obj, (Outline, Zone)):
         return replace(obj, points=tuple(move(p) for p in obj.points))
     return None
 
@@ -156,7 +160,7 @@ def pivot(board: Board, ids: Iterable[str]) -> Point | None:
             points.append(obj.position)
         elif isinstance(obj, Trace):
             points += [obj.start, obj.end]
-        elif isinstance(obj, Outline):
+        elif isinstance(obj, (Outline, Zone)):
             points += obj.points
     if not points:
         return None
@@ -182,7 +186,7 @@ def rotate(board: Board, ids: Collection[str], degrees: float, follow: bool = Tr
 
 def flip(board: Board, ids: Collection[str]) -> Changes:
     """Turn parts and traces over to the other side, about a vertical axis."""
-    ids = [k for k in ids if isinstance(board.objects.get(k), (Component, Trace, Via))]
+    ids = [k for k in ids if isinstance(board.objects.get(k), (Component, Trace, Via, Zone))]
     center = pivot(board, ids)
     if center is None:
         return {}
@@ -195,7 +199,7 @@ def flip(board: Board, ids: Collection[str]) -> Changes:
         new = _moved(board.objects[key], mirror)
         if isinstance(new, Component):
             new = replace(new, side=new.side.other, rotation=normalize_angle(-new.rotation))
-        elif isinstance(new, Trace):
+        elif isinstance(new, (Trace, Zone)):
             new = replace(new, layer=new.layer.other)
         if new is not None:
             changes[key] = new
@@ -220,6 +224,8 @@ def duplicate(board: Board, ids: Iterable[str], dx: int, dy: int) -> Changes:
             new = replace(new, id=new_id("trc"))
         elif isinstance(new, Via):
             new = replace(new, id=new_id("via"))
+        elif isinstance(new, Zone):
+            new = replace(new, id=new_id("zon"))
         else:
             continue
         changes[new.id] = new
@@ -232,7 +238,7 @@ def delete(board: Board, ids: Iterable[str]) -> Changes:
         obj = board.objects.get(key)
         if isinstance(obj, Net):
             changes.update(delete_net(board, key))
-        elif isinstance(obj, (Component, Trace, Via, Outline)):
+        elif isinstance(obj, (Component, Trace, Via, Outline, Zone)):
             changes[key] = None
     return changes
 
@@ -252,6 +258,37 @@ def set_outline(points: Iterable[Point]) -> Changes:
 def rectangle(a: Point, b: Point) -> tuple[Point, ...]:
     x0, y0, x1, y1 = bbox_of((a, b))
     return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+
+# -- copper zones --------------------------------------------------------------
+
+
+def _usable_zone(points: Iterable[Point]) -> tuple[Point, ...]:
+    polygon = tuple(points)
+    if problem := polygon_problem(polygon):
+        raise OperationError(f"This is not a usable zone: {problem}")
+    return polygon
+
+
+def add_zone(points: Iterable[Point], layer: Layer, net: str | None) -> tuple[str, Changes]:
+    zone = Zone(new_id("zon"), layer, _usable_zone(points), net)
+    return zone.id, {zone.id: zone}
+
+
+def set_corners(board: Board, key: str, points: Iterable[Point]) -> Changes:
+    """New corners for the outline or a zone."""
+    zone = board.objects[key]
+    if isinstance(zone, Zone):
+        return {key: replace(zone, points=_usable_zone(points))}
+    return set_outline(points)
+
+
+def board_zone(board: Board, layer: Layer, net: str | None) -> tuple[str, Changes]:
+    """A zone over the whole board, as for a ground plane."""
+    outline = board.outline
+    if outline is None:
+        raise OperationError("Draw the board outline first")
+    return add_zone(outline.points, layer, net)
 
 
 # -- nets ----------------------------------------------------------------------
@@ -283,7 +320,7 @@ def _replace_net(board: Board, old: str, new: str | None) -> Changes:
     for key, obj in board.objects.items():
         if old not in net_refs(obj):
             continue
-        if isinstance(obj, (Trace, Via)):
+        if isinstance(obj, (Trace, Via, Zone)):
             changes[key] = replace(obj, net=new)
         elif isinstance(obj, Component):
             pairs = tuple((num, new if net == old else net) for num, net in obj.pad_nets)
@@ -389,7 +426,7 @@ def set_net(board: Board, ids: Iterable[str], net_id: str | None) -> Changes:
     changes: Changes = {}
     for key in ids:
         obj = board.objects.get(key)
-        if isinstance(obj, (Trace, Via)):
+        if isinstance(obj, (Trace, Via, Zone)):
             changes[key] = replace(obj, net=net_id)
     return changes
 

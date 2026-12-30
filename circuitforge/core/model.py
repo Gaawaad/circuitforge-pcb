@@ -17,12 +17,17 @@ from enum import StrEnum
 from typing import Any
 
 from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points
+from .lettering import text_strokes, text_width
+from .output_settings import OUTPUT_ID, OutputSettings
 from .rules import INHERIT, RULES_ID, DesignRules, NetLimits
 
 INFO_ID = "info"
 OUTLINE_ID = "outline"
 #: Line width of footprint silkscreen.
 SILK_WIDTH = 150_000
+#: Height of the reference on the silkscreen, and its distance from the part.
+LABEL_HEIGHT = 1_000_000
+LABEL_GAP = 200_000
 
 
 class Layer(StrEnum):
@@ -52,6 +57,17 @@ class PadKind(StrEnum):
     THROUGH = "through"  # plated hole, copper on both layers
     SMD = "smd"  # copper on the component's side only
     HOLE = "hole"  # unplated mounting hole, no copper
+
+
+class LabelPlace(StrEnum):
+    """Where a part's reference is printed."""
+
+    ABOVE = "above"
+    BELOW = "below"
+    LEFT = "left"
+    RIGHT = "right"
+    CENTER = "center"
+    HIDDEN = "hidden"
 
 
 def new_id(prefix: str) -> str:
@@ -150,6 +166,7 @@ class Component:
     pad_nets: tuple[tuple[str, str], ...] = ()
     #: Id of the schematic symbol this part belongs to; None for parts that only exist on the board.
     symbol: str | None = None
+    label: LabelPlace = LabelPlace.ABOVE
 
     def net_of(self, number: str) -> str | None:
         return dict(self.pad_nets).get(number)
@@ -187,7 +204,42 @@ class Via:
         return Shape((self.position,), self.diameter // 2)
 
 
-BoardObject = BoardInfo | DesignRules | Net | Outline | Component | Trace | Via
+class PadConnection(StrEnum):
+    """How a zone joins the pads of its own net."""
+
+    THERMAL = "thermal"  # by thin spokes, which makes soldering easier
+    THERMAL_HOLES = "holes"  # spokes for through-hole pads only
+    SOLID = "solid"
+
+
+class Islands(StrEnum):
+    """What happens to parts of a zone that reach no pad, via or trace of its net."""
+
+    REMOVE = "remove"
+    KEEP = "keep"
+
+
+@dataclass(frozen=True, slots=True)
+class Zone:
+    """An area to be filled with copper. The filling itself is always worked out anew."""
+
+    id: str
+    layer: Layer
+    points: tuple[Point, ...]
+    net: str | None = None
+    clearance: int = 250_000
+    min_width: int = 200_000
+    connection: PadConnection = PadConnection.THERMAL
+    thermal_gap: int = 300_000
+    spoke_width: int = 400_000
+    islands: Islands = Islands.REMOVE
+    #: Zones with a higher number are filled first; others keep away from them.
+    priority: int = 0
+
+
+BoardObject = BoardInfo | DesignRules | OutputSettings | Net | Outline | Component | Trace | Via | Zone
+#: Objects that describe the project rather than something on the board.
+SETTINGS = (BoardInfo, DesignRules, OutputSettings)
 #: Object id -> new value, or None to delete it.
 Changes = dict[str, "BoardObject | None"]
 
@@ -252,6 +304,27 @@ def place_silk(comp: Component) -> tuple[Shape, ...]:
     return tuple(strokes)
 
 
+def place_label(comp: Component, box: BBox) -> tuple[Shape, ...]:
+    """The reference as silkscreen strokes. It always reads upright, whatever the part's rotation."""
+    if comp.label is LabelPlace.HIDDEN or not comp.ref:
+        return ()
+    x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    up = LABEL_HEIGHT // 2 + LABEL_GAP
+    aside = text_width(comp.ref, LABEL_HEIGHT) // 2 + LABEL_GAP
+    at = {
+        LabelPlace.ABOVE: (x, box[3] + up),
+        LabelPlace.BELOW: (x, box[1] - up),
+        LabelPlace.LEFT: (box[0] - aside, y),
+        LabelPlace.RIGHT: (box[2] + aside, y),
+        LabelPlace.CENTER: (x, y),
+    }[comp.label]
+    return tuple(
+        Shape((a, b), SILK_WIDTH // 2)
+        for line in text_strokes(comp.ref, LABEL_HEIGHT, at, comp.side is Layer.BOTTOM)
+        for a, b in zip(line, line[1:], strict=False)
+    )
+
+
 class IntegrityError(ValueError):
     """An edit would leave the board inconsistent."""
 
@@ -295,10 +368,15 @@ class Board(ObjectStore):
     revision: int = 0
     _pads: dict[str, tuple[Component, tuple[Pad, ...]]] = field(default_factory=dict, repr=False, compare=False)
     _silk: dict[str, tuple[Component, tuple[Shape, ...]]] = field(default_factory=dict, repr=False, compare=False)
+    _labels: dict[str, tuple[Component, tuple[Shape, ...]]] = field(default_factory=dict, repr=False, compare=False)
+
+    #: (revision, fillings by zone id), kept by :func:`zones.fill_board`
+    fills: Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.objects.setdefault(INFO_ID, BoardInfo())
         self.objects.setdefault(RULES_ID, DesignRules())
+        self.objects.setdefault(OUTPUT_ID, OutputSettings())
 
     # -- typed access -----------------------------------------------------
 
@@ -313,6 +391,12 @@ class Board(ObjectStore):
         rules = self.objects[RULES_ID]
         assert isinstance(rules, DesignRules)
         return rules
+
+    @property
+    def output(self) -> OutputSettings:
+        output = self.objects[OUTPUT_ID]
+        assert isinstance(output, OutputSettings)
+        return output
 
     def net_limits(self, net_id: str | None) -> NetLimits:
         """Limits in force for a net: its own, else its class's, else the board's."""
@@ -337,6 +421,10 @@ class Board(ObjectStore):
     @property
     def vias(self) -> list[Via]:
         return [o for o in self.objects.values() if isinstance(o, Via)]
+
+    @property
+    def zones(self) -> list[Zone]:
+        return [o for o in self.objects.values() if isinstance(o, Zone)]
 
     @property
     def nets(self) -> list[Net]:
@@ -367,6 +455,17 @@ class Board(ObjectStore):
         self._silk[comp.id] = (comp, strokes)
         return strokes
 
+    def label(self, comp: Component) -> tuple[Shape, ...]:
+        """The part's reference as printed on the board."""
+        cached = self._labels.get(comp.id)
+        if cached and cached[0] is comp:
+            return cached[1]
+        box = self.object_bbox(comp)
+        assert box
+        strokes = place_label(comp, box)
+        self._labels[comp.id] = (comp, strokes)
+        return strokes
+
     def all_pads(self) -> Iterable[Pad]:
         for comp in self.components:
             yield from self.pads(comp)
@@ -384,7 +483,7 @@ class Board(ObjectStore):
             return bbox_union(boxes)
         if isinstance(obj, (Trace, Via)):
             return obj.shape().bbox
-        if isinstance(obj, Outline):
+        if isinstance(obj, (Outline, Zone)):
             return bbox_of(obj.points)
         return None
 
@@ -397,8 +496,8 @@ class Board(ObjectStore):
     def _check(self, changes: Mapping[str, BoardObject | None]) -> None:
         if INFO_ID not in self.objects:
             raise IntegrityError("The board information cannot be deleted")
-        if RULES_ID not in self.objects:
-            raise IntegrityError("The design rules cannot be deleted")
+        if RULES_ID not in self.objects or OUTPUT_ID not in self.objects:
+            raise IntegrityError("The settings of the board cannot be deleted")
         for key, obj in changes.items():
             if obj is not None and obj.id != key:
                 raise IntegrityError(f"Object {obj.id} was stored under {key}")
@@ -422,7 +521,7 @@ class Board(ObjectStore):
 
 
 def net_refs(obj: BoardObject) -> list[str]:
-    if isinstance(obj, (Trace, Via)):
+    if isinstance(obj, (Trace, Via, Zone)):
         return [obj.net] if obj.net else []
     if isinstance(obj, Component):
         return [net for _, net in obj.pad_nets]

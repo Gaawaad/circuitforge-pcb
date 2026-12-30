@@ -101,6 +101,32 @@ RULES = {
             "Anything beyond the outline is cut off. Move it inside, or change the outline.",
         ),
         Rule(
+            "zone-net",
+            "Copper zone without a net",
+            W,
+            "Copper that is connected to nothing can pick up noise. Choose the net it belongs to, usually ground.",
+        ),
+        Rule(
+            "zone-empty",
+            "Copper zone has no copper",
+            W,
+            "Nothing of it is left after clearances and isolated parts are taken away. Check its net, its place and "
+            "its settings.",
+        ),
+        Rule(
+            "zone-island",
+            "Isolated part of a copper zone",
+            W,
+            "This copper reaches nothing on its net. Join it with a via, or let the zone remove isolated parts.",
+        ),
+        Rule(
+            "zone-spokes",
+            "Pad is joined to its zone by a single spoke",
+            W,
+            "One spoke may be too thin for the current and break easily. Make room around the pad, or use wider "
+            "spokes or a solid connection.",
+        ),
+        Rule(
             "outline-missing",
             "No board outline",
             W,

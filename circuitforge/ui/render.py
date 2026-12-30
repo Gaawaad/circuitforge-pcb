@@ -8,8 +8,24 @@ from dataclasses import dataclass
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPainterPathStroker, QPen, QPolygonF, QTransform
 
-from ..core.geometry import BBox, Point, Shape, bbox_of, bbox_overlap
-from ..core.model import SILK_WIDTH, Board, BoardObject, Component, Layer, Outline, Pad, PadKind, Trace, Via, place_pads
+from ..core.geometry import BBox, Point, Shape, bbox_of, bbox_overlap, bbox_union
+from ..core.model import (
+    SILK_WIDTH,
+    Board,
+    BoardObject,
+    Component,
+    LabelPlace,
+    Layer,
+    Outline,
+    Pad,
+    PadKind,
+    Trace,
+    Via,
+    Zone,
+    place_label,
+    place_pads,
+)
+from ..core.zones import Piece, ZoneFill
 from .theme import Palette
 
 NM = 1e-6  # nanometres to the millimetres used while painting
@@ -92,11 +108,28 @@ def shape_path(shape: Shape) -> QPainterPath:
     return outline.united(path).simplified() if len(shape.points) > 2 else outline.simplified()
 
 
+def piece_path(piece: Piece) -> QPainterPath:
+    path = QPainterPath()
+    for ring in piece.rings():
+        path.addPolygon(polygon(ring))
+        path.closeSubpath()
+    return path
+
+
+def strokes_path(strokes: Iterable[Shape]) -> QPainterPath:
+    path = QPainterPath()
+    for s in strokes:
+        path.moveTo(qpoint(s.points[0]))
+        path.lineTo(qpoint(s.points[-1]))
+    return path
+
+
 @dataclass(slots=True)
 class _PartGraphics:
     source: Component
     pads: list[tuple[Pad, QPainterPath]]
     silk: QPainterPath
+    label: QPainterPath
     courtyard: QPolygonF
     box: BBox
 
@@ -105,6 +138,7 @@ class Renderer:
     def __init__(self, palette: Palette) -> None:
         self.palette = palette
         self._parts: dict[str, _PartGraphics] = {}
+        self._fills: dict[str, tuple[ZoneFill, QPainterPath]] = {}
 
     def part(self, comp: Component) -> _PartGraphics:
         cached = self._parts.get(comp.id)
@@ -118,13 +152,26 @@ class Renderer:
                 silk.addPolygon(polygon(comp.to_board(p) for p in s.points))
         pads = [(p, shape_path(p.shape)) for p in place_pads(comp)]
         yard = comp.courtyard()
-        graphics = _PartGraphics(comp, pads, silk, polygon(yard), bbox_of(yard))
+        outer = bbox_union([p.shape.bbox for p, _ in pads] + [bbox_of(yard)]) or bbox_of(yard)
+        label = strokes_path(place_label(comp, outer))
+        graphics = _PartGraphics(comp, pads, silk, label, polygon(yard), bbox_of(yard))
         self._parts[comp.id] = graphics
         return graphics
 
     def forget_missing(self, board: Board) -> None:
         for key in [k for k in self._parts if k not in board.objects]:
             del self._parts[key]
+        self._fills = {k: v for k, v in self._fills.items() if k in board.objects}
+
+    def _fill_path(self, fill: ZoneFill) -> QPainterPath:
+        cached = self._fills.get(fill.zone.id)
+        if cached and cached[0] is fill:
+            return cached[1]
+        path = QPainterPath()
+        for piece in fill.pieces:
+            path.addPath(piece_path(piece))
+        self._fills[fill.zone.id] = (fill, path)
+        return path
 
     # -- painting ---------------------------------------------------------
 
@@ -180,9 +227,11 @@ class Renderer:
         clip: BBox,
         highlight: str | None = None,
         net_names: dict[str, str] | None = None,
+        fills: dict[str, ZoneFill] | None = None,
     ) -> None:
         """Draw objects in layer order: far copper, active copper, holes, silkscreen, outline."""
         parts, traces, vias, outline = [], [], [], None
+        zones: list[Zone] = []
         for obj in objects:
             if isinstance(obj, Component):
                 g = self.part(obj)
@@ -202,6 +251,9 @@ class Renderer:
                 x, y, r = *obj.position, obj.diameter
                 if bbox_overlap((x - r, y - r, x + r, y + r), clip):
                     vias.append(obj)
+            elif isinstance(obj, Zone):
+                if visible["zones"]:
+                    zones.append(obj)
             elif isinstance(obj, Outline):
                 outline = obj
 
@@ -221,6 +273,11 @@ class Renderer:
                 continue
             base = self.palette.layer(layer.value)
             base.setAlphaF(0.92 if layer is active else 0.7)
+            for zone in zones:
+                if zone.layer is layer and fills and zone.id in fills:
+                    copper = QColor(base)
+                    copper.setAlphaF(0.42 if layer is active else 0.3)
+                    p.fillPath(self._fill_path(fills[zone.id]), tint(copper, zone.net))
             groups: dict[tuple[int, bool], list[QLineF]] = {}
             for t in traces:
                 if t.layer is layer:
@@ -275,13 +332,19 @@ class Renderer:
                 for g in parts:
                     if g.source.side is side:
                         p.drawPath(g.silk)
+                        p.drawPath(g.label)
+        for zone in zones:
+            if visible[zone.layer.value]:
+                line = tint(self.palette.layer("zones"), zone.net)
+                p.setPen(self._cosmetic(line, 1.4, Qt.PenStyle.DashLine))
+                p.drawPolygon(polygon(zone.points))
         if outline and visible["outline"]:
             p.setPen(self._cosmetic(self.palette.layer("outline"), 2))
             p.drawPolygon(polygon(outline.points))
         p.restore()
 
         if visible["text"]:
-            self._draw_names(p, view, parts)
+            self._draw_values(p, view, parts)
         if net_names is not None:
             self._draw_pad_labels(p, view, parts, net_names, visible)
 
@@ -291,7 +354,7 @@ class Renderer:
         pen.setCosmetic(True)
         return pen
 
-    def _draw_names(self, p: QPainter, view: View, parts: list[_PartGraphics]) -> None:
+    def _draw_values(self, p: QPainter, view: View, parts: list[_PartGraphics]) -> None:
         size = min(view.pixels(1_100_000), 40)
         if size < 6:
             return
@@ -302,24 +365,17 @@ class Renderer:
         color = self.palette.layer("text")
         faded = QColor(color)
         faded.setAlphaF(0.6)
+        p.setPen(faded)
         for g in parts:
-            x0, y0, x1, y1 = g.box
-            if not any(pad.kind is not PadKind.HOLE for pad, _ in g.pads):
+            if not g.source.value or not any(pad.kind is not PadKind.HOLE for pad, _ in g.pads):
                 continue
-            above, below = view.to_screen(((x0 + x1) / 2, y1)), view.to_screen(((x0 + x1) / 2, y0))
-            p.setPen(color)
-            p.drawText(
-                QRectF(above.x() - 200, above.y() - size * 1.35, 400, size * 1.3),
-                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
-                g.source.ref,
-            )
-            if g.source.value:
-                p.setPen(faded)
-                p.drawText(
-                    QRectF(below.x() - 200, below.y(), 400, size * 1.3),
-                    Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
-                    g.source.value,
-                )
+            x0, y0, x1, y1 = g.box
+            # On the side where the reference is not.
+            above = g.source.label is LabelPlace.BELOW
+            at = view.to_screen(((x0 + x1) / 2, y1 if above else y0))
+            side = Qt.AlignmentFlag.AlignBottom if above else Qt.AlignmentFlag.AlignTop
+            box = QRectF(at.x() - 200, at.y() - (size * 1.3 if above else 0), 400, size * 1.3)
+            p.drawText(box, Qt.AlignmentFlag.AlignHCenter | side, g.source.value)
         p.restore()
 
     def _draw_pad_labels(
@@ -363,13 +419,13 @@ class Renderer:
                     p.drawPath(path)
             elif isinstance(obj, (Trace, Via)):
                 p.drawPath(shape_path(obj.shape()))
-            elif isinstance(obj, Outline):
+            elif isinstance(obj, (Outline, Zone)):
                 p.setPen(self._cosmetic(line, 3))
                 p.drawPolygon(polygon(obj.points))
                 p.setPen(self._cosmetic(line, 1.6))
         p.restore()
         for obj in objects:
-            if isinstance(obj, Outline):
+            if isinstance(obj, (Outline, Zone)):
                 p.save()
                 p.setPen(QPen(line, 1.5))
                 p.setBrush(QColor(self.palette.theme.accent))

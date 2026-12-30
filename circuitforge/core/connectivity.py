@@ -1,7 +1,7 @@
 """Copper connectivity: what is joined, what still needs routing, what is shorted.
 
 Two pieces of copper are joined when they share a layer and their outlines
-touch. Plated holes and vias are present on both layers.
+touch. A filled zone joins everything on its net that it touches. Plated holes and vias are present on both layers.
 
 Copper without a net (typically a trace drawn before nets were assigned)
 belongs electrically to whatever it touches. Each connected island of such
@@ -14,7 +14,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from .geometry import Point, Shape, dist, near_pairs
-from .model import Board, Layer, PadKind
+from .model import Board, Layer, PadKind, Zone
+from .zones import Piece, ZoneFill, fill_board
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +50,14 @@ class Contact:
     location: Point
 
 
+@dataclass(frozen=True, slots=True)
+class Area:
+    """One piece of a filled zone."""
+
+    zone: Zone
+    piece: Piece
+
+
 @dataclass(slots=True)
 class NetStatus:
     pads: int = 0
@@ -66,6 +75,10 @@ class Connectivity:
     near: list[tuple[int, int, float]] = field(default_factory=list)
     #: What each item is electrically part of: a net id, or a name for its island of unassigned copper.
     identity: list[str] = field(default_factory=list)
+    fills: dict[str, ZoneFill] = field(default_factory=dict)
+    areas: list[Area] = field(default_factory=list)
+    #: (item, area) for copper that a zone of the same net covers or touches.
+    covered: list[tuple[int, int]] = field(default_factory=list)
 
 
 class _Union:
@@ -160,7 +173,20 @@ def analyse(board: Board, reach: int = 0) -> Connectivity:
             result.shorts.append(_contact((a.net, b.net), [a, b], _contact_point(a, b)))
 
     # 3. Clusters of each net, and the shortest links that would join them.
-    joined = _Union(len(items))
+    result.fills = fill_board(board)
+    result.areas = [Area(f.zone, piece) for f in result.fills.values() for piece in f.pieces]
+    for k, area in enumerate(result.areas):
+        for i, item in enumerate(items):
+            if (
+                area.zone.net is not None
+                and effective[i] == area.zone.net
+                and area.zone.layer in item.layers
+                and area.piece.touches(item.shape)
+            ):
+                result.covered.append((i, k))
+    joined = _Union(len(items) + len(result.areas))
+    for i, k in result.covered:
+        joined.join(i, len(items) + k)
     for i, j in pairs:
         if effective[i] is not None and effective[i] == effective[j]:
             joined.join(i, j)

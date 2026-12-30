@@ -37,11 +37,15 @@ from ..core.model import (
     BoardInfo,
     Component,
     FootprintDef,
+    Islands,
+    LabelPlace,
     Layer,
     Outline,
+    PadConnection,
     PadKind,
     Trace,
     Via,
+    Zone,
     natural_key,
 )
 from ..core.report import values
@@ -136,6 +140,9 @@ class ExplorerPanel(QTreeWidget):
         for layer in Layer:
             count = [t for t in copper if t.layer is layer]
             length = sum(dist(t.start, t.end) for t in count)
+            for zone in (z for z in board.zones if z.layer is layer):
+                name = board.net_name(zone.net) if zone.net else "no net"
+                add(node, zone.id, f"Zone on {layer.label.lower()} ({name})")
             add(node, f"layer:{layer.value}", f"{layer.label}: {plural(len(count), 'trace')}, {self.state.fmt(length)}")
         root.setExpanded(True)
         for key in self._open:
@@ -565,6 +572,21 @@ class FormPanel(QScrollArea):
         return table
 
 
+LABEL_PLACES = {
+    "Above": LabelPlace.ABOVE,
+    "Below": LabelPlace.BELOW,
+    "Left": LabelPlace.LEFT,
+    "Right": LabelPlace.RIGHT,
+    "In the middle": LabelPlace.CENTER,
+    "Not printed": LabelPlace.HIDDEN,
+}
+PAD_CONNECTIONS = {
+    "Thermal spokes": PadConnection.THERMAL,
+    "Spokes on holes only": PadConnection.THERMAL_HOLES,
+    "Solid": PadConnection.SOLID,
+}
+
+
 class PropertiesPanel(FormPanel):
     """Edits the selected objects, or the board when nothing is selected."""
 
@@ -572,8 +594,14 @@ class PropertiesPanel(FormPanel):
         super().__init__(
             state, (state.boardChanged, state.selectionChanged, state.optionsChanged, state.projectChanged)
         )
+        state.analysisChanged.connect(self._filled)
 
-    def _edit(self, label: str, obj, **changes) -> None:
+    def _filled(self) -> None:
+        """The amount of copper in a zone is only known after the analysis."""
+        if any(isinstance(self.state.board.objects.get(k), Zone) for k in self.state.selection):
+            self._timer.start()
+
+    def _edit(self, label: str, obj, /, **changes) -> None:
         current = self.state.board.objects.get(obj.id)
         if current is not None:
             self.state.run(label, {obj.id: replace(current, **changes)})
@@ -597,6 +625,9 @@ class PropertiesPanel(FormPanel):
                 self._via(obj)
             elif isinstance(obj, Outline):
                 self._outline(obj)
+            elif isinstance(obj, Zone):
+                self._copper([obj])
+                self._zone(obj)
         else:
             self._several(objects)
 
@@ -619,6 +650,7 @@ class PropertiesPanel(FormPanel):
                     (self.state.board.nets, "net"),
                     (self.state.board.traces, "trace"),
                     (self.state.board.vias, "via"),
+                    (self.state.board.zones, "zone"),
                 )
             ),
         )
@@ -694,6 +726,12 @@ class PropertiesPanel(FormPanel):
             comp.side,
             lambda side: side is not comp.side and state.run("Flip", lambda: ops.flip(state.board, [comp.id])),
         )
+        self._choice(
+            "Printed name",
+            LABEL_PLACES,
+            comp.label,
+            lambda place: self._edit("Move printed name", comp, label=place),
+        )
         numbers = comp.footprint.pad_numbers
         if not numbers:
             return
@@ -720,12 +758,12 @@ class PropertiesPanel(FormPanel):
         self.state.run("Assign net", lambda: ops.assign_pads(self.state.board, [(comp_id, number)], net))
         self._timer.start()
 
-    def _copper(self, objects: list[Trace | Via]) -> None:
+    def _copper(self, objects: list[Trace | Via | Zone]) -> None:
         state = self.state
         ids = [o.id for o in objects]
         traces = [o for o in objects if isinstance(o, Trace)]
         if len(objects) == 1:
-            self._heading("Trace" if traces else "Via")
+            self._heading({Trace: "Trace", Via: "Via", Zone: "Copper zone"}[type(objects[0])])
         nets = {o.net for o in objects}
         combo = NetCombo(state, next(iter(nets)), mixed=len(nets) > 1)
         combo.setObjectName("Net")
@@ -777,10 +815,46 @@ class PropertiesPanel(FormPanel):
             "Y", y, lambda v: state.run("Move", lambda: ops.move(state.board, [via.id], 0, v - y, state.follow))
         )
 
+    def _zone(self, zone: Zone) -> None:
+        def change(name: str) -> Callable[[object], None]:
+            return lambda value: self._edit("Change zone", zone, **{name: value})
+
+        self._choice("Layer", {layer.label: layer for layer in Layer}, zone.layer, change("layer"))
+        self._length("Clearance", zone.clearance, change("clearance"), 0)
+        self._length("Thinnest copper", zone.min_width, change("min_width"), 1000)
+        self._choice("Pads", PAD_CONNECTIONS, zone.connection, change("connection"))
+        if zone.connection is not PadConnection.SOLID:
+            self._length("Thermal gap", zone.thermal_gap, change("thermal_gap"), 1000)
+            self._length("Spoke width", zone.spoke_width, change("spoke_width"), 1000)
+        self._choice(
+            "Isolated parts", {"Remove": Islands.REMOVE, "Keep": Islands.KEEP}, zone.islands, change("islands")
+        )
+
+        def rank(text: str) -> None:
+            if text.strip().lstrip("-").isdecimal() and abs(int(text)) <= 1000:
+                self._edit("Change zone", zone, priority=int(text))
+            else:
+                self.state.message.emit(f"“{text}” is not a whole number up to 1000", True)
+            self._timer.start()
+
+        self._text("Priority", str(zone.priority), rank).setToolTip(
+            "Where zones overlap, the one with the higher number is filled first"
+        )
+        fill = self.state.fills.get(zone.id)
+        if fill:
+            text = f"{fill.area / 1e12:.1f} mm² in {plural(len(fill.pieces), 'piece')}" if fill.pieces else "Empty"
+            self._info("Copper", text)
+
     def _several(self, objects: list) -> None:
         counts = [
             (sum(isinstance(o, kind) for o in objects), name)
-            for kind, name in ((Component, "component"), (Trace, "trace"), (Via, "via"), (Outline, "outline"))
+            for kind, name in (
+                (Component, "component"),
+                (Trace, "trace"),
+                (Via, "via"),
+                (Zone, "zone"),
+                (Outline, "outline"),
+            )
         ]
         detail = ", ".join(plural(n, name) for n, name in counts if n)
         self._heading(f"{len(objects)} objects selected", detail)
