@@ -12,7 +12,7 @@ from circuitforge.ui.import_report import ImportReportDialog, report_html
 @pytest.fixture
 def source(tmp_path):
     parts = pf.parts_list([divider()], {"R1": "RES40", "R2": "RES40"})
-    return pf.write(tmp_path / "Lamp <1>.pdsprj", pf.schematic({"RES": pf.TWO_PINS}, [divider()]), parts, make_board())
+    return pf.write(tmp_path / "Lamp &amp; 1.pdsprj", pf.schematic({"RES": pf.TWO_PINS}, [divider()]), parts, make_board())
 
 
 def test_a_proteus_file_opens_as_a_new_unsaved_project(ui, source, tmp_path, monkeypatch):  # noqa: F811
@@ -20,11 +20,11 @@ def test_a_proteus_file_opens_as_a_new_unsaved_project(ui, source, tmp_path, mon
     monkeypatch.setattr("circuitforge.ui.main_window.QFileDialog.getOpenFileName", lambda *_a: (str(source), ""))
     ui.w.actions_["import"].trigger()
     ui.settle()
-    assert ui.state.path is None and ui.state.dirty and ui.state.display_name == "Lamp <1>"
+    assert ui.state.path is None and ui.state.dirty and ui.state.display_name == "Lamp &amp; 1"
     assert {"R1", "R2"} <= {c.ref for c in ui.board.components}
     assert not [i for i in ui.state.sheet.erc.issues if "library" in i.text]
     (report,) = ui.w.findChildren(ImportReportDialog)
-    assert "Lamp <1>.pdsprj" in report.text.toPlainText() and "8.13" in report.text.toPlainText()
+    assert "Lamp &amp; 1.pdsprj" in report.text.toPlainText() and "8.13" in report.text.toPlainText()
     report.close()
 
     revision = ui.board.revision
