@@ -1,0 +1,424 @@
+"""Turns the relevant part of a design into plain data for the assistant.
+
+Only what is needed is included, always in the same readable form, so that the
+user can look at exactly what would be sent. File names, the title and the
+author never are.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any
+
+from ..core.checks import CheckResult, Issue, Rule
+from ..core.connectivity import Connectivity, analyse
+from ..core.drc import reach_for, run_drc
+from ..core.drc_rules import RULES as BOARD_RULES
+from ..core.erc import RULES as SHEET_RULES
+from ..core.erc import run_erc
+from ..core.geometry import Point, bbox_of, dist
+from ..core.model import Board, Component, Net, Trace, Via, Zone, natural_key
+from ..core.netlist import Netlist, build_netlist
+from ..core.rules import LIMIT_LABELS, NET_LIMITS
+from ..core.schematic import Schematic, Symbol
+
+
+class Scope(StrEnum):
+    AUTO = "auto"
+    SELECTION = "selection"
+    SCHEMATIC = "schematic"
+    BOARD = "board"
+    ALL = "all"
+
+
+@dataclass(slots=True)
+class Design:
+    """The open project as the assistant may see it."""
+
+    board: Board
+    schematic: Schematic
+    selected_parts: set[str] = field(default_factory=set)  # references
+    selected_nets: set[str] = field(default_factory=set)  # names
+    conn: Connectivity | None = None
+    drc: CheckResult | None = None
+    erc: CheckResult | None = None
+    netlist: Netlist | None = None
+
+    def complete(self) -> Design:
+        """Work out whatever was not handed over."""
+        if self.conn is None:
+            self.conn = analyse(self.board, reach_for(self.board))
+        if self.drc is None:
+            self.drc = run_drc(self.board, self.conn)
+        if self.netlist is None:
+            self.netlist = build_netlist(self.schematic)
+        if self.erc is None:
+            self.erc = run_erc(self.schematic, self.netlist)
+        return self
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    """Something in the design that an answer can point at."""
+
+    kind: str  # "part", "net" or "problem"
+    name: str
+    issue: Issue | None = None
+    on_board: bool = True
+
+
+@dataclass(slots=True)
+class Context:
+    data: dict[str, Any]
+    targets: dict[str, Target]
+    left_out: list[str]
+
+    @property
+    def text(self) -> str:
+        return _dump(self.data)
+
+    @property
+    def summary(self) -> str:
+        """What is in it, for people."""
+        counts = [
+            (len(self.data.get("parts", ())), "part"),
+            (len(self.data.get("nets", ())), "net"),
+            (len(self.data.get("traces", ())), "trace"),
+            (len(self.data.get("problems", ())), "reported problem"),
+        ]
+        said = [f"{n} {noun}{'' if n == 1 else 's'}" for n, noun in counts if n]
+        return ", ".join(said) or "no design data"
+
+    def find(self, name: str) -> Target | None:
+        folded = name.strip().strip("“”\"'`").casefold()
+        for prefix in ("", "net ", "part ", "problem ", "pin ", "pad "):
+            if folded.startswith(prefix) and (found := self.targets.get(folded.removeprefix(prefix))):
+                return found
+        # "U1.4" and "U1 pin 4" belong to U1.
+        head = folded.replace(".", " ").split(" ")[0]
+        found = self.targets.get(head)
+        return found if found and found.kind == "part" and head != folded else None
+
+
+def issue_ids(design: Design) -> dict[str, tuple[Issue, Rule, bool]]:
+    """Short names for the problems both checks report: E1 for the schematic, D1 for the board."""
+    assert design.erc and design.drc
+    found = {f"E{n}": (i, SHEET_RULES[i.code], False) for n, i in enumerate(design.erc.issues, 1)}
+    found |= {f"D{n}": (i, BOARD_RULES[i.code], True) for n, i in enumerate(design.drc.issues, 1)}
+    return found
+
+
+def build_context(design: Design, scope: Scope, limit: int, focus: Issue | None = None) -> Context:
+    """Collect the data for ``scope`` in at most about ``limit`` characters."""
+    design.complete()
+    view = _View(design)
+    if focus is not None:
+        refs, nets = view.around(focus)
+        geometry, sheet = focus.code in BOARD_RULES, focus.code in SHEET_RULES
+    elif scope is Scope.SELECTION or (scope is Scope.AUTO and (design.selected_parts or design.selected_nets)):
+        refs, nets = view.with_neighbours(design.selected_parts, design.selected_nets)
+        geometry = sheet = True
+    else:
+        refs, nets = set(view.refs), set(view.nets)
+        geometry = scope in (Scope.BOARD, Scope.ALL)
+        sheet = scope is not Scope.BOARD
+    whole = refs >= set(view.refs)
+    data: dict[str, Any] = {"units": "mm, degrees; x grows right, y grows up"}
+    if design.selected_parts or design.selected_nets:
+        data["selected"] = sorted(design.selected_parts | design.selected_nets, key=natural_key)
+    if not whole:
+        data["note"] = f"This is a part of the design, which has {len(view.refs)} parts and {len(view.nets)} nets."
+    if scope is not Scope.SCHEMATIC or focus:
+        data["board"] = view.board_facts()
+        data["rules"] = view.rules(nets)
+    data["parts"] = [view.part(r, place=scope is not Scope.SCHEMATIC, sheet=sheet) for r in view.refs if r in refs]
+    data["nets"] = {n: view.net(n, geometry or scope is Scope.AUTO, refs) for n in view.nets if n in nets}
+    if geometry:
+        data["traces"] = view.traces(nets)
+    data["problems"] = view.problems(refs, nets, whole, scope, focus)
+    left_out = _shorten(data, limit)
+    if left_out:
+        data["left_out"] = left_out
+    return Context(data, view.targets(), left_out)
+
+
+def _dump(data: Any) -> str:
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def _mm(nm: float) -> float:
+    return round(nm / 1e6, 3)
+
+
+def _at(p: Point) -> list[float]:
+    return [_mm(p[0]), _mm(p[1])]
+
+
+def _shorten(data: dict[str, Any], limit: int) -> list[str]:
+    """Leave out details, the least important first, until the rest fits. Says what is missing."""
+    left_out: list[str] = []
+
+    def fits() -> bool:
+        return len(_dump(data)) <= limit
+
+    def drop_keys(items: Iterable[dict[str, Any]], *keys: str) -> None:
+        for item in items:
+            for key in keys:
+                item.pop(key, None)
+
+    def cut(key: str, noun: str, least: int) -> None:
+        values = data.get(key)
+        if not values:
+            return
+        keep, total = len(values), len(values)
+        rows = list(values.items()) if isinstance(values, dict) else list(values)
+        while keep > least and not fits():
+            keep = max(least, keep * 3 // 4)
+            data[key] = dict(rows[:keep]) if isinstance(values, dict) else rows[:keep]
+        if keep < total:
+            left_out.append(f"{total - keep} of {total} {noun}")
+
+    steps: list[tuple[Callable[[], None], str]] = [
+        (lambda: data.pop("traces", None), "the path of each trace"),
+        (lambda: drop_keys(data["parts"], "properties", "size"), "sizes and extra properties of parts"),
+        (lambda: drop_keys(data["nets"].values(), "limits", "length", "vias"), "lengths and limits of nets"),
+    ]
+    for action, what in steps:
+        if fits():
+            return left_out
+        before = len(_dump(data))
+        action()
+        if len(_dump(data)) < before:
+            left_out.append(what)
+    cut("problems", "reported problems", 10)
+    cut("nets", "nets", 10)
+    cut("parts", "parts", 5)
+    cut("problems", "further reported problems", 1)
+    return left_out
+
+
+class _View:
+    def __init__(self, design: Design) -> None:
+        self.design, self.board = design, design.board
+        self.symbols: dict[str, Symbol] = {s.ref: s for s in design.schematic.parts}
+        self.parts: dict[str, Component] = {c.ref: c for c in self.board.components}
+        self.refs = sorted({*self.symbols, *self.parts}, key=natural_key)
+        assert design.netlist
+        self.sheet_nets = {n.name: n for n in design.netlist.nets if n.name and (len(n.pins) > 1 or n.named)}
+        self.board_nets: dict[str, Net] = {n.name: n for n in self.board.nets}
+        self.nets = sorted({*self.sheet_nets, *self.board_nets}, key=natural_key)
+        self.ids = issue_ids(design)
+        self.pads: dict[str, list[str]] = defaultdict(list)  # net name -> "U1.4"
+        for pad in self.board.all_pads():
+            if pad.net:
+                self.pads[self.board.net_name(pad.net)].append(pad.label)
+        for name, net in self.sheet_nets.items():
+            self.pads[name] += [p.label for p in net.pins]
+        for name, labels in self.pads.items():
+            self.pads[name] = sorted(set(labels), key=natural_key)
+        self.copper: dict[str, list[Trace | Via | Zone]] = defaultdict(list)
+        copper: list[Trace | Via | Zone] = [*self.board.traces, *self.board.vias, *self.board.zones]
+        for obj in copper:
+            self.copper[self.board.net_name(obj.net)].append(obj)
+
+    # -- choosing ---------------------------------------------------------
+
+    def nets_of(self, ref: str) -> set[str]:
+        return {n for n, pads in self.pads.items() if any(p.rpartition(".")[0] == ref for p in pads)}
+
+    def parts_on(self, net: str) -> set[str]:
+        return {p.rpartition(".")[0] for p in self.pads.get(net, ())}
+
+    def with_neighbours(self, refs: set[str], nets: set[str]) -> tuple[set[str], set[str]]:
+        """The chosen things, their nets, and the parts those lead to. Large nets such as ground lead nowhere."""
+        nets = set(nets)
+        for ref in refs:
+            nets |= self.nets_of(ref)
+        found = set(refs)
+        for net in nets:
+            on = self.parts_on(net)
+            if len(on) <= 8:
+                found |= on
+        return found, nets
+
+    def around(self, issue: Issue) -> tuple[set[str], set[str]]:
+        refs, nets = set(), set()
+        for key in issue.objects:
+            obj = self.board.objects.get(key) or self.design.schematic.objects.get(key)
+            if isinstance(obj, (Component, Symbol)) and obj.ref:
+                refs.add(obj.ref)
+            elif isinstance(obj, Net):
+                nets.add(obj.name)
+            elif isinstance(obj, (Trace, Via, Zone)) and obj.net:
+                nets.add(self.board.net_name(obj.net))
+            elif obj and self.design.netlist and (net := self.design.netlist.by_object.get(key)) and net.name:
+                nets.add(net.name)
+        return self.with_neighbours(refs, nets)
+
+    # -- describing -------------------------------------------------------
+
+    def board_facts(self) -> dict[str, Any]:
+        board, facts = self.board, {"copper_layers": ["top", "bottom"], "thickness": _mm(self.board.output.thickness)}
+        if board.outline:
+            x0, y0, x1, y1 = bbox_of(board.outline.points)
+            facts["from"], facts["to"] = _at((x0, y0)), _at((x1, y1))
+            if not board.outline.is_rectangle and len(board.outline.points) <= 60:
+                facts["corners"] = [_at(p) for p in board.outline.points]
+        else:
+            facts["outline"] = "not drawn yet"
+        if zones := board.zones:
+            facts["zones"] = [{"net": board.net_name(z.net), "layer": z.layer.value} for z in zones]
+        return facts
+
+    def rules(self, nets: set[str]) -> dict[str, Any]:
+        rules = self.board.rules
+        found: dict[str, Any] = {LIMIT_LABELS[k]: _mm(getattr(rules.limits, k)) for k in LIMIT_LABELS}
+        used = {n.net_class for name, n in self.board_nets.items() if name in nets}
+        if classes := [c for c in rules.classes if c.id in used]:
+            found["net_classes"] = {c.name: self._limits(c.limits) for c in classes}
+        return found
+
+    @staticmethod
+    def _limits(limits: Any) -> dict[str, float]:
+        return {LIMIT_LABELS[k]: _mm(v) for k in NET_LIMITS if (v := getattr(limits, k)) is not None}
+
+    def part(self, ref: str, place: bool, sheet: bool) -> dict[str, Any]:
+        symbol, comp = self.symbols.get(ref), self.parts.get(ref)
+        found: dict[str, Any] = {"ref": ref, "value": (symbol or comp).value or "not given"}  # type: ignore[union-attr]
+        if symbol:
+            found["kind"] = symbol.symbol.description or symbol.symbol.name
+            if symbol.properties and sheet:
+                found["properties"] = dict(symbol.properties)
+        elif comp:
+            found["kind"] = comp.footprint.description
+        found["footprint"] = comp.footprint.name if comp else (symbol.footprint if symbol else None) or "not chosen"
+        if comp and place:
+            x0, y0, x1, y1 = bbox_of(comp.courtyard())
+            found |= {"at": _at(comp.position), "rotation": comp.rotation, "side": comp.side.value}
+            found["size"] = [_mm(x1 - x0), _mm(y1 - y0)]
+        elif not comp and place:
+            found["at"] = "not on the board yet"
+        found["pins"] = self._pins(symbol, comp)
+        return found
+
+    def _pins(self, symbol: Symbol | None, comp: Component | None) -> list[str]:
+        """For example "4 RESET (input): VCC"."""
+        rows = []
+        if symbol:
+            assert self.design.netlist
+            for pin in symbol.symbol.pins:
+                net = self.design.netlist.by_pin.get((symbol.id, pin.number))
+                joined = net is not None and (net.named or len(net.pins) > 1)
+                name = f" {pin.name}" if pin.name and pin.name != pin.number else ""
+                where = net.name if net and joined else "marked as unused" if net and net.marks else "open"
+                rows.append((pin.number, f"{pin.number}{name} ({pin.type.value}): {where}"))
+        elif comp:
+            names = {p.number: p.name for p in comp.footprint.pads}
+            for number in comp.footprint.pad_numbers:
+                name = f" {names[number]}" if names.get(number) else ""
+                net_id = comp.net_of(number)
+                rows.append((number, f"{number}{name}: {self.board.net_name(net_id) if net_id else 'open'}"))
+        return [text for _, text in sorted(rows, key=lambda r: natural_key(r[0]))]
+
+    def net(self, name: str, geometry: bool, refs: set[str]) -> dict[str, Any]:
+        found: dict[str, Any] = {}
+        # The connections of the parts in the list are given there.
+        if others := [p for p in self.pads.get(name, ()) if p.rpartition(".")[0] not in refs]:
+            found["also_on"] = others if len(others) <= 20 else [*others[:20], f"and {len(others) - 20} more"]
+        net = self.board_nets.get(name)
+        if net is None or not geometry:
+            return found
+        copper = self.copper.get(name, [])
+        traces = [o for o in copper if isinstance(o, Trace)]
+        if traces:
+            widths = sorted({_mm(t.width) for t in traces})
+            found["trace_widths"] = widths
+            found["length"] = _mm(sum(dist(t.start, t.end) for t in traces))
+            found["layers"] = sorted({t.layer.value for t in traces})
+        if vias := sum(isinstance(o, Via) for o in copper):
+            found["vias"] = vias
+        if any(isinstance(o, Zone) for o in copper):
+            found["zone"] = True
+        assert self.design.conn
+        status = self.design.conn.nets.get(net.id)
+        if status and status.missing:
+            found["missing_connections"] = status.missing
+        if limits := self._limits(net.limits):
+            found["limits"] = limits
+        if klass := next((c.name for c in self.board.rules.classes if c.id == net.net_class), None):
+            found["net_class"] = klass
+        return found
+
+    def traces(self, nets: set[str]) -> list[str]:
+        """For example "GND bottom 0.6: 1.2,3 to 5,3"."""
+        rows = []
+        for name in self.nets:
+            if name in nets:
+                for t in self.copper.get(name, ()):
+                    if isinstance(t, Trace):
+                        (ax, ay), (bx, by) = _at(t.start), _at(t.end)
+                        rows.append(f"{name} {t.layer.value} {_mm(t.width):g}: {ax:g},{ay:g} to {bx:g},{by:g}")
+                    elif isinstance(t, Via):
+                        x, y = _at(t.position)
+                        rows.append(f"{name} via {_mm(t.diameter):g}/{_mm(t.drill):g}: {x:g},{y:g}")
+        return rows
+
+    def problems(
+        self, refs: set[str], nets: set[str], whole: bool, scope: Scope, focus: Issue | None
+    ) -> list[dict[str, Any]]:
+        rows = []
+        for key, (issue, rule, on_board) in self.ids.items():
+            if focus is not None and issue is not focus and issue.key != focus.key:
+                continue
+            if focus is None:
+                if (scope is Scope.SCHEMATIC and on_board) or (scope is Scope.BOARD and not on_board):
+                    continue
+                if not whole:
+                    near_refs, near_nets = self.around(issue) if not issue.objects else self._named(issue)
+                    if not (near_refs & refs or near_nets & nets):
+                        continue
+            rows.append(self.problem(key, issue, rule, on_board, explain=focus is not None))
+        return rows
+
+    def _named(self, issue: Issue) -> tuple[set[str], set[str]]:
+        found = [self.board.objects.get(k) or self.design.schematic.objects.get(k) for k in issue.objects]
+        refs = {o.ref for o in found if isinstance(o, (Component, Symbol))}
+        nets = {o.name for o in found if isinstance(o, Net)}
+        nets |= {self.board.net_name(o.net) for o in found if isinstance(o, (Trace, Via, Zone)) and o.net}
+        return refs, nets
+
+    def problem(self, key: str, issue: Issue, rule: Rule, on_board: bool, explain: bool) -> dict[str, Any]:
+        found: dict[str, Any] = {
+            "id": key,
+            "check": "design rules" if on_board else "electrical rules",
+            "rule": rule.title,
+            "severity": issue.severity.value,
+            "text": issue.text,
+        }
+        refs, nets = self._named(issue)
+        if refs or nets:
+            found["objects"] = [*sorted(refs, key=natural_key), *sorted(nets, key=natural_key)]
+        if issue.location and on_board:
+            found["at"] = _at(issue.location)
+        for name, length, words in (
+            ("measured", issue.measured, issue.found),
+            ("required", issue.required, issue.needed),
+        ):
+            if length is not None:
+                found[name] = _mm(length)
+            elif words:
+                found[name] = words
+        if explain and rule.explanation:
+            found["about_the_rule"] = rule.explanation
+        return found
+
+    def targets(self) -> dict[str, Target]:
+        found = {n.casefold(): Target("net", n, on_board=n in self.board_nets) for n in self.nets}
+        found |= {r.casefold(): Target("part", r, on_board=r in self.parts) for r in self.refs}
+        for key, (issue, _, on_board) in self.ids.items():
+            found.setdefault(key.casefold(), Target("problem", key, issue, on_board))
+        return found

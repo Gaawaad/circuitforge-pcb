@@ -1,0 +1,517 @@
+"""The assistant panel: a conversation about the open design."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from html import escape
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..ai.answers import Answer, Change, Finding
+from ..ai.context import Context, Design, Scope, Target, build_context
+from ..ai.prompts import Exchange, Result, Task, ask, messages
+from ..ai.providers import PROVIDERS, AIError, Connection, Message, Trouble, connect
+from ..core.checks import Issue, Severity
+from ..core.drc_rules import RULES as BOARD_RULES
+from ..core.erc import RULES as SHEET_RULES
+from ..core.model import Component
+from ..core.report import values
+from .ai_dialogs import DataDialog, ProposalDialog
+from .ai_settings import AISettings, AISettingsDialog, Job
+from .widgets import ChoiceCombo, plural
+
+if TYPE_CHECKING:
+    from .main_window import MainWindow
+
+SCOPES: dict[str, object] = {
+    "Automatic": Scope.AUTO,
+    "Selected parts": Scope.SELECTION,
+    "Schematic": Scope.SCHEMATIC,
+    "PCB": Scope.BOARD,
+    "Everything": Scope.ALL,
+}
+WELCOME = (
+    "Ask about your design, or use a button below. Examples:",
+    ("Review the selected circuit.", "Which traces may need wider copper?", "Why is this net still unrouted?"),
+)
+
+
+@dataclass(slots=True)
+class _Request:
+    """A question on its way."""
+
+    task: Task
+    question: str
+    context: Context
+    connection: Connection
+    messages: list[Message] = field(default_factory=list)
+
+
+class _Input(QPlainTextEdit):
+    """Enter sends, Shift+Enter starts a new line."""
+
+    def __init__(self, panel: AssistantPanel) -> None:
+        super().__init__()
+        self.panel = panel
+        self.setPlaceholderText("Ask about your design")
+        self.setTabChangesFocus(True)
+        self.setFixedHeight(64)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if enter and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self.panel.send_typed()
+        else:
+            super().keyPressEvent(event)
+
+
+class AssistantPanel(QWidget):
+    def __init__(self, window: MainWindow, ai: AISettings) -> None:
+        super().__init__()
+        self.window_, self.state, self.ai = window, window.state, ai
+        self.history: list[Exchange] = []
+        self._blocks: list[str] = []
+        self._targets: list[Target] = []  # what the links in the conversation lead to
+        self._proposals: list[list[Change]] = []
+        self._allowed: set[tuple[str, str]] = set()  # (provider, address) that may get this project
+        self._job: Job | None = None
+        self._design: object = self.state.sheet.design
+
+        self.service = QLabel()
+        self.service.setProperty("role", "muted")
+        settings = QPushButton("AI settings…")
+        settings.clicked.connect(self.edit_settings)
+        self.clear_button = QPushButton("Clear")
+        self.clear_button.setToolTip("Forget this conversation")
+        self.clear_button.clicked.connect(self.clear)
+        top = QHBoxLayout()
+        top.addWidget(self.service, 1)
+        top.addWidget(self.clear_button)
+        top.addWidget(settings)
+        self.view = QTextBrowser()
+        self.view.setOpenLinks(False)
+        self.view.setOpenExternalLinks(False)
+        self.view.anchorClicked.connect(self._link)
+        self.quick: dict[str, QPushButton] = {}
+        quick = QHBoxLayout()
+        for key, text, tip, slot in (
+            ("explain", "Explain problem", "Explain the problem selected in the Messages panel", self.explain_selected),
+            ("schematic", "Review schematic", "Look for likely mistakes in the circuit", self.review_schematic),
+            ("layout", "Review PCB", "Suggest improvements to placement and traces", self.review_layout),
+        ):
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _c=False, s=slot: s())
+            quick.addWidget(button)
+            self.quick[key] = button
+        self.scope = ChoiceCombo(SCOPES, Scope.AUTO)
+        self.scope.setToolTip(
+            "Which part of the design goes with a question. Automatic takes the selected parts, or an overview."
+        )
+        self.show_data = QPushButton("View data…")
+        self.show_data.setToolTip("See exactly what would be sent")
+        self.show_data.clicked.connect(self.view_data)
+        data = QHBoxLayout()
+        label = QLabel("Data")
+        label.setProperty("role", "muted")
+        data.addWidget(label)
+        data.addWidget(self.scope, 1)
+        data.addWidget(self.show_data)
+        self.input = _Input(self)
+        self.send_button = QPushButton("Send")
+        self.send_button.clicked.connect(self._send_or_stop)
+        entry = QHBoxLayout()
+        entry.addWidget(self.input, 1)
+        entry.addWidget(self.send_button, 0, Qt.AlignmentFlag.AlignBottom)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 6, 8, 8)
+        layout.addLayout(top)
+        layout.addWidget(self.view, 1)
+        layout.addLayout(quick)
+        layout.addLayout(data)
+        layout.addLayout(entry)
+        self.setMinimumWidth(300)
+        self.ai.changed.connect(self._show_service)
+        self.state.projectChanged.connect(self._project_changed)
+        self._show_service()
+        self.rebuild()
+
+    # -- what the user can ask --------------------------------------------
+
+    def send_typed(self) -> None:
+        text = self.input.toPlainText().strip()
+        if text and not self._job and self._ask(Task.CHAT, text, self._scope()):
+            self.input.clear()
+
+    def explain_selected(self) -> None:
+        row = self.window_.active.messages.current()
+        if row and row.issue:
+            self.explain(row.issue)
+        else:
+            self._note("Select a problem in the Messages panel first.")
+
+    def explain(self, issue: Issue) -> None:
+        if not self._job:
+            self._ask(Task.EXPLAIN, f"Explain this problem: {issue.text}", Scope.AUTO, issue)
+
+    def review_schematic(self) -> None:
+        if self.state.sheet.design.empty:
+            self._note("The schematic is empty, so there is nothing to review.")
+        elif not self._job:
+            self._ask(Task.SCHEMATIC, "Review the schematic.", Scope.SCHEMATIC)
+
+    def review_layout(self) -> None:
+        self.window_.show_workspace("pcb")  # also brings the latest schematic changes
+        if not self.state.board.components:
+            self._note("The PCB has no parts yet, so there is nothing to review.")
+        elif not self._job:
+            self._ask(Task.LAYOUT, "Review the PCB layout.", Scope.BOARD)
+
+    def _scope(self) -> Scope:
+        value = self.scope.value
+        return value if isinstance(value, Scope) else Scope.AUTO
+
+    # -- sending ----------------------------------------------------------
+
+    def design(self) -> Design:
+        state, sheet = self.state, self.state.sheet
+        if not state.drc_current:
+            state.check_now()
+        sheet.check_now()
+        board_active = self.window_.active is self.window_.pcb
+        if board_active:
+            refs = {c.ref for c in state.selected(Component)}
+            nets = {state.board.net_name(o.net) for o in state.selected_copper() if o.net}
+        else:
+            refs = {s.ref for s in sheet.selected_symbols() if s.ref and not s.symbol.power}
+            found = (sheet.netlist.by_object.get(k) for k in sheet.selection)
+            nets = {n.name for n in found if n and n.name}
+        return Design(state.board, sheet.design, refs, nets, state.conn, state.drc, sheet.erc, sheet.netlist)
+
+    def _request(self, task: Task, question: str, scope: Scope, focus: Issue | None = None) -> _Request:
+        provider = self.ai.provider
+        context = build_context(self.design(), scope, self.ai.data_limit(provider), focus)
+        request = _Request(task, question, context, self.ai.connection(provider))
+        request.messages = messages(task, question, context, self.history)
+        return request
+
+    def _ask(self, task: Task, question: str, scope: Scope, focus: Issue | None = None) -> bool:
+        """Returns False when nothing was sent for a reason that keeps the question in place."""
+        provider = self.ai.provider
+        if focus:
+            self._add(_user(question))
+            self._add(self._facts(focus))
+        if not provider:
+            if focus:
+                self._note("Connect an AI service in the AI settings for a longer explanation.")
+            else:
+                self._note("No AI service is connected. Choose one in the AI settings. Everything else works without.")
+            return False
+        if scope is Scope.SELECTION:
+            now = self.design()
+            if not now.selected_parts and not now.selected_nets:
+                self._note("Select parts, wires or traces first, or choose other data.")
+                return False
+        request = self._request(task, question, scope, focus)
+        connection = request.connection
+        if self.ai.local_only and not connection.local:
+            self._note("The AI settings do not allow sending design data to other computers.")
+            return False
+        info = PROVIDERS[provider].info
+        receiver = (provider, connection.address)
+        if not connection.local and receiver not in self._allowed:
+            name = info.name if connection.address == info.url else f"{info.name} at {connection.address}"
+            dialog = DataDialog(request.context, request.messages, name, True, self.window_)
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                self._note("Nothing was sent.")
+                return False
+            if dialog.remember.isChecked():
+                self._allowed.add(receiver)
+        if not focus:
+            self._add(_user(question))
+        service = connect(connection, self.ai.transport)
+        self._job = job = Job(lambda: ask(service, request.messages, request.context), self)
+        job.done.connect(lambda result: self._answered(job, request, result))
+        job.failed.connect(lambda error: self._failed(job, error))
+        self._busy(True)
+        job.start()
+        return True
+
+    def _send_or_stop(self) -> None:
+        if self._job:
+            self._drop_job()
+            self._note("Stopped waiting. The service may still count the question.")
+        else:
+            self.send_typed()
+
+    def _drop_job(self) -> None:
+        if self._job:
+            self._job.abandon()
+            self._job = None
+        self._busy(False)
+
+    def _busy(self, on: bool) -> None:
+        self.send_button.setText("Stop" if on else "Send")
+        for button in self.quick.values():
+            button.setEnabled(not on)
+        self.rebuild()
+
+    def _failed(self, job: Job, error: AIError) -> None:
+        if job is not self._job:
+            return
+        self._drop_job()
+        links = error.trouble in (Trouble.KEY, Trouble.MODEL, Trouble.SETTINGS, Trouble.TOO_LARGE, Trouble.TIMEOUT)
+        more = ' <a href="cf:settings">AI settings</a>' if links else ""
+        self._add(f'<p style="color:{self._theme.error}">{escape(str(error))}{more}</p>')
+
+    def _answered(self, job: Job, request: _Request, result: Result) -> None:
+        if job is not self._job:
+            return
+        self._drop_job()
+        self.ai.count(request.connection.provider, result.usage)
+        self.history.append(Exchange(request.question, _short(result.answer)))
+        self._add(self._answer(result, request))
+
+    # -- the conversation -------------------------------------------------
+
+    @property
+    def _theme(self):
+        return self.window_.colors.theme
+
+    def _add(self, html: str) -> None:
+        self._blocks.append(html)
+        self.rebuild()
+
+    def _note(self, text: str) -> None:
+        self._add(f'<p style="color:{self._theme.muted}">{escape(text)}</p>')
+
+    def rebuild(self) -> None:
+        blocks = self._blocks
+        if not blocks:
+            head, examples = WELCOME
+            items = "".join(f"<li>{escape(e)}</li>" for e in examples)
+            blocks = [f'<p style="color:{self._theme.muted}">{escape(head)}</p><ul>{items}</ul>']
+        waiting = f'<p style="color:{self._theme.muted}">Waiting for an answer…</p>' if self._job else ""
+        style = f"<style>a {{ color: {self._theme.accent}; }} li {{ margin-bottom: 3px; }}</style>"
+        if self._blocks:
+            blocks = [*blocks[:-1], '<a name="latest"></a>', blocks[-1]]
+        self.view.setHtml(style + "".join(blocks) + waiting)
+        bar = self.view.verticalScrollBar()
+        bar.setValue(bar.maximum() if self._blocks else 0)
+        if self._blocks and not self._job:
+            self.view.scrollToAnchor("latest")  # a long answer is read from its start
+        self.clear_button.setEnabled(bool(self._blocks))
+
+    def clear(self) -> None:
+        self._drop_job()
+        self._blocks, self.history, self._targets, self._proposals = [], [], [], []
+        self.rebuild()
+
+    def _project_changed(self) -> None:
+        # Also sent when the open project is saved under another name.
+        if self._design is not self.state.sheet.design:
+            self._design = self.state.sheet.design
+            self._allowed.clear()
+            self.clear()
+
+    def _facts(self, issue: Issue) -> str:
+        """What the rule check knows for certain, which needs no AI."""
+        rule = (BOARD_RULES if issue.code in BOARD_RULES else SHEET_RULES)[issue.code]
+        measured, required = values(issue, self.state.fmt)
+        rows = [("Rule", rule.title), ("Severity", issue.severity.value)]
+        if issue.location and issue.code in BOARD_RULES:
+            rows.append(("Where", f"{self.state.fmt(issue.location[0])}, {self.state.fmt(issue.location[1])}"))
+        rows += [(name, value) for name, value in (("Measured", measured), ("Required", required)) if value]
+        table = "".join(
+            f'<tr><td style="color:{self._theme.muted}; padding-right:10px">{escape(a)}</td><td>{escape(b)}</td></tr>'
+            for a, b in rows
+        )
+        where = self._target(Target("problem", "Show it", issue, issue.code in BOARD_RULES))
+        return f"<table>{table}</table><p>{escape(rule.explanation)} {where}</p>"
+
+    def _answer(self, result: Result, request: _Request) -> str:
+        answer, muted = result.answer, self._theme.muted
+        parts = [f"<p>{_rich(answer.reply)}</p>"] if answer.reply else []
+        parts += [self._finding(f) for f in answer.findings]
+        if answer.changes:
+            self._proposals.append(answer.changes)
+            link = f'<a href="cf:changes:{len(self._proposals) - 1}">Preview {plural(len(answer.changes), "proposed change")}…</a>'
+            parts.append(f"<p><b>{link}</b></p>")
+        notes = [f"Written by {request.connection.model}. AI can be wrong, so check before you rely on it."]
+        if not answer.checked:
+            notes.append("This answer came as plain text, so its form and the names in it were not checked.")
+        if request.task in (Task.SCHEMATIC, Task.LAYOUT, Task.EXPLAIN):
+            notes.append(self._still_reported())
+        if request.context.left_out:
+            notes.append(f"It did not see: {', '.join(request.context.left_out)}.")
+        usage = result.usage
+        if usage.sent is not None or usage.received is not None:
+            notes.append(f"{(usage.sent or 0) + (usage.received or 0):,} tokens used.")
+        if usage.left:
+            notes.append(f"Left: {usage.left}.")
+        parts.append(f'<p style="color:{muted}; font-size:small">{escape(" ".join(notes))}</p>')
+        return "".join(parts)
+
+    def _still_reported(self) -> str:
+        """The rule checks have the last word, whatever the answer says."""
+        issues = [*self.state.issues, *self.state.sheet.erc.issues]
+        errors = sum(i.severity is Severity.ERROR for i in issues)
+        warnings = sum(i.severity is Severity.WARNING for i in issues)
+        return f"The rule checks report {plural(errors, 'error')} and {plural(warnings, 'warning')}."
+
+    def _finding(self, finding: Finding) -> str:
+        muted = self._theme.muted
+        rows = [f"<p><b>{escape(finding.issue_type)}</b>"]
+        if finding.objects:
+            rows.append(" &nbsp;" + ", ".join(self._target(t) for t in finding.objects))
+        rows.append(f'<br><span style="color:{muted}">Confidence: {finding.confidence}</span></p>')
+        if finding.explanation:
+            rows.append(f"<p>{_rich(finding.explanation)}</p>")
+        if finding.causes:
+            rows.append(
+                "<p>Possible causes:</p><ul>" + "".join(f"<li>{_rich(c)}</li>" for c in finding.causes) + "</ul>"
+            )
+        if finding.suggested_action:
+            rows.append(f"<p>What to do: {_rich(finding.suggested_action)}</p>")
+        if finding.required_information:
+            needed = "".join(f"<li>{_rich(r)}</li>" for r in finding.required_information)
+            rows.append(f"<p>Needed to be sure:</p><ul>{needed}</ul>")
+        if finding.needs_engineer:
+            rows.append(f'<p style="color:{muted}">An engineer should verify this suggestion.</p>')
+        if finding.unknown:
+            names = ", ".join(finding.unknown)
+            rows.append(
+                f'<p style="color:{self._theme.warning}">It mentions things that are not in this design: {escape(names)}.</p>'
+            )
+        return "".join(rows)
+
+    def _target(self, target: Target) -> str:
+        self._targets.append(target)
+        return f'<a href="cf:show:{len(self._targets) - 1}">{escape(target.name)}</a>'
+
+    # -- links ------------------------------------------------------------
+
+    def _link(self, url: QUrl) -> None:
+        """Only links made here work; an answer cannot contain any."""
+        match url.toString().split(":"):
+            case ["cf", "settings"]:
+                self.edit_settings()
+            case ["cf", "show", number] if number.isdecimal() and int(number) < len(self._targets):
+                self.show_target(self._targets[int(number)])
+            case ["cf", "changes", number] if number.isdecimal() and int(number) < len(self._proposals):
+                self.preview(self._proposals[int(number)])
+
+    def show_target(self, target: Target) -> None:
+        window, state = self.window_, self.state
+        if target.issue:
+            workspace = window.pcb if target.on_board else window.sheet
+            window.show_workspace(workspace.key, carry_selection=False)
+            workspace.show_issue(target.issue)
+            return
+        # Prefer the side the user is looking at.
+        if window.active is window.sheet and self._show_on_sheet(target):
+            return
+        if target.on_board:
+            window.show_workspace("pcb", carry_selection=False)
+            if target.kind == "part":
+                ids = [c.id for c in state.board.components if c.ref == target.name]
+            else:
+                net = state.board.net_by_name(target.name)
+                ids = [o.id for o in (*state.board.traces, *state.board.vias) if net and o.net == net.id]
+                state.set_highlight(net.id if net else None)
+            state.select(ids)
+            if ids:
+                window.pcb.zoom_selection()
+            elif target.kind == "part":
+                state.message.emit(f"{target.name} is no longer on the board", True)
+            return
+        window.show_workspace("schematic", carry_selection=False)
+        self._show_on_sheet(target)
+
+    def _show_on_sheet(self, target: Target) -> bool:
+        sheet = self.state.sheet
+        if target.kind == "part":
+            ids = {s.id for s in sheet.design.parts if s.ref == target.name}
+        else:
+            ids = next((n.owners() for n in sheet.netlist.nets if n.name == target.name), set())
+            sheet.set_highlight(target.name if ids else None)
+        if ids:
+            sheet.select(ids)
+            self.window_.sheet.zoom_selection()
+        return bool(ids)
+
+    def preview(self, changes: list[Change]) -> None:
+        dialog = ProposalDialog(self.state, self.window_.colors, changes, self.window_)
+        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.plan.empty:
+            return
+        plan, state = dialog.plan, self.state
+        done = bool(plan.sheet) and state.sheet.run("Apply AI proposal", plan.sheet)
+        if plan.board:
+            done = state.run("Apply AI proposal", plan.board) or done
+        if not done:
+            return
+        state.check_now()
+        if plan.board and not plan.sheet:
+            self.window_.show_workspace("pcb", carry_selection=False)
+        both = " on the Schematic and the PCB tab" if plan.board and plan.sheet else ""
+        self._note(f"The changes were applied and checked. Ctrl+Z{both} takes them back. {self._still_reported()}")
+
+    # -- settings and data ------------------------------------------------
+
+    def _show_service(self) -> None:
+        provider = self.ai.provider
+        if provider:
+            connection = self.ai.connection(provider, with_key=False)
+            text = f"{PROVIDERS[provider].info.name}: {connection.model or 'no model chosen'}"
+        else:
+            text = "Not connected"
+        self.service.setText(text)
+        self.service.setToolTip(text)
+        self.show_data.setEnabled(bool(provider))
+
+    def edit_settings(self) -> None:
+        dialog = AISettingsDialog(self.ai, self.window_)
+        if dialog.exec() == QDialog.DialogCode.Accepted and not dialog.lasting:
+            self._note(
+                "Your key could not be stored by the operating system. It is kept until you close the application."
+            )
+
+    def view_data(self) -> None:
+        if not self.ai.provider:
+            return
+        request = self._request(Task.CHAT, self.input.toPlainText().strip() or "(your question)", self._scope())
+        info = PROVIDERS[self.ai.provider].info
+        DataDialog(request.context, request.messages, info.name, False, self.window_).exec()
+
+
+def _user(text: str) -> str:
+    return f"<hr><p><b>{escape(text).replace(chr(10), '<br>')}</b></p>"
+
+
+def _rich(text: str) -> str:
+    """Escaped text with the little formatting models like to use. Never links or pictures."""
+    html = escape(text)
+    html = re.sub(r"\*\*(\S(?:[^*]*\S)?)\*\*", r"<b>\1</b>", html)
+    html = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", html)
+    return html.replace("\n", "<br>")
+
+
+def _short(answer: Answer) -> str:
+    """What the model is reminded of later."""
+    lines = [answer.reply] if answer.reply else []
+    lines += [f"- {f.issue_type}: {f.suggested_action or f.explanation}" for f in answer.findings]
+    text = "\n".join(lines)
+    return text if len(text) <= 1500 else text[:1499] + "…"

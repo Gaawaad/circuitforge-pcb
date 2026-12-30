@@ -67,7 +67,7 @@ Acceptance: a user can set limits for the board, for classes and for single nets
 | Older projects open | Done | `test_older_projects_get_the_generic_rules` |
 | Silkscreen of reference texts | Done in 1.3 | `test_lettering` |
 
-## Version 1.3: manufacturing and 3D (this version)
+## Version 1.3: manufacturing and 3D
 
 Acceptance: a user can fill ground zones, check the board, look at it in 3D, and export a package that independent programs read as the same board.
 
@@ -91,9 +91,22 @@ Acceptance: a user can fill ground zones, check the board, look at it in 3D, and
 
 | Version | Scope |
 | --- | --- |
-| 2.0 (next) | Optional AI assistant: Groq, Gemini, NVIDIA and local Ollama models, with previews before any change |
-| 2.1 | Engineering calculators, placement proposals, assisted routing |
+| 2.1 (next) | Engineering calculators, placement proposals, assisted routing |
 | 2.2 | Simulation with ngspice |
+| 2.3 (proposed) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
+| 2.4 (proposed) | Assistant as an agent: work through a task in several steps, and learn from corrections |
 | 3.0 | Multilayer boards, differential pairs, library editors, variants, KiCad exchange |
+
+### Notes from the user for later versions (2026-12-30)
+
+> we need ability to read and understand the documents and images and the notes and implement the circuits
+
+> ability to improve itself, learn something, act as an agent
+
+How this is understood:
+
+- **2.3, circuits from documents.** The user adds a PDF, a picture or a note. The assistant lists the parts and connections it found, says where each one comes from, and marks what it could not read. The draft is checked by the electrical rules and shown as a preview. Needs: pictures and files in `ai.providers.Message`, a model that accepts them, and changes that add symbols and wires in `ai.proposals`.
+- **2.4, agent.** The assistant plans a task, uses the program's own tools (rule checks, calculators, placement, routing, simulation), looks at the results and goes on. It comes after 2.1 to 2.3 because those are its tools. "Learning" means a list of preferences and corrections that the user can read, change and delete. It does not mean that the program changes its own code.
+- The rules of 2.0 stay: the rule checks have the last word, every change to the design is shown first and needs approval, and the user sees what is sent.
 
 Also planned: configurable shortcuts, project templates and a Windows installer.

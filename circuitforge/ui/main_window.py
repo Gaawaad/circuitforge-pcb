@@ -27,6 +27,8 @@ from ..core.example import build_example
 from ..core.model import BoardInfo
 from ..core.project import SUFFIX, Project, ProjectError
 from ..core.units import Unit
+from .ai_settings import AISettings
+from .assistant import AssistantPanel
 from .board_link import BoardLink
 from .board_workspace import BoardWorkspace
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
@@ -40,7 +42,7 @@ from .workspace import Workspace
 
 AUTOSAVE_SECONDS = 20
 FILE_FILTER = f"{APP_NAME} projects (*{SUFFIX});;All files (*)"
-LAYOUT_KEY = "window/state-1.1"  # changes when panels or toolbars are rearranged
+LAYOUT_KEY = "window/state-2.0"  # changes when panels or toolbars are rearranged
 
 
 class MainWindow(QMainWindow):
@@ -67,6 +69,8 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentWidget(self.pcb.canvas)
         self.setCentralWidget(self.tabs)
 
+        self.ai = AISettings(settings)
+        self.assistant = AssistantPanel(self, self.ai)
         self._build_status()
         self._build_docks()
         self._build_actions()
@@ -161,12 +165,15 @@ class MainWindow(QMainWindow):
             ("properties", "Properties", right),
             ("layers", "Layers", right),
             ("messages", "Messages", Qt.DockWidgetArea.BottomDockWidgetArea),
+            ("assistant", "Assistant", right),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(f"dock_{key}")
             if key in ("nets", "layers"):  # only of use for the PCB
                 dock.setWidget(getattr(self.pcb, key))
                 self.pcb.bars.append(dock)
+            elif key == "assistant":
+                dock.setWidget(self.assistant)
             else:
                 stack = QStackedWidget()
                 for workspace in self.workspaces.values():
@@ -176,6 +183,10 @@ class MainWindow(QMainWindow):
             self.addDockWidget(area, dock)
             self.docks[key] = dock
         self.tabifyDockWidget(self.docks["explorer"], self.docks["nets"])
+        # The assistant has the full height of a column of its own, opened when it is wanted.
+        self.splitDockWidget(self.docks["properties"], self.docks["assistant"], Qt.Orientation.Horizontal)
+        self.splitDockWidget(self.docks["properties"], self.docks["layers"], Qt.Orientation.Vertical)
+        self.docks["assistant"].hide()
         self.docks["explorer"].raise_()
         self.resizeDocks([self.docks["explorer"], self.docks["library"]], [260, 420], Qt.Orientation.Vertical)
         self.resizeDocks([self.docks["explorer"], self.docks["properties"]], [270, 290], Qt.Orientation.Horizontal)
@@ -296,6 +307,16 @@ class MainWindow(QMainWindow):
                 )
             )
         view.addAction(add("view3d", "&3D view", self.show_3d, "Ctrl+3", "view3d", "The finished board with its parts"))
+        view.addAction(
+            add(
+                "assistant",
+                "&Assistant",
+                self.show_assistant,
+                "Ctrl+4",
+                "assistant",
+                "Ask an AI service of your choice",
+            )
+        )
         view.addSeparator()
         grid = add("grid", "Show &grid", lambda on: self.state.set_visible("grid", on), "Shift+G", checkable=True)
         view.addAction(grid)
@@ -339,6 +360,18 @@ class MainWindow(QMainWindow):
         for workspace in (self.sheet, self.pcb):
             workspace.build(bar)
 
+        ai_menu = bar.addMenu("&Assistant")
+        ai_menu.addAction(self.actions_["assistant"])
+        ai_menu.addSeparator()
+        for key, text, slot in (
+            ("ai_explain", "&Explain the selected problem", self.assistant.explain_selected),
+            ("ai_schematic", "Review the &schematic", self.assistant.review_schematic),
+            ("ai_layout", "Review the &PCB", self.assistant.review_layout),
+        ):
+            ai_menu.addAction(add(key, text, lambda s=slot: self._ask_assistant(s)))
+        ai_menu.addSeparator()
+        ai_menu.addAction(add("ai_settings", "AI se&ttings…", self.assistant.edit_settings))
+
         help_ = bar.addMenu("&Help")
         help_.addAction(add("guide", "&Getting started", lambda: GuideDialog(self).show(), "F1"))
         help_.addAction(add("shortcuts", "&Keyboard shortcuts", self.show_shortcuts, "F2"))
@@ -353,6 +386,7 @@ class MainWindow(QMainWindow):
             ("rotate", "flip", "delete"),
             ("fit", "zoom_in", "zoom_out"),
             ("view3d", "export"),
+            ("assistant",),
         )
         for i, group in enumerate(groups):
             if i:
@@ -391,6 +425,9 @@ class MainWindow(QMainWindow):
             signal.connect(lambda: self.counts.setText(self.active.counts()))
         for workspace in self.workspaces.values():
             workspace.canvas.cursorMoved.connect(self._show_position)
+            workspace.messages.explainRequested.connect(
+                lambda issue: self._ask_assistant(lambda: self.assistant.explain(issue))
+            )
         self.tabs.currentChanged.connect(lambda i: self.show_workspace(list(self.workspaces)[i]))
 
     # -- keeping the window in step with the state ------------------------
@@ -453,6 +490,7 @@ class MainWindow(QMainWindow):
             workspace.canvas.restyle()
             workspace.messages.rebuild()
             workspace.library.preview.update()
+        self.assistant.rebuild()
         self.pcb.layers.sync()
 
     def log_error(self, text: str) -> None:
@@ -562,6 +600,23 @@ class MainWindow(QMainWindow):
 
     def save(self) -> bool:
         return self._save_to(self.state.path) if self.state.path else self.save_as()
+
+    def show_assistant(self) -> None:
+        self._open_assistant()
+        self.assistant.input.setFocus()
+
+    def _open_assistant(self) -> None:
+        dock, beside = self.docks["assistant"], self.docks["properties"]
+        opening = dock.isHidden()
+        width = beside.width()
+        dock.show()
+        dock.raise_()
+        if opening and not dock.isFloating():  # takes its room from the canvas, not from the panel beside it
+            self.resizeDocks([beside, dock], [width, 380], Qt.Orientation.Horizontal)
+
+    def _ask_assistant(self, question: Callable[[], None]) -> None:
+        self._open_assistant()
+        question()
 
     def show_3d(self) -> None:
         self.link.show_board()
@@ -722,6 +777,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue(LAYOUT_KEY, self._layout())
         self._timer.stop()
         self.recovery.close()
+        self.assistant.clear()
         if self._view3d is not None:
             self._view3d.view.closing()
             self._view3d.close()
