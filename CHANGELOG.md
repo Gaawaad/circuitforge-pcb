@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.0
+
+Adds an optional AI assistant. Everything else works as before without it.
+
+- Assistant panel (Ctrl+4) for questions about the design, explanations of reported problems, and reviews of the schematic and the PCB
+- Works with Groq, Google Gemini, NVIDIA (hosted or your own NIM server) and local models through Ollama, using your own account and choice of model
+- The data is shown before it goes to a cloud service. A setting forbids sending design data to other computers
+- Answers must follow a fixed form. Names that are not in the design are marked, and the rule checks have the last word
+- Proposed changes (moving or turning parts, values, trace widths) are shown as a picture with their effect on the rule checks, and are made only when you approve them. Each can be undone
+- Keys are kept in the credential storage of the operating system, never in projects, settings or logs
+- **Explain** in the Messages panel shows the exact facts of a problem, with or without a service
+- The arrangement of panels returns to its default once, to make room for the assistant
+
 ## 1.3.0
 
 Adds copper zones, manufacturing files and a 3D view.

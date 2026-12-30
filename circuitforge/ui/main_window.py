@@ -776,6 +776,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("window/geometry", self.saveGeometry())
         self.settings.setValue(LAYOUT_KEY, self._layout())
         self._timer.stop()
+        self.state.close()
         self.recovery.close()
         self.assistant.clear()
         if self._view3d is not None:

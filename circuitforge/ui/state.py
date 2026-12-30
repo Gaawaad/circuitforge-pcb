@@ -182,6 +182,11 @@ class AppState(QObject):
         """Check the whole board, also when live checking is off."""
         self.analyse_now(check=True)
 
+    def close(self) -> None:
+        """Forget postponed checks, which would report to a window that is gone."""
+        self._timer.stop()
+        self.sheet.close()
+
     def analyse_now(self, check: bool | None = None) -> None:
         """Recompute connectivity and, when live, the design rules. Large boards get a longer pause between runs."""
         self._timer.stop()

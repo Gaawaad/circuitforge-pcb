@@ -15,6 +15,12 @@ Open CASCADE Technology (the TK*.dll files, used through cascadio)
   GNU Lesser General Public License version 2.1 with an exception
   Source code: https://github.com/Open-Cascade-SAS/OCCT
 
+keyring, jaraco.classes, jaraco.context, jaraco.functools, more-itertools
+  MIT License  https://pypi.org/project/keyring/
+
+pywin32-ctypes
+  BSD 3-Clause License  https://pypi.org/project/pywin32-ctypes/
+
 Python
   Python Software Foundation License  https://docs.python.org/3/license.html
 

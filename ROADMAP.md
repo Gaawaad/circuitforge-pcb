@@ -87,26 +87,56 @@ Acceptance: a user can fill ground zones, check the board, look at it in 3D, and
 | Board boundary and collision checks | Done, using the box around a model | `test_colliding_parts`, `test_parts_past_the_edge_and_too_tall` |
 | A board made from the files | Open | |
 
+## Version 2.0: AI assistant (this version)
+
+Acceptance: a user can connect a service, see what is sent, ask for an explanation or a review, preview a proposed change, apply it and undo it. Without a service, everything else works as before.
+
+| Requirement | Status | Checked by |
+| --- | --- | --- |
+| The whole workflow above | Done | `test_the_version_2_workflow` |
+| Groq, Gemini, NVIDIA, Ollama behind one interface | Done with simulated servers | `test_a_question_reaches_every_service`, `test_lists_of_models` |
+| Used with a real account | Open | |
+| Settings: service, key, model, test, timeout, usage, local model | Done | `test_settings_are_kept_but_the_key_is_not_written`, `test_settings_problems` |
+| Clear messages for limits and failures | Done | `test_failures_are_explained`, `test_failures_are_shown_and_nothing_is_lost` |
+| Keys in the operating system's storage, never in files or logs | Done | `test_keys_are_kept_by_the_operating_system`, the start-up check of the Windows build |
+| Explain errors | Done | `test_explaining_a_problem_sends_only_what_surrounds_it`, `test_everything_works_without_a_service` |
+| Review schematic and layout, chat | Done | `test_the_version_2_workflow`, `test_earlier_questions_are_remembered_until_cleared` |
+| Only relevant data, shown before sending, local-only operation | Done | `test_a_selection_brings_its_neighbours_only`, `test_permission_is_asked_for_and_kept_per_project`, `test_local_only` |
+| Answers checked against a schema | Done | `test_answers_in_the_wrong_form_are_refused`, `test_text_from_a_model_stays_text` |
+| Preview, approval, undo, checks after changes | Done | `test_a_plan_leaves_the_design_alone_and_reports_the_effect`, `test_a_preview_shows_new_problems` |
+
 ## Later versions
 
 | Version | Scope |
 | --- | --- |
 | 2.1 (next) | Engineering calculators, placement proposals, assisted routing |
 | 2.2 | Simulation with ngspice |
-| 2.3 (proposed) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
-| 2.4 (proposed) | Assistant as an agent: work through a task in several steps, and learn from corrections |
-| 3.0 | Multilayer boards, differential pairs, library editors, variants, KiCad exchange |
+| 2.3 (proposed) | Open other projects, part 1: recognise files by their content, import KiCad projects, read Gerber and drill files |
+| 2.4 (proposed) | Open other projects, part 2: Altium, and Proteus as far as its closed format allows |
+| 2.5 (proposed) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
+| 2.6 (proposed) | Assistant as an agent: work through a task in several steps, and learn from corrections |
+| 3.0 | Multilayer boards, differential pairs, library editors, variants, KiCad export |
+| 3.x (proposed) | Further import formats, one at a time |
 
-### Notes from the user for later versions (2026-12-30)
+The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open: they do not depend on 2.1 or 2.2, except that the agent is more useful once it has calculators and simulation as tools.
+
+### Notes for 2.3 and 2.4: files of other programs
+
+The user has projects in Proteus, Altium Designer and KiCad, so these come first. [docs/file-formats.md](docs/file-formats.md) holds the full list of formats, with what can be expected of each.
+
+- **Recognising** looks at the content, not only at the name. `.brd`, `.sch`, `.pcb`, `.prj` and `.lib` are used by many programs.
+- **Importing** creates a new CircuitForge project and a report of everything that was changed, simplified or left out. The original file is never written to.
+- **Gerber and drill files** (CircuitForge writes them since 1.3) open as a picture of each layer to compare with the design. They hold shapes, not parts, so a board rebuilt from them is a guess and is marked as one.
+- Boards with more than two copper layers can be shown but not edited before 3.0.
+
+### Notes for 2.5 and 2.6: documents and an agent
 
 > we need ability to read and understand the documents and images and the notes and implement the circuits
 
 > ability to improve itself, learn something, act as an agent
 
-How this is understood:
-
-- **2.3, circuits from documents.** The user adds a PDF, a picture or a note. The assistant lists the parts and connections it found, says where each one comes from, and marks what it could not read. The draft is checked by the electrical rules and shown as a preview. Needs: pictures and files in `ai.providers.Message`, a model that accepts them, and changes that add symbols and wires in `ai.proposals`.
-- **2.4, agent.** The assistant plans a task, uses the program's own tools (rule checks, calculators, placement, routing, simulation), looks at the results and goes on. It comes after 2.1 to 2.3 because those are its tools. "Learning" means a list of preferences and corrections that the user can read, change and delete. It does not mean that the program changes its own code.
+- **Circuits from documents.** The user adds a PDF, a picture or a note. The assistant lists the parts and connections it found, says where each one comes from, and marks what it could not read. The draft is checked by the electrical rules and shown as a preview. Needs: pictures and files in `ai.providers.Message`, a model that accepts them, and changes that add symbols and wires in `ai.proposals`.
+- **Agent.** The assistant plans a task, uses the program's own tools (rule checks, calculators, placement, routing, simulation), looks at the results and goes on. "Learning" means a list of preferences and corrections that the user can read, change and delete. It does not mean that the program changes its own code.
 - The rules of 2.0 stay: the rule checks have the last word, every change to the design is shown first and needs approval, and the user sees what is sent.
 
 Also planned: configurable shortcuts, project templates and a Windows installer.

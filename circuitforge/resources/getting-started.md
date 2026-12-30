@@ -111,6 +111,20 @@ Press **Ctrl+Shift+E**. The dialog lists what is unfinished and writes:
 
 Before you order, open the ZIP in the board maker's online preview and compare it with the 3D view. Assembly services count part angles in different ways, so check the rotation of every part in their preview too. The **Placement** tab corrects them.
 
+## 11. Ask the assistant (optional)
+
+Press **Ctrl+4**. The assistant uses an AI service with your own account, or a model on your own computer.
+
+1. Choose **AI settings** and pick a service. **Get a key** opens the page where you make one. For Ollama, install it and get a model first; it needs no key.
+2. Choose **Load list**, pick a model, and try **Test connection**.
+3. Ask a question, or choose **Review schematic** or **Review PCB**. To ask about a few parts, select them first.
+
+Before design data goes to a service on the internet, a window shows exactly what will be sent. When the assistant proposes changes, open the preview: it shows the board before and after, and what the rules check says. Nothing changes until you choose **Apply**, and **Ctrl+Z** takes it back.
+
+**Explain** in the Messages panel tells you what a problem means, also without a service.
+
+The assistant can be wrong. The rule checks are exact; its opinions are not.
+
 ## Working without a schematic
 
 You can also build a board directly. On the **PCB** tab, place footprints from the Library panel, press **C** and click two pads that belong together. The Nets panel renames nets. Press **B** or **P** to draw a rectangular or free board outline.
@@ -118,7 +132,7 @@ You can also build a board directly. On the **PCB** tab, place footprints from t
 ## Good to know
 
 - Wires and traces attached to a part follow it when it moves. Turn this off under **Edit > Traces and wires follow moved parts**.
-- **Ctrl+1** shows the schematic and **Ctrl+2** the PCB. The same parts stay selected.
+- **Ctrl+1** shows the schematic and **Ctrl+2** the PCB, **Ctrl+3** the 3D view and **Ctrl+4** the assistant. The same parts stay selected.
 - Drag a selection box to the right to select what is fully inside it, or to the left to select everything it touches.
 - Click the same spot again to reach an object underneath.
 - **H** highlights a net, **G** and **U** change the PCB grid and units, **M** measures on the PCB, and **F2** lists all shortcuts.

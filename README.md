@@ -1,8 +1,8 @@
 # CircuitForge
 
-A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection.
+A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection. An optional AI assistant can use a service of your choice.
 
-Version 1.3 covers the path from a circuit to manufacturing files: draw the schematic, check it, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic.
+Version 2.0 covers the path from a circuit to manufacturing files: draw the schematic, check it, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -12,11 +12,15 @@ Version 1.3 covers the path from a circuit to manufacturing files: draw the sche
 
 ![The example board in 3D](docs/screenshot-3d.png)
 
+![The assistant panel with a made-up sample answer](docs/screenshot-assistant.png)
+
+*The answer in this picture is a made-up sample, not the output of a real model.*
+
 ![Design rule violations after a careless change](docs/screenshot-checks.png)
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-1.3.0.exe`. The same program is also available as `CircuitForge-1.3.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-2.0.0.exe`. The same program is also available as `CircuitForge-2.0.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -29,7 +33,7 @@ python -m circuitforge
 
 On first start, choose **Open the example board**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 1.3
+## What works in 2.0
 
 | Area | Features |
 | --- | --- |
@@ -47,13 +51,27 @@ On first start, choose **Open the example board**, or press **F1** for the [gett
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | Mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
+| AI assistant (optional) | Questions, explanations and reviews with Groq, Google Gemini, NVIDIA or a local Ollama model; a view of exactly what is sent; a local-only setting; proposed changes with a before and after picture and their effect on the rule checks, made only when you approve |
 | Reports | The check results as a web page or a CSV table |
 | Editing | Undo and redo, multi-selection, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
 | View | Zoom, pan, fit, grid and snapping, mm and mil, measuring, layer visibility and colours, dark and light themes |
 
 Press **F2** in the application for all shortcuts.
 
+## The AI assistant and your data
+
+- Nothing is sent until you choose a service in **Assistant > AI settings** and ask something. Before design data goes to another computer, a window shows all of it.
+- The data holds parts, connections, positions, rules and reported problems. It never holds file names, the title or the author. Values, net names and properties that you wrote are part of it.
+- With Ollama on your own computer, nothing leaves it. **Never send design data to other computers** makes sure of that.
+- Services have their own terms, limits and prices. On Google Gemini's unpaid tier, Google may use what you send to improve its products and people may read it (terms read on 2026-12-30).
+- Keys are stored in the Windows Credential Manager, the macOS Keychain or the Linux Secret Service. Without one of these, a key is forgotten when you close the application.
+
 ## Known limitations
+
+- **The assistant can be wrong**, also when it sounds certain. It sees an extract of the design as text, not datasheets or pictures. Treat its answers as hints for an engineer.
+- The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
+- The assistant cannot draw wires, add parts or route traces. It can propose to move or turn parts, and to change values and trace widths.
+- Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 
 - The design rules check covers geometry only. It does not know how much current a trace carries, how hot it gets, or whether a signal arrives cleanly.
 - The checks do not cover slots, solder mask openings or castellated edges.

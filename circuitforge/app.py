@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import ssl
 import sys
 import traceback
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths, Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import APP_NAME, __version__
+from .ai.keys import KeyStore
 from .core.meshes import can_read_step
 from .core.package import Choice, make_files
 from .ui.documents import DOCUMENTS
@@ -94,6 +96,14 @@ def _smoke_test(app: QApplication, window: MainWindow, picture: Path | None) -> 
     settle()
     sheet = window.state.sheet
     results["schematic"] = not window.sheet.canvas.grab().isNull() and bool(sheet.design.wires) and not sheet.erc.issues
+    window.show_assistant()
+    window.assistant.explain_selected()
+    settle()
+    results["assistant"] = not window.assistant.grab().isNull() and ssl.create_default_context() is not None
+    if sys.platform == "win32":  # elsewhere it depends on the desktop
+        store = KeyStore()
+        kept = store.lasting and store.set("smoke-test", "not a key") and KeyStore().get("smoke-test") == "not a key"
+        results["credential storage"] = kept and store.set("smoke-test", "")
     for error in errors:
         log.error("Unexpected error", exc_info=error)
     results["no unexpected errors"] = not errors

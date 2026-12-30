@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import sys
+import traceback
 
 import pytest
-from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QMessageBox, QTableWidget
@@ -104,10 +105,10 @@ class Driver:
 @pytest.fixture
 def ui(app, tmp_path, monkeypatch):
     errors = []  # Qt swallows exceptions raised in slots and events, so collect them
-    monkeypatch.setattr(sys, "excepthook", lambda _kind, value, _trace: errors.append(value))
+    monkeypatch.setattr(sys, "excepthook", lambda *info: errors.append("".join(traceback.format_exception(*info))))
     driver = Driver(tmp_path)
     yield driver
-    assert not errors, errors
+    assert not errors, chr(10).join(errors)
     driver.state.mark_saved()
     driver.w.close()
     driver.w.deleteLater()
@@ -557,6 +558,7 @@ def test_every_tool_and_menu_action_runs(ui, monkeypatch):
     monkeypatch.setattr("circuitforge.ui.sheet_workspace.UpdateDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.DesignRulesDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.assistant.AISettingsDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.QFileDialog.getSaveFileName", lambda *_a: ("", ""))
     ui.w.open_example()
     ui.settle()
@@ -612,3 +614,18 @@ def test_routing_on_the_wrong_side_of_a_pad_explains_itself(ui):
     ui.key(Qt.Key.Key_V)
     ui.key(Qt.Key.Key_Return)
     assert not ui.state.conn.rats
+
+
+def test_nothing_happens_after_the_window_is_closed(ui, tmp_path):
+    """A check that was postponed by the last edit must not reach a window that is gone."""
+    second = Driver(tmp_path / "second")
+    second.w.open_example()
+    second.settle()
+    second.state.run("Delete", {second.state.board.traces[0].id: None})
+    second.state.sheet.select({second.state.sheet.design.parts[0].id})
+    second.state.mark_saved()
+    second.w.close()
+    second.w.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    for _ in range(4):
+        QApplication.processEvents()

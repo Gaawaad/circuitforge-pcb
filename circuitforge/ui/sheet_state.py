@@ -91,6 +91,9 @@ class SheetState(QObject):
             self.select(kept)
         self._timer.start()
 
+    def close(self) -> None:
+        self._timer.stop()
+
     def check_now(self) -> None:
         """Work out nets and run the rules check. Large sheets get a longer pause between runs."""
         self._timer.stop()

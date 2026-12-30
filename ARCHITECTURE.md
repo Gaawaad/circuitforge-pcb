@@ -57,6 +57,14 @@ circuitforge/
     library.py        built-in footprints
     project.py        file format, validation, migration, atomic saving
     example.py        the example project
+  ai/                 no Qt imports, and core does not import it (enforced by a test)
+    http.py           a small HTTP client that tests can replace
+    providers.py      Groq, Gemini, NVIDIA and Ollama behind one interface
+    keys.py           credential storage of the operating system
+    context.py        the part of a design that is sent, as plain data
+    prompts.py        what is asked
+    answers.py        the form of an answer, and its check
+    proposals.py      tries proposed changes on a copy
   ui/
     state.py          the open project, selection and options, with change signals
     base_canvas.py    view control, events and tool dispatch for both canvases
@@ -75,11 +83,14 @@ circuitforge/
     board_image.py    pictures of the finished board
     view3d.py, view3d_window.py
                       the OpenGL view and its window
+    assistant.py      the conversation
+    ai_settings.py    settings and background requests
+    ai_dialogs.py     data view and preview of changes
     recovery.py       autosave and crash recovery
   app.py              start-up, logging, unexpected-error handling
 ```
 
-Modules for later versions (simulation, AI) do not exist yet. They will be packages beside or inside `core` that read the same model.
+Simulation does not exist yet. It will be a package beside `core` that reads the same model.
 
 ## Rules the code relies on
 
@@ -112,6 +123,14 @@ Modules for later versions (simulation, AI) do not exist yet. They will be packa
 **3D models are optional.** Every built-in package has a typical body made of blocks and cylinders. A STEP file is converted by cascadio (Open CASCADE); only its compiled part is loaded, which keeps numpy out of the program. The size of a model is stored in the project, so the collision check gives the same result when the file is missing.
 
 **The 3D view uses OpenGL 2.1 or ES 2.** On Windows, Qt's software renderer is part of the program for computers whose driver cannot draw it.
+
+**The assistant only talks.** An answer is text that must match a fixed schema. Names in it are looked up in the data that was sent; unknown ones are shown as such. Text is escaped before it is shown, and links are only made by the application, so an answer cannot open anything. An answer in the wrong form is sent back once and then refused.
+
+**Proposals are judged by the rule checks.** `plan` accepts four kinds of edits, checks the numbers, and applies them to a copy with the same operations the tools use. The preview compares the design rules check before and after. Approval submits ordinary changes, which can be undone.
+
+**Data leaves only on purpose.** `Connection.local` is true for loopback addresses alone. Everything else needs permission for each project, given in a window that shows the messages as they will be sent. Keys travel only in headers, are not sent over unencrypted connections or after a redirect, and are removed from error texts. The project file has no field for AI settings.
+
+**Adding a service** means one class in `providers.py` with its request and answer format. Nothing else changes.
 
 ## Project files
 
