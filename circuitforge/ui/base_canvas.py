@@ -77,7 +77,7 @@ class BaseCanvas(QWidget):
     def selection_in(self, a: Point, b: Point) -> set[str]:
         raise NotImplementedError
 
-    def outline_corner(self, screen: QPointF) -> int | None:
+    def corner_at(self, screen: QPointF) -> Any:
         return None
 
     def deselect(self) -> None:

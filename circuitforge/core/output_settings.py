@@ -16,7 +16,7 @@ FILE_NAMES = {
     "protel": "Protel style (board.GTL)",
 }
 BOTTOM_ANGLES = {
-    "through": "Seen through the board from the top",
+    "through": "Seen from the top, as in the editor",
     "from_bottom": "Seen from the bottom",
 }
 
