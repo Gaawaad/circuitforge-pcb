@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -22,8 +23,9 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, __version__
-from ..core import ops, project
+from ..core import importers, ops, project
 from ..core.example import build_example
+from ..core.imported import REPORT
 from ..core.model import BoardInfo
 from ..core.project import SUFFIX, Project, ProjectError
 from ..core.units import Unit
@@ -33,6 +35,7 @@ from .board_link import BoardLink
 from .board_workspace import BoardWorkspace
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
 from .export_dialog import ExportDialog
+from .import_report import ImportReportDialog, has_report
 from .recovery import RecoveryStore
 from .sheet_workspace import SheetWorkspace
 from .state import AppState
@@ -40,8 +43,15 @@ from .theme import Palette, apply_style, icon
 from .view3d_window import View3DWindow
 from .workspace import Workspace
 
+log = logging.getLogger(__name__)
 AUTOSAVE_SECONDS = 20
 FILE_FILTER = f"{APP_NAME} projects (*{SUFFIX});;All files (*)"
+_PATTERNS = " ".join(i.patterns for i in importers.IMPORTERS)
+_PROGRAMS = [f"{i.program} projects ({i.patterns})" for i in importers.IMPORTERS]
+IMPORT_FILTER = ";;".join([f"Projects of other programs ({_PATTERNS})", *_PROGRAMS, "All files (*)"])
+OPEN_FILTER = ";;".join(
+    [f"All projects (*{SUFFIX} {_PATTERNS})", FILE_FILTER.split(";;")[0], *_PROGRAMS, "All files (*)"]
+)
 LAYOUT_KEY = "window/state-2.0"  # changes when panels or toolbars are rearranged
 
 
@@ -228,6 +238,18 @@ class MainWindow(QMainWindow):
         file.addAction(add("open", "&Open…", self.open_dialog, "Ctrl+O", "open"))
         self.recent_menu = file.addMenu("Open &recent")
         self.recent_menu.aboutToShow.connect(self._fill_recent)
+        file.addAction(
+            add(
+                "import",
+                "&Import a project…",
+                self.import_dialog,
+                tip="Open a project of another program as a new project",
+            )
+        )
+        file.addAction(add("import_report", "Import re&port…", self.show_import_report))
+        file.aboutToShow.connect(
+            lambda: self.actions_["import_report"].setEnabled(has_report(self.state.project.editor))
+        )
         file.addAction(add("example", "Open &example board", self.open_example))
         file.addSeparator()
         file.addAction(add("save", "&Save", self.save, "Ctrl+S", "save"))
@@ -574,11 +596,67 @@ class MainWindow(QMainWindow):
 
     def open_dialog(self) -> None:
         folder = self.state.path.parent if self.state.path else self._projects_folder()
-        name, _ = QFileDialog.getOpenFileName(self, "Open project", str(folder), FILE_FILTER)
+        name, _ = QFileDialog.getOpenFileName(self, "Open project", str(folder), OPEN_FILTER)
         if name:
             self.open_path(Path(name))
 
+    def import_dialog(self) -> None:
+        stored = str(self.settings.value("import_folder") or "")
+        folder = stored if stored and Path(stored).is_dir() else str(self._projects_folder().parent)
+        name, _ = QFileDialog.getOpenFileName(self, "Import a project", folder, IMPORT_FILTER)
+        if name:
+            self.import_path(Path(name))
+
+    def import_path(self, path: Path) -> bool:
+        """Open a project of another program as a new project that has not been saved yet. The file itself is only read."""
+        importer = importers.find_importer(path)
+        if importer is None:
+            program = importers.known_program(path)
+            able = " and ".join(i.program for i in importers.IMPORTERS)
+            self._error(
+                "Import a project",
+                f"{path.name} was made by {program}. {APP_NAME} cannot open those files yet."
+                if program
+                else f"{path.name} is damaged, or not a project that {APP_NAME} can open. It opens projects of {able}.",
+            )
+            return False
+        if not self.confirm_discard():
+            return False
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            found = importer.load(path)
+        except ProjectError as exc:
+            QApplication.restoreOverrideCursor()
+            self._error("Import a project", str(exc))
+            return False
+        except Exception:  # a file nobody has seen yet; the open project must survive it
+            QApplication.restoreOverrideCursor()
+            log.exception("Import failed")
+            self._error("Import a project", f"{path.name} contains something that {APP_NAME} cannot read yet.")
+            return False
+        QApplication.restoreOverrideCursor()
+        self.settings.setValue("import_folder", str(path.parent))
+        new = found.project
+        new.editor = {
+            "units": self.state.units.value,
+            "grid": self.state.grid,
+            "workspace": "pcb" if new.schematic.empty else "schematic",
+            REPORT: found.report(path.name),
+        }
+        self._opened(new, None, path.stem.strip() or "Imported project")
+        self.state.doc.mark_unsaved()
+        self._refresh()
+        self.show_message(f"Imported {path.name}. Save it to keep it as a {APP_NAME} project.", False)
+        self.show_import_report()
+        return True
+
+    def show_import_report(self) -> None:
+        if has_report(self.state.project.editor):
+            ImportReportDialog(self.state.project.editor, self).show()
+
     def open_path(self, path: Path) -> bool:
+        if importers.find_importer(path) or importers.known_program(path):
+            return self.import_path(path)
         if not self.confirm_discard():
             return False
         try:
@@ -734,6 +812,8 @@ class MainWindow(QMainWindow):
             self.new_project()
         elif choice == "open":
             self.open_dialog()
+        elif choice == "import":
+            self.import_dialog()
         elif choice == "example":
             self.open_example()
         elif choice == "guide":

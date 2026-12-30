@@ -1,6 +1,6 @@
 # Files of other programs
 
-Notes for versions 2.3, 2.4 and later. **CircuitForge 2.0 cannot open any of these projects.** It writes Gerber, Excellon, CSV and PDF files, and reads STEP and STL models.
+Notes for version 2.4 and later. **CircuitForge 2.1 opens Proteus 8 projects and none of the others.** It also writes Gerber, Excellon, CSV and PDF files, and reads STEP and STL models.
 
 The tables under "The full list" were supplied by the user on 2026-12-30. They are kept as given. An extension must be checked against real files before the program relies on it.
 
@@ -10,17 +10,17 @@ The tables under "The full list" were supplied by the user on 2026-12-30. They a
 
 | Format | Goal | Why | Version |
 | --- | --- | --- | --- |
-| KiCad (`.kicad_pro`, `.kicad_pcb`, `.kicad_sch`, `.kicad_sym`, `.kicad_mod`) | Full import | Text in a [published format](https://dev-docs.kicad.org/en/file-formats/) | 2.3 |
-| Gerber, Excellon | Full reading of layers as shapes | Published format, already written by CircuitForge | 2.3 |
-| Altium (`.PrjPcb`, `.PcbDoc`, `.SchDoc`, libraries), also CircuitMaker, CircuitStudio and SOLIDWORKS PCB where the files are the same | Partial import | Binary and not published by the maker, but [KiCad imports projects, schematics, boards and libraries](https://dev-docs.kicad.org/en/import-formats/), so it can be done | 2.4 |
-| Proteus 8 (`.pdsprj`) | Partial import | Closed format, but a study for this project could read parts, connections, positions, pads, tracks and vias of files saved by versions 8.6 and 8.13. Copper areas and curved outlines are partly understood; symbol and silkscreen drawings and simulation models are not. Other versions are untested | 2.3 |
+| KiCad (`.kicad_pro`, `.kicad_pcb`, `.kicad_sch`, `.kicad_sym`, `.kicad_mod`) | Full import | Text in a [published format](https://dev-docs.kicad.org/en/file-formats/) | 2.4 |
+| Gerber, Excellon | Full reading of layers as shapes | Published format, already written by CircuitForge | 2.4 |
+| Altium (`.PrjPcb`, `.PcbDoc`, `.SchDoc`, libraries), also CircuitMaker, CircuitStudio and SOLIDWORKS PCB where the files are the same | Partial import | Binary and not published by the maker, but [KiCad imports projects, schematics, boards and libraries](https://dev-docs.kicad.org/en/import-formats/), so it can be done | 2.5 |
+| Proteus 8 (`.pdsprj`) | Partial import | **Done.** Closed format, worked out from files of versions 8.6 and 8.13 ([notes](proteus-format.md)). Not taken over: simulation models, inner copper layers, cut-outs, pictures, dimension lines, and pads that are neither rectangles, circles nor ovals, which become rectangles. Other versions are untested | 2.1 |
 | EAGLE and Fusion Electronics (`.brd`, `.sch`, `.lbr`) | Partial import | XML | 3.x |
 | EasyEDA, gEDA and Lepton EDA, CADSTAR, P-CAD (text form), PADS (`.asc` export) | Partial import | Text or JSON; KiCad reads them | 3.x |
 | Cadence Allegro (`.brd`) | Partial import, board only | Binary; KiCad 10 [reads versions 16 to 23](https://www.kicad.org/blog/2026/02/Three-New-Importers-in-KiCad-10-Allegro-PADS-and-gEDA/) | 3.x |
 | LTspice (`.asc`) | Partial import, schematic only | Text; KiCad reads it | 3.x |
 | KiCad Legacy, LibrePCB, Horizon EDA, Fritzing, pcb-rnd, Qucs, Xschem, TinyCAD, FreePCB | Not examined yet; from open projects, so import is likely to be possible | | Later |
 | DipTrace, OrCAD, PADS Professional, Xpedition, CR-8000, Sprint Layout, Target 3001!, DesignSpark, Multisim, Ultiboard, Pulsonix, Autotrax DEX, ExpressPCB, ExpressSCH, PCB Artist | Recognise only, until someone finds a documented format or export | Not examined yet | Later |
-| Arduino, Keil, Quartus, Vivado, MATLAB and the other tools in the second table | Recognise as related files; they hold no circuit board | | 2.3 |
+| Arduino, Keil, Quartus, Vivado, MATLAB and the other tools in the second table | Recognise as related files; they hold no circuit board | | 2.4 |
 
 The importers will be written from format descriptions and test files. KiCad's own source code is under the GPL and will not be copied.
 

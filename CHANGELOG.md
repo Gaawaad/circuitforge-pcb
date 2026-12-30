@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.0
+
+Opens Proteus 8 projects.
+
+- **File > Import a project** makes a new project from a `.pdsprj` file: schematic, symbols, connections, board edge, parts, pads, traces, vias, copper areas and silkscreen. **File > Open** accepts these files too. The Proteus file is only read, never changed
+- A report lists what was changed, simplified or left out. It stays with the project under **File > Import report**
+- The connections are compared after every import. Where Proteus lets two wires touch without joining them, labels take the place of the wires
+- Of a panel with several copies of one board, the board that belongs to the schematic is used
+- Footprints that came with a board are no longer reported as missing from the library
+- KiCad, Altium and EAGLE files are recognised by their content, with a message that they cannot be opened yet
+- Tested with projects of Proteus 8.6 and 8.13. Simulation models, inner copper layers, cut-outs and pictures are not taken over
+
 ## 2.0.0
 
 Adds an optional AI assistant. Everything else works as before without it.

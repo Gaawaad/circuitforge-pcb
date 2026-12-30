@@ -129,6 +129,15 @@ The assistant can be wrong. The rule checks are exact; its opinions are not.
 
 You can also build a board directly. On the **PCB** tab, place footprints from the Library panel, press **C** and click two pads that belong together. The Nets panel renames nets. Press **B** or **P** to draw a rectangular or free board outline.
 
+## Open a Proteus project
+
+1. Choose **File > Import a project** and pick the `.pdsprj` file. The first window has a button for it too.
+2. Read the report. **Please check** lists what may need your attention. You can open it again with **File > Import report**.
+3. Compare the schematic and the PCB with Proteus.
+4. Press **Ctrl+S** to save it as a CircuitForge project. The Proteus file stays as it is.
+
+Projects of Proteus 8.6 and 8.13 were tested. Simulation models are not taken over.
+
 ## Good to know
 
 - Wires and traces attached to a part follow it when it moves. Turn this off under **Edit > Traces and wires follow moved parts**.

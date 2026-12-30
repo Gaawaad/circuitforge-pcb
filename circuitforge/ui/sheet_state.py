@@ -10,7 +10,8 @@ from PySide6.QtCore import QObject, QTimer, Signal, SignalInstance
 from ..core.checks import CheckResult
 from ..core.document import Document
 from ..core.erc import run_erc
-from ..core.model import IntegrityError
+from ..core.library import builtin_library
+from ..core.model import FootprintDef, IntegrityError
 from ..core.netlist import Netlist, SheetNet, build_netlist
 from ..core.ops import OperationError
 from ..core.schematic import Schematic, Symbol
@@ -31,6 +32,8 @@ class SheetState(QObject):
         self.number_parts = True  # number parts while placing them
         self.netlist = Netlist()
         self.erc = CheckResult()
+        #: footprints that the PCB brings along, besides those of the library
+        self.placed_footprints: Callable[[], dict[str, FootprintDef]] = dict
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self.check_now)
         self.doc = Document(schematic)
@@ -39,6 +42,10 @@ class SheetState(QObject):
     @property
     def design(self) -> Schematic:
         return self.doc.design
+
+    def library(self) -> dict[str, FootprintDef]:
+        """Every footprint a part can have: those of the PCB and of the library."""
+        return self.placed_footprints() | builtin_library()
 
     def open(self, schematic: Schematic) -> None:
         self.doc = Document(schematic)
@@ -99,7 +106,7 @@ class SheetState(QObject):
         self._timer.stop()
         started = time.perf_counter()
         self.netlist = build_netlist(self.design)
-        self.erc = run_erc(self.design, self.netlist)
+        self.erc = run_erc(self.design, self.netlist, self.library())
         elapsed = (time.perf_counter() - started) * 1000
         self._timer.setInterval(0 if elapsed < 30 else min(1500, int(elapsed * 3)))
         if self.highlight and not any(n.name == self.highlight for n in self.netlist.nets):

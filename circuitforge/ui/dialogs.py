@@ -138,6 +138,7 @@ class StartDialog(QDialog):
         for key, text in (
             ("new", "New project"),
             ("open", "Open a project"),
+            ("import", "Open a project of another program"),
             ("example", "Open the example board"),
             ("guide", "Read the getting-started guide"),
         ):
