@@ -16,7 +16,13 @@ if (-not (Test-Path "$venv\Scripts\python.exe")) { Run $Python @("-m", "venv", $
 $py = "$venv\Scripts\python.exe"
 Run $py @("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "packaging\requirements-windows.txt")
 
-if (-not $SkipTests) { Run $py @("-m", "pytest", "-q") }
+if (-not $SkipTests) {
+    Run $py @("-m", "pytest", "-q")
+    # Again with the real Windows display and fonts, which the first run does without.
+    $env:QT_QPA_PLATFORM = "windows"
+    Run $py @("-m", "pytest", "-q", "tests/test_export.py", "tests/test_view3d.py")
+    Remove-Item Env:QT_QPA_PLATFORM
+}
 Run $py @("-m", "PyInstaller", "packaging\circuitforge.spec", "--noconfirm", "--clean")
 
 $version = & $py -c "import circuitforge; print(circuitforge.__version__)"

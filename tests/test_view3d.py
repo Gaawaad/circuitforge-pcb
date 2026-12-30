@@ -207,9 +207,12 @@ def test_without_a_graphics_driver(ui):  # noqa: F811
 
 def test_the_picture_shows_the_board_and_parts(ui):  # noqa: F811
     window = open_window(ui)
-    QTest.qWait(50)
+    for _ in range(40):
+        if window.view._ready or window.view.problem:
+            break
+        QTest.qWait(50)
     if not window.view._ready:
-        pytest.skip("OpenGL is not available")
+        pytest.skip(f"OpenGL is not available: {window.view.problem}")
     window.view.look("top")
     QApplication.processEvents()
     image = window.view.grabFramebuffer()

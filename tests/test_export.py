@@ -5,12 +5,14 @@ from __future__ import annotations
 import io
 import shutil
 import subprocess
+import unicodedata
 import zipfile
 from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialogButtonBox
 from test_ui import Driver, app, ui  # noqa: F401
 
@@ -165,11 +167,12 @@ def test_documents(app, tmp_path, name):  # noqa: F811
     board.apply(ops.flip(board, [next(c.id for c in board.components if c.ref == "R3")]))
     data = DOCUMENTS[name](project, "Blinker", NOW)
     assert data.startswith(b"%PDF") and len(data) > 5000
-    if not shutil.which("pdftotext"):
-        return
+    if not shutil.which("pdftotext") or not QFontDatabase.families():
+        return  # Qt's offscreen mode has no fonts on Windows; build_windows.ps1 repeats this test with the real ones
     path = tmp_path / "x.pdf"
     path.write_bytes(data)
     text = subprocess.run(["pdftotext", "-layout", str(path), "-"], check=True, capture_output=True, text=True).stdout
+    text = unicodedata.normalize("NFKC", text)  # some fonts join "fi" into one sign
     expected = {
         "fabrication": (
             "Fabrication drawing",
@@ -183,6 +186,21 @@ def test_documents(app, tmp_path, name):  # noqa: F811
     }[name]
     for word in expected:
         assert word in text, word
+
+
+@pytest.mark.skipif(not shutil.which("pdftotext"), reason="pdftotext is not installed")
+def test_long_reference_lists_are_complete(app, tmp_path):  # noqa: F811
+    project = build_example()
+    part = next(c for c in project.board.components if c.ref == "R1")
+    copies = [replace(part, id=f"cmp_copy{i}", ref=f"R{i}", symbol=None) for i in range(100, 160)]
+    project.board.apply({c.id: c for c in copies})
+    if not QFontDatabase.families():
+        return
+    path = tmp_path / "x.pdf"
+    path.write_bytes(DOCUMENTS["assembly"](project, "x", NOW))
+    text = subprocess.run(["pdftotext", "-layout", str(path), "-"], check=True, capture_output=True, text=True).stdout
+    table = text[text.index("Parts list") :]
+    assert all(c.ref in table for c in copies)
 
 
 def test_an_empty_board_still_makes_documents(app):  # noqa: F811

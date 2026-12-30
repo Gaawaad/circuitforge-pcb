@@ -99,19 +99,34 @@ class _Paper:
         for number, row in enumerate(rows):
             left = x
             for width, cell in zip(columns, row, strict=True):
-                self.text(left, y, self.fitted(cell, width - 1.5, size), size, INK if number else GREY)
+                text, small = self.fitted(cell, width - 1.5, size)
+                self.text(left, y, text, small, INK if number else GREY)
                 left += width
             y += step
             self.p.setPen(QPen(PALE, 0.12))
             self.p.drawLine(QPointF(x, y - step / 2), QPointF(x + sum(columns), y - step / 2))
         return y
 
-    def fitted(self, text: str, width: float, size: float) -> str:
-        if self.width(text, size) <= width:
-            return text
+    def fitted(self, text: str, width: float, size: float) -> tuple[str, float]:
+        """Fonts differ between computers: text that is too wide gets smaller, and is only cut when that is not enough."""
+        size *= min(1.0, max(0.7, width / max(self.width(text, size), 0.1)))
+        if self.width(text, size) <= width * 1.001:
+            return text, size
         while text and self.width(text + "…", size) > width:
             text = text[:-1]
-        return text + "…"
+        return text + "…", size
+
+    def wrapped(self, words: list[str], width: float, size: float) -> list[str]:
+        """Words separated by commas, on as many lines as they need."""
+        lines = [""]
+        for word in words:
+            longer = f"{lines[-1]}, {word}" if lines[-1] else word
+            if lines[-1] and self.width(longer, size) > width:
+                lines[-1] += ","
+                lines.append(word)
+            else:
+                lines[-1] = longer
+        return lines
 
     def finish(self) -> bytes:
         self.p.end()
@@ -236,16 +251,12 @@ def assembly_pdf(project: Project, name: str, now: datetime) -> bytes:
     lines = parts_list(board, project.schematic)
     columns = [14.0, 60, 40, 62, 97]
     head = ("Count", "References", "Value", "Footprint", "Details")
-    rows = [
-        (
-            str(len(line.refs)),
-            ", ".join(line.refs),
-            line.value or "Not given",
-            line.footprint,
-            ", ".join(f"{k}: {v}" for k, v in line.properties.items()),
-        )
-        for line in lines
-    ]
+    rows: list[tuple[str, ...]] = []
+    for line in lines:
+        first, *more = paper.wrapped(list(line.refs), columns[1] - 3, 3.0)
+        details = ", ".join(f"{k}: {v}" for k, v in line.properties.items())
+        rows.append((str(len(line.refs)), first, line.value or "Not given", line.footprint, details))
+        rows += [("", refs, "", "", "") for refs in more]
     per_page = 29
     for start in range(0, len(rows), per_page):
         paper.page("Parts list")
