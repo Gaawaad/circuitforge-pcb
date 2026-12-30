@@ -10,7 +10,7 @@ CircuitForge uses **Python with Qt (PySide6)**. The alternative considered was T
 | Speed | Slower language, but drawing is native code | Fast geometry in Rust |
 | Later versions | Good access to ngspice, STEP and numeric libraries | Possible, with more integration work |
 | Platforms | One rendering engine on Windows, Linux and macOS | Depends on each system's web view |
-| Program size | About 65 MB unpacked | Much smaller |
+| Program size | About 65 MB as one file | Much smaller |
 
 The deciding factor is that most of the work in this product is a dense desktop interface plus geometry, and Qt supplies the first part. The risk is speed on large boards. It is contained by keeping geometry and connectivity in a core package with no Qt dependency, so that slow parts can move to NumPy or a compiled module without touching the interface.
 
@@ -36,6 +36,17 @@ circuitforge/
     drc_rules.py      what each design rule means
     drc.py            the design rules check
     rule_ops.py       edits to the rules
+    zones.py          copper zone filling
+    lettering.py      stroke font for printed texts
+    output_settings.py  export options, board finish, 3D models, height limits
+    fabrication.py    what each manufacturing layer contains
+    gerber.py         Gerber X2 and Excellon
+    parts.py          parts list and placement file
+    package.py        review before export, the complete package
+    solids.py         typical bodies of the packages
+    meshes.py         triangles, STEP and STL reading
+    shapes.py         which shape each part has, and what is missing
+    mechanics.py      collisions, board edge, heights
     report.py         check results as HTML and CSV
     schematic.py      symbols, wires, labels and the Schematic
     symbols.py        built-in symbols
@@ -58,11 +69,17 @@ circuitforge/
     board_workspace.py, sheet_workspace.py
                       actions, toolbars and commands of each side
     main_window.py    shared menus, docks, project handling
+    board_link.py     keeps schematic and board in step
+    documents.py      PDF drawings
+    export_dialog.py  the export dialog
+    board_image.py    pictures of the finished board
+    view3d.py, view3d_window.py
+                      the OpenGL view and its window
     recovery.py       autosave and crash recovery
   app.py              start-up, logging, unexpected-error handling
 ```
 
-Modules for later versions (export, simulation, AI) do not exist yet. They will be packages beside or inside `core` that read the same model.
+Modules for later versions (simulation, AI) do not exist yet. They will be packages beside or inside `core` that read the same model.
 
 ## Rules the code relies on
 
@@ -88,11 +105,19 @@ Modules for later versions (export, simulation, AI) do not exist yet. They will 
 
 **Accepted violations have stable keys.** A key is built from the objects involved, so an exception stays valid when a part is moved or renamed. A design rule violation also keeps the value that was accepted, and is reported again when it gets worse. Exceptions whose violation is gone are listed.
 
+**Zone fills are derived.** The project stores the outline and settings of a zone. The filling is computed by `fill_board` with the Clipper library at every analysis, so it can never be out of date. Curves are approximated from outside and 10 nm are added, so a rounded coordinate cannot break a clearance.
+
+**One description per manufacturing layer.** `layer_art` says what a layer contains. The Gerber writer, the PDF drawings, the 3D view and the silkscreen checks all read it, so they cannot disagree.
+
+**3D models are optional.** Every built-in package has a typical body made of blocks and cylinders. A STEP file is converted by cascadio (Open CASCADE); only its compiled part is loaded, which keeps numpy out of the program. The size of a model is stored in the project, so the collision check gives the same result when the file is missing.
+
+**The 3D view uses OpenGL 2.1 or ES 2.** On Windows, Qt's software renderer is part of the program for computers whose driver cannot draw it.
+
 ## Project files
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 3. Version 2 added the schematic and version 3 the design rules. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 4. Version 2 added the schematic, version 3 the design rules, and version 4 zones, output settings and printed names. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

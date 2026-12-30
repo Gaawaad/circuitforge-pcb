@@ -196,7 +196,9 @@ def _blocks(board: Board, zone: Zone) -> list[_Block]:
             found.append(_Block(via.shape(), need(via.net)))
             found.append(_Block(Shape((via.position,), via.drill // 2), max(limits.hole_clearance, own)))
     box = bbox_of(zone.points)
-    return [b for b in found if bbox_overlap(box, bbox_of(b.shape.points, b.shape.radius + b.need))]
+    near = [b for b in found if bbox_overlap(box, bbox_of(b.shape.points, b.shape.radius + b.need))]
+    # Rounding depends on the order, so an order of their own makes equal boards fill equally.
+    return sorted(near, key=lambda b: (b.shape.points, b.shape.radius, b.need))
 
 
 def _fill(board: Board, zone: Zone, inside: list[Path] | None, earlier: list[ZoneFill]) -> ZoneFill:
@@ -217,7 +219,9 @@ def _fill(board: Board, zone: Zone, inside: list[Path] | None, earlier: list[Zon
             for piece in other.pieces:
                 keep_out += _offset(list(piece.rings()), gap + 2 * ARC)
     pads = [p for p in board.all_pads() if zone.net and p.net == zone.net and zone.layer in p.layers]
-    relieved = [p for p in pads if _relieved(zone, p) and point_in_polygon(p.center, zone.points)]
+    relieved = sorted(
+        (p for p in pads if _relieved(zone, p) and point_in_polygon(p.center, zone.points)), key=lambda p: p.center
+    )
     gaps = [swept_outline(p.shape, zone.thermal_gap) for p in relieved]
     free = _combine(pc.CT_DIFFERENCE, area, keep_out)
     copper = _open(_combine(pc.CT_DIFFERENCE, free, gaps), zone.min_width // 2)

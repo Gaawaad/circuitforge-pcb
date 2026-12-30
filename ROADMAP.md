@@ -45,7 +45,7 @@ Acceptance: a user can draw a circuit, pass the electrical rules check, send it 
 | Version 1.0 projects still open | Done | `test_version_1_projects_open` |
 | Hierarchical sheets | Planned for 3.0 | |
 
-## Version 1.2: design rules check (this version)
+## Version 1.2: design rules check
 
 Acceptance: a user can set limits for the board, for classes and for single nets, sees violations while editing, can click, understand, fix or accept each one, and can save a report. Nothing in it needs AI or a connection.
 
@@ -65,14 +65,33 @@ Acceptance: a user can set limits for the board, for classes and for single nets
 | Rule, severity, objects, location, measured and required value, explanation in every issue | Done | `test_every_rule_has_a_test_and_every_issue_is_complete` |
 | Valid boards pass | Done | `test_the_example_is_valid`, `test_every_footprint_is_valid_by_itself` |
 | Older projects open | Done | `test_older_projects_get_the_generic_rules` |
-| Silkscreen of reference and value texts | Planned for 1.3 | |
+| Silkscreen of reference texts | Done in 1.3 | `test_lettering` |
+
+## Version 1.3: manufacturing and 3D (this version)
+
+Acceptance: a user can fill ground zones, check the board, look at it in 3D, and export a package that independent programs read as the same board.
+
+| Requirement | Status | Checked by |
+| --- | --- | --- |
+| The whole workflow above | Done | `test_the_version_1_3_workflow` |
+| Gerber layers and board outline | Done | `test_gerbv_draws_what_is_on_the_board`, `test_gerbonara_reads_every_layer`, `test_gerber_syntax` |
+| Excellon drill files | Done | `test_drill_files_hold_every_hole` |
+| Parts list and placement file | Done | `test_the_parts_list_groups_equal_parts`, `test_placement_file_conventions` |
+| Assembly drawings and fabrication PDF | Done | `test_documents` |
+| ZIP package | Done | `test_exporting_the_example` |
+| Units, origin, file names, angle conventions | Done | `test_the_origin_moves_every_file`, `test_angle_corrections` |
+| Zones: planes, clearance, thermal relief, islands, refill | Done | `test_random_boards_keep_every_clearance`, `test_thermal_spokes_join_a_pad_and_leave_gaps`, `test_filling_follows_every_edit` |
+| 3D view with thickness, mask, copper, silkscreen, parts | Done | `test_board_pictures`, `test_the_picture_shows_the_board_and_parts` |
+| Orbit, zoom, pan, top and bottom | Done | `test_camera` |
+| STEP models, missing model indicators | Done | `test_step_files_are_read`, `test_unusable_and_missing_models` |
+| Board boundary and collision checks | Done, using the box around a model | `test_colliding_parts`, `test_parts_past_the_edge_and_too_tall` |
+| A board made from the files | Open | |
 
 ## Later versions
 
 | Version | Scope |
 | --- | --- |
-| 1.3 (next) | Gerber, drill, BOM and position export; copper zones; 3D view |
-| 2.0 | Optional AI assistant: Groq, Gemini, NVIDIA and local Ollama models, with previews before any change |
+| 2.0 (next) | Optional AI assistant: Groq, Gemini, NVIDIA and local Ollama models, with previews before any change |
 | 2.1 | Engineering calculators, placement proposals, assisted routing |
 | 2.2 | Simulation with ngspice |
 | 3.0 | Multilayer boards, differential pairs, library editors, variants, KiCad exchange |

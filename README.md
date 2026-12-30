@@ -2,19 +2,21 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection.
 
-Version 1.2 covers the path from a circuit to a checked board: draw the schematic, check it against electrical rules, send it to the PCB, place, route, and check the result against design rules. The PCB editor also works on its own, without a schematic.
+Version 1.3 covers the path from a circuit to manufacturing files: draw the schematic, check it, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic.
 
-> **You cannot order boards from version 1.2 yet.** It does not export manufacturing files. Those arrive in version 1.3 of the [roadmap](ROADMAP.md).
+> **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
 ![The example schematic](docs/screenshot-schematic.png)
 
 ![The example board](docs/screenshot.png)
 
+![The example board in 3D](docs/screenshot-3d.png)
+
 ![Design rule violations after a careless change](docs/screenshot-checks.png)
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-1.2.1.exe`. The same program is also available as `CircuitForge-1.2.1-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-1.3.0.exe`. The same program is also available as `CircuitForge-1.3.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -27,21 +29,24 @@ python -m circuitforge
 
 On first start, choose **Open the example board**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 1.2
+## What works in 1.3
 
 | Area | Features |
 | --- | --- |
 | Projects | New, open, save, Save As, recent files, autosave, crash recovery, a backup of the previous save |
 | Schematic | 43 symbols with search and preview, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
 | Electrical rules | 19 rules, checked while you draw. Each can be an error, a warning, information or off. Single violations can be accepted with a written reason |
-| Schematic to PCB | Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
+| Schematic to PCB | Parts and connections appear on the PCB when its tab opens. Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
 | PCB to schematic | References and values changed on the board can be taken back |
 | Board | Rectangular and polygon outlines, with corners that can be dragged, typed, added and removed |
 | Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
 | Routing | 45°, 90° and free corners, two copper layers, vias while routing, width selection, prevention of short circuits, a warning where a trace comes too close |
-| Design rules | 22 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen. Markers on the board, measured and required values, an explanation for each |
+| Copper zones | Zones of any shape or over the whole board, own clearance, thermal spokes or solid joints, priorities, islands removed or kept; filled again after every edit |
+| Design rules | 30 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
+| Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
+| 3D view | Mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
 | Reports | The check results as a web page or a CSV table |
 | Editing | Undo and redo, multi-selection, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
 | View | Zoom, pan, fit, grid and snapping, mm and mil, measuring, layer visibility and colours, dark and light themes |
@@ -51,15 +56,19 @@ Press **F2** in the application for all shortcuts.
 ## Known limitations
 
 - The design rules check covers geometry only. It does not know how much current a trace carries, how hot it gets, or whether a signal arrives cleanly.
-- Reference and value texts are not part of the silkscreen checks. Neither are slots, solder mask openings or castellated edges.
+- The checks do not cover slots, solder mask openings or castellated edges.
 - Presets repeat figures that were read from the manufacturers' pages on 2026-12-29. They are the least a process accepts and can change, so check the page before ordering.
 - Routing refuses traces and vias that would touch another net. It only warns about ones that come too close.
 - A schematic is one A4 sheet. There are no hierarchical sheets, buses, or parts split into several symbols (an LM358 is one symbol with both amplifiers).
 - The electrical rules look at pin types and drawing mistakes. They cannot tell whether a circuit works or whether ratings are sufficient.
 - Symbols cannot be edited or imported. Generic symbols carry no ratings.
 - Connections are only changed in the schematic. Nets edited on the board for parts that have a symbol are replaced at the next update.
-- There is no printing or PDF export yet.
-- There are no copper zones, free text, or manufacturing export.
+- The schematic cannot be printed or exported as PDF yet, and there is no free text on the board.
+- Holes are round. There are no slots, blind or buried vias.
+- Zones are filled whole; there are no hatched fills and no areas that keep copper out.
+- Assembly services count part angles in different ways. The placement file offers two conventions and corrections per footprint, but compare it with the service's preview.
+- Built-in 3D bodies are typical sizes for a package. Collision checks are only as good as those sizes, and treat a model file as the box around it.
+- Paths of model files are relative to the project folder when the file lies inside it. After saving the project to another folder, move those files along.
 - Footprints cannot be edited or imported. The built-in ones are generic land patterns, so compare them with your part's datasheet.
 - Traces that follow a moved part stretch; they are not rerouted and may end up at odd angles.
 - Flipping a part does not move its traces to the other layer.

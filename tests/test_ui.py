@@ -556,6 +556,7 @@ def test_every_tool_and_menu_action_runs(ui, monkeypatch):
     # These wait for the user; other tests operate them.
     monkeypatch.setattr("circuitforge.ui.sheet_workspace.UpdateDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.DesignRulesDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.QFileDialog.getSaveFileName", lambda *_a: ("", ""))
     ui.w.open_example()
     ui.settle()

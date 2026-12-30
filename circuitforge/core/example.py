@@ -171,5 +171,7 @@ def build_example(routed: bool = True) -> Project:
         for name, x, y in VIAS:
             _, changes = ops.add_via((mil(x), mil(y)), mm(0.8), mm(0.4), nets[name])
             doc.execute("Via", changes)
+        _, changes = ops.board_zone(board, Layer.BOTTOM, nets["GND"])
+        doc.execute("Ground plane", changes)
     board.revision = 0
     return project

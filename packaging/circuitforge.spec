@@ -1,8 +1,15 @@
 # PyInstaller recipe. Run through packaging/build_windows.ps1, or directly:
 #   pyinstaller packaging/circuitforge.spec --noconfirm
+from importlib.util import find_spec
 from pathlib import Path
 
 root = Path(SPECPATH).parent
+
+# cascadio reads STEP files. Only its compiled part is used, because the rest would bring in numpy.
+# The files are copied as they are; circuitforge/core/meshes.py loads them from these folders.
+cascadio = Path(find_spec("cascadio").origin).parent
+step_reader = [(str(f), "cascadio") for f in cascadio.glob("_core.*") if f.suffix in (".pyd", ".so")]
+step_reader += [(str(f), "cascadio.libs") for f in (cascadio.parent / "cascadio.libs").glob("*")]
 
 a = Analysis(
     [str(root / "packaging" / "launcher.py")],
@@ -11,11 +18,11 @@ a = Analysis(
         (str(root / "circuitforge" / "resources"), "circuitforge/resources"),
         (str(root / "examples"), "examples"),
         (str(root / "packaging" / "THIRD-PARTY-NOTICES.txt"), "."),
+        *step_reader,
     ],
-    excludes=["tkinter", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick"],
+    excludes=["tkinter", "numpy", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick"],
 )
-# The software OpenGL library is large and a widgets application never loads it.
-a.binaries = [b for b in a.binaries if Path(b[0]).name.lower() != "opengl32sw.dll"]
+# opengl32sw.dll stays in: it draws the 3D view on computers without a usable graphics driver.
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,

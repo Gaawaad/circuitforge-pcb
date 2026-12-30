@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0
+
+Adds copper zones, manufacturing files and a 3D view.
+
+- Copper zones with clearance, thermal spokes, priorities and island handling, filled again after every edit. **Board > Cover the board with a copper zone** makes a ground plane in one step
+- Export of Gerber X2 and Excellon files, parts list, placement file and PDF drawings, with a review of what is unfinished
+- 3D view (Ctrl+3) with typical bodies for every package, STEP and STL models, and a list of parts without a model
+- Eight more design rules: zones without a net, filling, connection or enough spokes; colliding bodies, leads that meet a part, parts past the edge, and parts above a height limit
+- References are printed on the board, can be moved or hidden, and are part of the silkscreen checks
+- The example board has a ground plane
+- Project files use format version 4. Older projects open and are upgraded when saved; earlier versions cannot open projects saved by 1.3
+
 ## 1.2.1
 
 - Parts and connections drawn in the schematic now appear on the PCB when you open its tab. Names and values changed on the PCB go back to the schematic. Each update can be undone, and **Schematic > Keep the PCB and schematic in step** turns this off

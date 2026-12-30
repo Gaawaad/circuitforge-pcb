@@ -708,8 +708,8 @@ class MainWindow(QMainWindow):
             self,
             f"About {APP_NAME}",
             f"<b>{APP_NAME} {__version__}</b><p>A schematic and PCB editor that keeps your work on your own computer.</p>"
-            "<p>This version checks a board against design rules but cannot export "
-            "manufacturing files yet.</p><p>Uses Qt for Python under the LGPL v3.</p>",
+            "<p>Uses Qt for Python (LGPL v3), pyclipper (MIT), cascadio (MIT) and "
+            "Open CASCADE Technology (LGPL v2.1).</p>",
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:

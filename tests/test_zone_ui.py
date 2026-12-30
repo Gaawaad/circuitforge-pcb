@@ -28,7 +28,7 @@ def start(ui: Driver) -> str:  # noqa: F811
     ui.w.open_example()
     ui.settle()
     gnd = ui.board.net_by_name("GND").id
-    ui.state.select([o.id for o in (*ui.board.traces, *ui.board.vias) if o.net == gnd])
+    ui.state.select([o.id for o in (*ui.board.traces, *ui.board.vias, *ui.board.zones) if o.net == gnd])
     ui.key(K.Key_Delete)
     assert ui.state.conn.rats
     return gnd

@@ -67,6 +67,46 @@ def test_exporting_the_example(ui, monkeypatch, tmp_path):  # noqa: F811
     assert ui.board.output.export.names == "descriptive"
 
 
+def test_the_version_1_3_workflow(ui, monkeypatch, tmp_path):  # noqa: F811
+    """Fill the board with ground, check it, look at it, make the files, and find it all again after reopening."""
+    ui.w.open_example()
+    ui.settle()
+    gnd = ui.board.net_by_name("GND").id
+    ui.state.select([o.id for o in (*ui.board.traces, *ui.board.vias, *ui.board.zones) if o.net == gnd])
+    ui.key(Qt.Key.Key_Delete)
+    assert ui.state.conn.rats
+    for layer in (Layer.BOTTOM, Layer.TOP):
+        ui.w.pcb.set_layer(layer)
+        ui.w.actions_["board_zone"].trigger()
+        ui.settle()
+    ui.w.actions_["drc"].trigger()
+    ui.settle()
+    assert not ui.state.conn.rats
+    assert not [i for i in ui.state.issues if i.severity is Severity.ERROR]
+    ui.w.actions_["view3d"].trigger()
+    ui.settle()
+    assert {c.ref for c, *_ in ui.w._view3d.view.scene.parts} >= {"U1", "J1", "D1"}
+
+    dialog = open_dialog(ui, monkeypatch)
+    assert dialog.export.text() == "Export"
+    dialog.folder.setText(str(tmp_path / "out"))
+    dialog.export.click()
+    (archive,) = (tmp_path / "out").glob("*-gerbers.zip")
+    with zipfile.ZipFile(archive) as files:
+        filled = [n for n in files.namelist() if b"G36*" in files.read(n)]
+    assert len([n for n in filled if n.endswith(("-F_Cu.gbr", "-B_Cu.gbr"))]) == 2
+    dialog.close()
+
+    path = tmp_path / "board.cforge"
+    assert ui.w._save_to(path)
+    zones, fills = ui.board.zones, {k: [p.rings() for p in f.pieces] for k, f in ui.state.fills.items()}
+    ui.w.open_path(path)
+    ui.settle()
+    assert sorted(ui.board.zones, key=lambda z: z.id) == sorted(zones, key=lambda z: z.id)
+    assert {k: [p.rings() for p in f.pieces] for k, f in ui.state.fills.items()} == fills
+    assert not ui.state.conn.rats
+
+
 def test_the_dialog_warns_about_an_unfinished_board(ui, monkeypatch):  # noqa: F811
     ui.w.open_example()
     ui.state.select([t.id for t in ui.board.traces])

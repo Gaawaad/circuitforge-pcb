@@ -5,6 +5,16 @@ Qt 6 and Qt for Python (PySide6, shiboken6)
   Source code: https://code.qt.io  and  https://pypi.org/project/PySide6-Essentials/
   The Qt libraries are separate files in this folder and may be replaced.
 
+pyclipper, with the Clipper library by Angus Johnson
+  MIT License and Boost Software License 1.0  https://pypi.org/project/pyclipper/
+
+cascadio
+  MIT License  https://pypi.org/project/cascadio/
+
+Open CASCADE Technology (the TK*.dll files, used through cascadio)
+  GNU Lesser General Public License version 2.1 with an exception
+  Source code: https://github.com/Open-Cascade-SAS/OCCT
+
 Python
   Python Software Foundation License  https://docs.python.org/3/license.html
 

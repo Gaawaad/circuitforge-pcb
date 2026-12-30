@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 import traceback
+from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -12,6 +13,9 @@ from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths, Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import APP_NAME, __version__
+from .core.meshes import can_read_step
+from .core.package import Choice, make_files
+from .ui.documents import DOCUMENTS
 from .ui.main_window import MainWindow
 from .ui.theme import app_icon
 from .ui.view3d_window import SOFTWARE_SETTING
@@ -54,6 +58,51 @@ def _install_error_handler(window: MainWindow, log_file: Path) -> None:
     sys.excepthook = handle
 
 
+def _smoke_test(app: QApplication, window: MainWindow, picture: Path | None) -> bool:
+    """Used by the build to prove that a packaged copy starts and that every part of it is there."""
+
+    def settle() -> None:
+        for _ in range(20):
+            app.processEvents()
+
+    # Qt swallows exceptions raised while painting.
+    errors: list[BaseException] = []
+    sys.excepthook = lambda _kind, value, _trace: errors.append(value)
+    window.open_example()
+    settle()
+    if picture:
+        window.grab().save(str(picture))
+    board = window.state.board
+    results = {
+        "PCB": not window.pcb.canvas.grab().isNull() and bool(board.traces) and not window.state.issues,
+        "copper zones": bool(board.fills),
+        "STEP reader": can_read_step(),
+    }
+    now = datetime.now(UTC)
+    documents = {name: make(window.state.project, "check", now) for name, make in DOCUMENTS.items()}
+    files = make_files(window.state.project, "check", now, Choice(separate=True, documents=documents))
+    results["export"] = len(files) > 10 and all(files.values())
+    window.show_3d()
+    settle()
+    view = window._view3d.view if window._view3d else None
+    # Not every build machine has a graphics driver, so this is reported but not required.
+    seen = view is not None and view.works()
+    log.info("3D view: %s", "works" if seen else "not available here")
+    if view and seen and picture:
+        view.grabFramebuffer().save(str(picture.with_name(f"{picture.stem}-3d.png")))
+    window.show_workspace("schematic")
+    settle()
+    sheet = window.state.sheet
+    results["schematic"] = not window.sheet.canvas.grab().isNull() and bool(sheet.design.wires) and not sheet.erc.issues
+    for error in errors:
+        log.error("Unexpected error", exc_info=error)
+    results["no unexpected errors"] = not errors
+    for name, passed in results.items():
+        log.info("%s: %s", name, "passed" if passed else "FAILED")
+    print("smoke test", "passed" if all(results.values()) else f"FAILED: {results}")
+    return all(results.values())
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv if argv is None else argv
     if "--version" in argv:
@@ -81,33 +130,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     log.info("Starting %s on %s", __version__, sys.platform)
     window = MainWindow(QSettings(), folder / "recovery")
+    if "--smoke-test" in argv:
+        window.show()
+        rest = argv[argv.index("--smoke-test") + 1 :]
+        try:
+            passed = _smoke_test(app, window, Path(rest[0]) if rest else None)
+        except Exception:
+            log.exception("The smoke test failed")
+            traceback.print_exc()
+            passed = False
+        window.state.mark_saved()
+        window.close()
+        return 0 if passed else 1
     _install_error_handler(window, log_file)
     window.show()
     recovered = window.offer_recovery()
     files = [a for a in argv[1:] if not a.startswith("-")]
-    if "--smoke-test" in argv:
-        # Used by the build to prove that a packaged copy starts and can draw a board.
-        window.open_example()
-        for _ in range(10):
-            app.processEvents()
-        if len(argv) > argv.index("--smoke-test") + 1:
-            window.grab().save(argv[argv.index("--smoke-test") + 1])
-        drawn = not window.pcb.canvas.grab().isNull() and bool(window.state.board.traces) and not window.state.issues
-        window.show_workspace("schematic")
-        for _ in range(10):
-            app.processEvents()
-        window.show_3d()
-        for _ in range(10):
-            app.processEvents()
-        view = window._view3d.view if window._view3d else None
-        seen = view and not view.problem and not view.grabFramebuffer().isNull()
-        print("3D view", "works" if seen else "is not available here")
-        sheet = window.state.sheet
-        ok = drawn and not window.sheet.canvas.grab().isNull() and sheet.design.wires and not sheet.erc.issues
-        print("smoke test", "passed" if ok else "FAILED")
-        window.state.mark_saved()
-        window.close()
-        return 0 if ok else 1
     if files:
         window.open_path(Path(files[0]))
     elif not recovered:

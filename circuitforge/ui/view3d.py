@@ -194,7 +194,7 @@ class View3D(QOpenGLWidget):
 
     def look(self, where: str) -> None:
         """ "top", "bottom", "front" or "angle"."""
-        self.yaw, self.pitch = {"top": (0, 90), "bottom": (0, -90), "front": (0, 8), "angle": (-25, 50)}[where]
+        self.yaw, self.pitch = {"top": (0, 90), "bottom": (180, -90), "front": (0, 8), "angle": (-25, 50)}[where]
         self.fit()
 
     def view_matrix(self) -> QMatrix4x4:
@@ -288,6 +288,9 @@ class View3D(QOpenGLWidget):
         self._ready = self.parts_program is not None and self.face_program is not None
         context.aboutToBeDestroyed.connect(self._release, Qt.ConnectionType.DirectConnection)
 
+    def works(self) -> bool:
+        return self._ready and not self.problem and not self.grabFramebuffer().isNull()
+
     def closing(self) -> None:
         """Free what lies on the graphics card while its context still exists."""
         if self._ready:
@@ -340,8 +343,7 @@ class View3D(QOpenGLWidget):
                 self._buffers[name] = (self._buffer(data), len(data) // 9)
         if scene.faces:
             for image in scene.faces:
-                # OpenGL counts the rows of a picture from the bottom.
-                texture = QOpenGLTexture(image.flipped(Qt.Orientation.Vertical))
+                texture = QOpenGLTexture(image)
                 texture.setMinificationFilter(QOpenGLTexture.Filter.LinearMipMapLinear)
                 texture.setMagnificationFilter(QOpenGLTexture.Filter.Linear)
                 texture.setWrapMode(QOpenGLTexture.WrapMode.ClampToEdge)
@@ -351,7 +353,7 @@ class View3D(QOpenGLWidget):
             corners = array("f")
             for z in (scene.thickness / 2, -scene.thickness / 2):
                 for u, v in ((0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)):
-                    corners.extend((x1 if u else x0, y1 if v else y0, z, u, v))
+                    corners.extend((x1 if u else x0, y1 if v else y0, z, u, 1 - v))  # pictures start at the top
             self._face_buffer = self._buffer(corners)
 
     def paintGL(self) -> None:

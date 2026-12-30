@@ -26,7 +26,6 @@ from circuitforge.core.output_settings import OUTPUT_ID, ExportSettings
 from circuitforge.core.parts import bom_csv, parts_list, placement_csv
 from circuitforge.core.units import mm
 
-gerbonara = pytest.importorskip("gerbonara")
 WHEN = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 DPI = 1000
 LAYERS = [f for f in Fab if f is not Fab.PROFILE]
@@ -136,6 +135,7 @@ def test_gerbv_draws_what_is_on_the_board(busy, fab, units, tmp_path):
 
 @pytest.mark.parametrize("units", ["mm", "in"])
 def test_gerbonara_reads_every_layer(busy, units, tmp_path):
+    gerbonara = pytest.importorskip("gerbonara")
     board = Board(dict(busy.objects))
     settings(board, units=units)
     for fab in Fab:
@@ -153,6 +153,7 @@ def test_gerbonara_reads_every_layer(busy, units, tmp_path):
 
 @pytest.mark.parametrize("units", ["mm", "in"])
 def test_drill_files_hold_every_hole(busy, units, tmp_path):
+    gerbonara = pytest.importorskip("gerbonara")
     board = Board(dict(busy.objects))
     settings(board, units=units)
     every = holes(board)

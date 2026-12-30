@@ -179,18 +179,20 @@ def test_camera(ui):  # noqa: F811
         assert (eye.x(), eye.y()) == pytest.approx((view.target.x(), view.target.y()), abs=1e-2)
     # Seen from below, the right-hand side of the board is on the left.
     m = view.view_matrix()
-    assert m.map(type(view.target)(100, 0, 0)).x() * m.map(type(view.target)(-100, 0, 0)).x() < 0
+    point = type(view.target)
+    assert m.map(point(100, 0, 0)).x() < m.map(point(-100, 0, 0)).x()
+    assert m.map(point(0, 100, 0)).y() > m.map(point(0, -100, 0)).y()
     distance = view.distance
     QTest.keyClick(view, Qt.Key.Key_Plus)
     assert view.distance < distance
     yaw = view.yaw
     QTest.keyClick(view, Qt.Key.Key_Left)
     assert view.yaw == yaw - 10
-    target = type(view.target)(view.target)
+    target = point(view.target.x(), view.target.y(), view.target.z())
     view.pan(40, 0)
     assert view.target != target
     QTest.keyClick(view, Qt.Key.Key_Home)
-    assert (view.target - target).length() < 1e-3
+    assert (view.target.x(), view.target.y()) == pytest.approx((target.x(), target.y()), abs=1e-3)
 
 
 def test_without_a_graphics_driver(ui):  # noqa: F811
@@ -214,5 +216,11 @@ def test_the_picture_shows_the_board_and_parts(ui):  # noqa: F811
     middle = image.pixelColor(image.width() // 2, image.height() // 2)
     corner = image.pixelColor(3, 3)
     assert corner == window.view.background and middle != corner
+    # The bare board: the solder mask, away from parts and traces, is green.
+    window.view.show_parts = False
+    bare = window.view.grabFramebuffer()
+    greens = sum((c := bare.pixelColor(x, bare.height() // 2)).green() > c.red() * 2 for x in range(0, bare.width(), 4))
+    assert greens > bare.width() / 4 * 0.4
+    window.view.show_parts = True
     window.view.show_parts = False
     assert window.view.grabFramebuffer() != image

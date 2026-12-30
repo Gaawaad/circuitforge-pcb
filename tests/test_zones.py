@@ -13,6 +13,7 @@ from circuitforge.core import ops, project
 from circuitforge.core.connectivity import analyse
 from circuitforge.core.document import Document
 from circuitforge.core.drc import run_drc
+from circuitforge.core.example import build_example
 from circuitforge.core.geometry import Shape, polygon_area, rotate, swept_outline
 from circuitforge.core.lettering import known, text_strokes, text_width
 from circuitforge.core.model import Islands, LabelPlace, PadConnection, PadKind, Zone
@@ -312,3 +313,16 @@ def test_lettering():
     assert max(xs) - min(xs) <= text_width("R10", mm(1)) <= mm(3)
     mirrored = [p[0] for line in text_strokes("R10", mm(1), mirrored=True) for p in line]
     assert sorted(-x for x in xs) == sorted(mirrored)
+
+
+def test_equal_boards_fill_equally_whatever_the_order():
+    board = build_example().board
+    shuffled = build_example(routed=False).board
+    objects = [o for o in board.objects.items()]
+    random.Random(5).shuffle(objects)
+    shuffled.objects.clear()
+    shuffled.objects.update(objects)
+    shuffled.revision += 1
+    assert [[p.rings() for p in f.pieces] for f in fill_board(board).values()] == [
+        [p.rings() for p in f.pieces] for f in fill_board(shuffled).values()
+    ]

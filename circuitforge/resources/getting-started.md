@@ -73,7 +73,16 @@ While routing:
 
 A trace turns red where it would touch copper of another net, and it cannot be placed there. It shows a warning where it comes closer than the rules allow.
 
-## 7. Check and save
+## 7. Fill the ground
+
+A copper zone fills the free space of a layer and joins every pad of its net, which saves most ground traces.
+
+1. Pick the bottom layer in the toolbar.
+2. Choose **Board > Cover the board with a copper zone**. If your board has a net called GND, the zone takes it.
+
+For a zone of any other shape, press **N**, click the corners and press **Enter**. The Properties panel sets its net, the gap to other copper, and how pads are joined: thin spokes make soldering easier, a solid joint carries more current. Zones fill themselves again after every change.
+
+## 8. Check and save
 
 The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters.
 
@@ -85,6 +94,22 @@ The Messages panel lists what is left to do and what breaks a design rule. Circl
 When no errors are left, press **Ctrl+S**.
 
 The previous save is kept next to the project as a `.bak` file. If the application or computer stops unexpectedly, you are offered your unsaved work the next time you start.
+
+## 9. Look at it in 3D
+
+Press **Ctrl+3**. Drag to turn the board, drag with the right button to move it, and use the wheel to zoom. The window follows your changes.
+
+Parts are drawn as typical bodies of their package. To show the real part, select its footprint in the list and choose a STEP or STL file, for example from the manufacturer's website. A part whose model file is missing appears as a clear red box.
+
+## 10. Make the manufacturing files
+
+Press **Ctrl+Shift+E**. The dialog lists what is unfinished and writes:
+
+- a ZIP with the Gerber and drill files, which is what a board maker asks for
+- a parts list and a placement file for assembly
+- fabrication and assembly drawings as PDF
+
+Before you order, open the ZIP in the board maker's online preview and compare it with the 3D view. Assembly services count part angles in different ways, so check the rotation of every part in their preview too. The **Placement** tab corrects them.
 
 ## Working without a schematic
 
@@ -98,4 +123,3 @@ You can also build a board directly. On the **PCB** tab, place footprints from t
 - Click the same spot again to reach an object underneath.
 - **H** highlights a net, **G** and **U** change the PCB grid and units, **M** measures on the PCB, and **F2** lists all shortcuts.
 - The library footprints are generic. Compare them with the datasheet of the part you will buy.
-- This version does not export manufacturing files yet.

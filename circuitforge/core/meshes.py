@@ -7,6 +7,7 @@ import json
 import math
 import os
 import struct
+import sys
 from array import array
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -102,14 +103,27 @@ def solid_mesh(solids: Iterable[Solid]) -> Mesh:
 # -- files ----------------------------------------------------------------------
 
 
+def can_read_step() -> bool:
+    try:
+        return _step_reader() is not None
+    except MeshError:
+        return False
+
+
 def _step_reader() -> Any:
     """The compiled part of cascadio. Its Python part would need numpy, which nothing here uses."""
     global _reader
     if _reader is None:
-        spec = importlib.util.find_spec("cascadio")
-        if spec is None or not spec.submodule_search_locations:
+        bundle = getattr(sys, "_MEIPASS", None)  # the folder of a packaged copy
+        spec = None if bundle else importlib.util.find_spec("cascadio")
+        places = (
+            [Path(bundle, "cascadio")]
+            if bundle
+            else [Path(p) for p in getattr(spec, "submodule_search_locations", None) or ()]
+        )
+        if not places:
             raise MeshError("This installation cannot read STEP files: the cascadio package is missing")
-        folder = Path(next(iter(spec.submodule_search_locations)))
+        folder = places[0]
         found = [p for p in folder.glob("_core.*") if p.suffix in (".so", ".pyd")]
         if not found:
             raise MeshError("This installation cannot read STEP files: the cascadio package is damaged")
