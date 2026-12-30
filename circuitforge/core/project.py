@@ -235,7 +235,13 @@ def _output_out(output: OutputSettings) -> dict[str, Any]:
     raw = {f.name: getattr(output, f.name) for f in fields(OutputSettings) if f.name != "id"}
     raw["export"] = {**asdict(output.export), "angle_offsets": dict(output.export.angle_offsets)}
     raw["models"] = {
-        name: {"path": m.path, "offset": list(m.offset), "rotation": list(m.rotation), "scale": m.scale}
+        name: {
+            "path": m.path,
+            "offset": list(m.offset),
+            "rotation": list(m.rotation),
+            "scale": m.scale,
+            "extent": None if m.extent is None else list(m.extent),
+        }
         for name, m in output.models
     }
     return raw
@@ -547,6 +553,13 @@ def _triple(value: Any, what: str) -> tuple[float, float, float]:
     return (_number(x, what), _number(y, what), _number(z, what))
 
 
+def _extent(value: Any) -> tuple[float, float, float, float, float, float] | None:
+    if value is None:
+        return None
+    x0, y0, z0, x1, y1, z1 = (_number(v, "a 3D model") for v in value)
+    return (x0, y0, z0, x1, y1, z1)
+
+
 def _output_in(raw: dict[str, Any]) -> OutputSettings:
     e, what = raw["export"], "an export setting"
     export = ExportSettings(
@@ -572,6 +585,7 @@ def _output_in(raw: dict[str, Any]) -> OutputSettings:
                 _triple(m["offset"], "a 3D model"),
                 _triple(m["rotation"], "a 3D model"),
                 _number(m["scale"], "a 3D model"),
+                _extent(m["extent"]),
             ),
         )
         for name, m in raw["models"].items()

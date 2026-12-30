@@ -55,6 +55,9 @@ class ModelRef:
     #: degrees about X, then Y, then Z
     rotation: tuple[float, float, float] = (0.0, 0.0, 0.0)
     scale: float = 1.0
+    #: The box around the placed model in millimetres (x0, y0, z0, x1, y1, z1), measured when it
+    #: was chosen, so that the mechanical checks do not need the file. None when it was unreadable.
+    extent: tuple[float, float, float, float, float, float] | None = None
 
 
 @dataclass(frozen=True, slots=True)

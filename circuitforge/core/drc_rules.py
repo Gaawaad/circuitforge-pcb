@@ -101,6 +101,32 @@ RULES = {
             "Anything beyond the outline is cut off. Move it inside, or change the outline.",
         ),
         Rule(
+            "body-overlap",
+            "Parts occupy the same space",
+            E,
+            "The bodies of two parts run into each other, so they cannot both be mounted. Move one of them. Sizes come "
+            "from the 3D model, or from a typical body of the package.",
+        ),
+        Rule(
+            "body-pins",
+            "Leads come out under a part on the other side",
+            W,
+            "The leads of a through-hole part stick out where another part sits on the other side. Move one of them, "
+            "or solder and trim the leads before the other part is mounted.",
+        ),
+        Rule(
+            "body-edge",
+            "Part reaches past the board edge",
+            INFO,
+            "This is normal for connectors and buttons. Check that the enclosure and the panel leave room for it.",
+        ),
+        Rule(
+            "body-height",
+            "Part is taller than allowed",
+            E,
+            "The part does not fit under the height limit of its side of the board.",
+        ),
+        Rule(
             "zone-net",
             "Copper zone without a net",
             W,

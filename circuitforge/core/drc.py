@@ -13,6 +13,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
+from . import mechanics
 from .checks import CheckResult, Issue, judge
 from .connectivity import Connectivity, CopperItem, analyse
 from .drc_rules import RULES
@@ -67,7 +68,7 @@ def run_drc(board: Board, conn: Connectivity | None = None) -> CheckResult:
     """Check everything. ``conn`` must have been made with :func:`reach_for` if it is given."""
     conn = conn or analyse(board, reach_for(board))
     out = _Findings()
-    for check in (_shorts, _clearance, _connections, _zones, _parts):
+    for check in (_shorts, _clearance, _connections, _zones, _parts, _bodies):
         check(board, conn, out)
     _sizes(board, out)
     holes = list(_holes(board))
@@ -263,6 +264,24 @@ def _parts(board: Board, _conn: Connectivity, out: _Findings) -> None:
             at = ((max(p[0], q[0]) + min(p[2], q[2])) // 2, (max(p[1], q[1]) + min(p[3], q[3])) // 2)
             text = f"{a.ref} and {b.ref} overlap"
             out.add("courtyard-overlap", text, (a.id, b.id), at, measured=-depth, required=0)
+
+
+def _bodies(board: Board, _conn: Connectivity, out: _Findings) -> None:
+    found = mechanics.bodies(board)
+    for a, b, depth in mechanics.collisions(found):
+        p, q = bbox_of(a.corners), bbox_of(b.corners)
+        at = ((max(p[0], q[0]) + min(p[2], q[2])) // 2, (max(p[1], q[1]) + min(p[3], q[3])) // 2)
+        text = f"{a.comp.ref} and {b.comp.ref} occupy the same space"
+        out.add("body-overlap", text, (a.comp.id, b.comp.id), at, measured=-round(depth), required=0)
+    for comp, label, at, other in mechanics.pin_conflicts(board, found):
+        text = f"The lead of {label} comes out under {other.comp.ref}"
+        out.add("body-pins", text, (comp.id, other.comp.id), at, found="lead", needed="free space")
+    for b in mechanics.overhang(board, found):
+        text = f"{b.comp.ref} reaches past the board edge"
+        out.add("body-edge", text, (b.comp.id,), b.comp.position, found="outside", needed="inside")
+    for b, limit in mechanics.too_tall(board, found):
+        text = f"{b.comp.ref} is too tall for its side of the board"
+        out.add("body-height", text, (b.comp.id,), b.comp.position, measured=round(b.top * 1e6), required=limit)
 
 
 def _sizes(board: Board, out: _Findings) -> None:
