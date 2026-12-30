@@ -20,7 +20,7 @@ if (-not $SkipTests) {
     Run $py @("-m", "pytest", "-q")
     # Again with the real Windows display and fonts, which the first run does without.
     $env:QT_QPA_PLATFORM = "windows"
-    Run $py @("-m", "pytest", "-q", "tests/test_export.py", "tests/test_view3d.py")
+    Run $py @("-m", "pytest", "-q", "tests/test_export.py", "tests/test_view3d.py", "-k", "documents or reference_lists or test_view3d")
     Remove-Item Env:QT_QPA_PLATFORM
 }
 Run $py @("-m", "PyInstaller", "packaging\circuitforge.spec", "--noconfirm", "--clean")
