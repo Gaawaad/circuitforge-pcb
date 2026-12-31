@@ -97,6 +97,8 @@ circuitforge/
     prompts.py        what is asked
     answers.py        the form of an answer, and its check
     proposals.py      tries proposed changes on a copy
+    edits.py          the edits by hand that can be proposed: copper, board, rules, names, drawing
+    commands.py       plain orders that need no model, and telling orders from questions
   sim/                no Qt imports (enforced by a test)
     models.py         which model each part gets, and the generic models
     library.py        reads and checks SPICE models of the user
@@ -197,6 +199,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **The assistant only talks.** An answer is text that must match a fixed schema. Names in it are looked up in the data that was sent; unknown ones are shown as such. Text is escaped before it is shown, and links are only made by the application, so an answer cannot open anything. An answer in the wrong form is sent back once and then refused.
 
 **Proposals are judged by the rule checks.** `plan` accepts a fixed list of edits, checks what it is given, and applies them to a copy with the same operations the tools use. The preview compares both rule checks before and after. A plan with errors is described to the model once, which may answer with a better one. Approval submits ordinary changes, which can be undone.
+
+**Orders are carried out.** A message that tells the program to do something opens the preview by itself. An answer to it that proposes nothing is sent back once with the list of actions, because small models tend to describe an edit instead of proposing it. Orders to remove copper that leave nothing to guess are read by `commands.py` without a model; a single word that it does not know leaves the order to the model. Zones have no names, so the data calls them "zone1" and so on, and an answer is tied to their ids when it is read.
 
 **Repairs never guess.** For each rule, `repairs.py` lists ways to solve a problem. Each way is tried on a copy and both checks run again. It counts only if the problem is gone and no error is new; the way with the fewest new warnings wins. Rules without an entry need a decision by the user. Many problems of one kind are first repaired together, with one check for all of them; what does not fit is left to the single repairs.
 

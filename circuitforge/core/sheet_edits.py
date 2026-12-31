@@ -263,6 +263,11 @@ def _only_these_changed(
         raise OperationError("Other connections would change as well. Redraw this by hand")
 
 
+def same_connections(sch: Schematic, changes: SheetChanges) -> None:
+    """Raises when changes that should only affect the drawing would alter a connection."""
+    _only_these_changed(build_netlist(sch), sch, changes, ())
+
+
 def _tidy(before: Schematic, after: Schematic) -> SheetChanges:
     """Removes wires, labels and power symbols that are left over and lead nowhere."""
     old = build_netlist(before)

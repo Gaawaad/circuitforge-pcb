@@ -8,7 +8,8 @@ author never are.
 from __future__ import annotations
 
 import json
-from collections import defaultdict
+import re
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -28,6 +29,14 @@ from ..core.netlist import Netlist, build_netlist
 from ..core.rules import LIMIT_LABELS, NET_LIMITS
 from ..core.schematic import Schematic, Symbol
 from ..core.symbols import symbol_library
+from ..core.zones import zone_names
+
+#: Words for kinds of things, which are not names of anything in a design.
+_GENERAL = re.compile(
+    r"(?:the |all |some |copper |ground |power |supply |board |unconnected |floating )*"
+    r"(?:zones?|planes?|pours?|copper|traces?|tracks?|vias?|pads?|pins?|nets?|parts?|components?|board|pcb|outline|"
+    r"schematic|circuit|layout|silkscreen|(?:top|bottom)(?: copper)?(?: layer)?)"
+)
 
 
 class Scope(StrEnum):
@@ -46,6 +55,7 @@ class Design:
     schematic: Schematic
     selected_parts: set[str] = field(default_factory=set)  # references
     selected_nets: set[str] = field(default_factory=set)  # names
+    selected_objects: set[str] = field(default_factory=set)  # ids of everything selected, on the active side
     conn: Connectivity | None = None
     drc: CheckResult | None = None
     erc: CheckResult | None = None
@@ -68,10 +78,11 @@ class Design:
 class Target:
     """Something in the design that an answer can point at."""
 
-    kind: str  # "part", "net" or "problem"
+    kind: str  # "part", "net", "zone" or "problem"
     name: str
     issue: Issue | None = None
     on_board: bool = True
+    object: str = ""  # the id of a zone
 
 
 @dataclass(slots=True)
@@ -79,6 +90,8 @@ class Context:
     data: dict[str, Any]
     targets: dict[str, Target]
     left_out: list[str]
+    selected_parts: list[str] = field(default_factory=list)
+    selected: frozenset[str] = frozenset()  # object ids
 
     @property
     def text(self) -> str:
@@ -101,10 +114,12 @@ class Context:
         data = json.loads(self.text)
         left_out = [*self.left_out, *(w for w in _shorten(data, limit) if w not in self.left_out)]
         data["left_out"] = left_out
-        return Context(data, self.targets, left_out)
+        return Context(data, self.targets, left_out, self.selected_parts, self.selected)
 
     def find(self, name: str) -> Target | None:
         folded = name.strip().strip("“”\"'`").casefold()
+        if zone := re.fullmatch(r"(?:copper )?zone[ _#]*(\d+)", folded):
+            return self.targets.get(f"zone{zone[1]}")
         for prefix in ("", "net ", "part ", "problem ", "pin ", "pad "):
             if folded.startswith(prefix) and (found := self.targets.get(folded.removeprefix(prefix))):
                 return found
@@ -112,6 +127,22 @@ class Context:
         head = folded.replace(".", " ").split(" ")[0]
         found = self.targets.get(head)
         return found if found and found.kind == "part" and head != folded else None
+
+    def is_general(self, name: str) -> bool:
+        """Whether a name only says what kind of thing is meant, such as "zones"."""
+        return bool(_GENERAL.fullmatch(name.strip().casefold()))
+
+    def objects(self, name: str) -> frozenset[str]:
+        """Ids of the zones that a text lists, of the objects a problem is about, or of what is selected."""
+        if name.strip().casefold() in ("selected", "selection", "the selection", "selected objects"):
+            return self.selected
+        found: set[str] = set()
+        for part in re.split(r"\s*[,;]\s*|\s+and\s+", name.strip()):
+            target = self.find(part)
+            if target is None or not (target.object or target.issue):
+                return frozenset()
+            found |= {target.object} if target.object else set(target.issue.objects if target.issue else ())
+        return frozenset(found)
 
 
 def issue_ids(design: Design) -> dict[str, tuple[Issue, Rule, bool]]:
@@ -146,6 +177,8 @@ def build_context(
     data: dict[str, Any] = {"units": "mm, degrees; x grows right, y grows up"}
     if design.selected_parts or design.selected_nets:
         data["selected"] = sorted(design.selected_parts | design.selected_nets, key=natural_key)
+    if copper := view.selected_copper():
+        data["selected_copper"] = copper
     if not whole:
         data["note"] = f"This is a part of the design, which has {len(view.refs)} parts and {len(view.nets)} nets."
     if scope is not Scope.SCHEMATIC or problems:
@@ -158,10 +191,12 @@ def build_context(
     data["problems"] = view.problems(refs, nets, whole, scope, {p.key for p in problems})
     if adding and scope is not Scope.BOARD:
         data["symbols_to_add"] = _symbols()
+        data["footprints"] = ", ".join(builtin_library())
     left_out = _shorten(data, limit)
     if left_out:
         data["left_out"] = left_out
-    return Context(data, view.targets(), left_out)
+    parts = sorted(design.selected_parts, key=natural_key)
+    return Context(data, view.targets(), left_out, parts, frozenset(design.selected_objects))
 
 
 @cache
@@ -212,6 +247,8 @@ def _shorten(data: dict[str, Any], limit: int) -> list[str]:
             left_out.append(f"{total - keep} of {total} {noun}")
 
     steps: list[tuple[Callable[[], None], str]] = [
+        (lambda: data.pop("footprints", None), "the names of footprints"),
+        (lambda: drop_keys(data["parts"], "on_sheet"), "where symbols are on the sheet"),
         (lambda: data.pop("symbols_to_add", None), "the names of parts that can be added"),
         (lambda: data.pop("traces", None), "the path of each trace"),
         (lambda: drop_keys(data["parts"], "properties", "size"), "sizes and extra properties of parts"),
@@ -301,8 +338,37 @@ class _View:
         else:
             facts["outline"] = "not drawn yet"
         if zones := board.zones:
-            facts["zones"] = [{"net": board.net_name(z.net), "layer": z.layer.value} for z in zones]
+            facts["zones"] = [self._zone(name, z) for name, z in zip(zone_names(board), zones, strict=True)]
         return facts
+
+    def _zone(self, name: str, zone: Zone) -> dict[str, Any]:
+        x0, y0, x1, y1 = bbox_of(zone.points)
+        net = self.board.net_name(zone.net) if zone.net else "no net"
+        found: dict[str, Any] = {
+            "id": name,
+            "net": net,
+            "layer": zone.layer.value,
+            "from": _at((x0, y0)),
+            "to": _at((x1, y1)),
+        }
+        if zone.priority:
+            found["priority"] = zone.priority
+        return found
+
+    def selected_copper(self) -> list[str]:
+        """For example "zone2" or "3 traces of GND"."""
+        names = {key: name for name, key in zone_names(self.board).items()}
+        found: list[str] = []
+        counts: Counter[tuple[str, str]] = Counter()
+        for key in sorted(self.design.selected_objects):
+            obj = self.board.objects.get(key)
+            if isinstance(obj, Zone):
+                found.append(names[key])
+            elif isinstance(obj, (Trace, Via)):
+                kind = "trace" if isinstance(obj, Trace) else "via"
+                counts[kind, self.board.net_name(obj.net) if obj.net else "no net"] += 1
+        found += [f"{n} {kind}{'' if n == 1 else 's'} of {net}" for (kind, net), n in sorted(counts.items())]
+        return sorted(found, key=natural_key)
 
     def rules(self, nets: set[str]) -> dict[str, Any]:
         rules = self.board.rules
@@ -332,6 +398,8 @@ class _View:
             found["size"] = [_mm(x1 - x0), _mm(y1 - y0)]
         elif not comp and place:
             found["at"] = "not on the board yet"
+        if symbol and sheet:
+            found["on_sheet"] = _at(symbol.position)
         found["pins"] = self._pins(symbol, comp)
         return found
 
@@ -451,4 +519,6 @@ class _View:
         found |= {r.casefold(): Target("part", r, on_board=r in self.parts) for r in self.refs}
         for key, (issue, _, on_board) in self.ids.items():
             found.setdefault(key.casefold(), Target("problem", key, issue, on_board))
+        for name, key in zone_names(self.board).items():
+            found.setdefault(name, Target("zone", name, object=key))
         return found

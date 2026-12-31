@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **The assistant carries out what you ask for in the chat.** It can now also remove and change copper zones, traces and vias, draw traces and zones, change the board outline, add mounting holes, rename parts and nets, change design rules and net classes, set properties and printed names, and tidy the drawing of the schematic. As before, a preview shows the effect and nothing changes until you choose **Apply**
+- A request such as "remove the copper zones not connected to GND" works at once and needs no AI service. Zones without a net are removed; those of other nets are kept, and the preview says so
+- When you ask for a change, the preview opens by itself. A model that only describes the change is asked once more to propose it, which helps small models on your own computer
+- "Delete this" and similar requests mean what is selected
+- The connections of a board without a schematic can be changed from the chat too
+- Words such as "zones" in an answer are no longer reported as things that are not in the design
+
 ## 2.5.0
 
 Opens projects of Altium Designer.
