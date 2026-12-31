@@ -112,6 +112,8 @@ circuitforge/
     base_canvas.py    view control, events and tool dispatch for both canvases
     canvas.py         board: picking, snapping, painting
     scene.py          finds the objects near a place without looking at all of them
+    selection_filter.py
+                      which kinds and sides the mouse and Select all can pick
     render.py         board drawing
     tools.py          select, place, route, via, connect, outline, measure
     panels.py         explorer, library, nets, properties, layers, messages

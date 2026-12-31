@@ -78,6 +78,14 @@ class BaseCanvas(QWidget):
     def selection_in(self, a: Point, b: Point) -> set[str]:
         raise NotImplementedError
 
+    def pickable(self, hits: list) -> list:
+        """Those of the objects under the cursor that a click may select."""
+        return hits
+
+    def pick(self, ids: set[str], add: bool) -> None:
+        """Select what a selection box found."""
+        self.model.select(self.model.selection | ids if add else ids)
+
     def corner_at(self, screen: QPointF) -> Any:
         return None
 

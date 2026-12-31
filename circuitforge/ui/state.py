@@ -20,6 +20,7 @@ from ..core.project import Project
 from ..core.routing import CornerMode
 from ..core.units import MAX_COORD, Unit, format_length, mil, mm, parse_length
 from ..core.zones import ZoneFill
+from .selection_filter import EVERYTHING, SelectionFilter
 from .sheet_state import SheetState
 
 TRACE_WIDTHS = [mm(w) for w in (0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.5, 2.0, 3.0)]
@@ -107,6 +108,9 @@ class AppState(QObject):
         self.live_check = bool(settings.value("drc/live", True, type=bool))
         self.selection: set[str] = set()
         self.focus_pad: tuple[str, str] | None = None
+        self.filter = EVERYTHING  # starts afresh with the program, so that nobody wonders about an old one
+        # What was picked before the filter took its part of it, as long as that is still the selection.
+        self._picked: tuple[frozenset[str], frozenset[str]] | None = None
         self.highlight_net: str | None = None
         self.active_layer = Layer.TOP
         self.active_net: str | None = None
@@ -153,6 +157,7 @@ class AppState(QObject):
         self.path = path
         self.display_name = name
         self.selection = set()
+        self._picked = None
         self.focus_pad = self.highlight_net = self.active_net = None
         self._read_editor(project.editor)
         self.drc_current = False
@@ -339,11 +344,52 @@ class AppState(QObject):
     # -- selection and options --------------------------------------------
 
     def select(self, ids: Iterable[str], pad: tuple[str, str] | None = None) -> None:
-        new = {k for k in ids if k in self.board.objects and not isinstance(self.board.objects[k], (Net, *SETTINGS))}
+        self._picked = None
+        new = self._selectable(ids)
         if new == self.selection and pad == self.focus_pad:
             return
         self.selection, self.focus_pad = new, pad
         self.selectionChanged.emit()
+
+    def _selectable(self, ids: Iterable[str]) -> set[str]:
+        objects = self.board.objects
+        return {k for k in ids if k in objects and not isinstance(objects[k], (Net, *SETTINGS))}
+
+    def pick(self, ids: Iterable[str], add: bool = False) -> None:
+        """Select what the filter lets through, on top of the present selection when ``add`` is set."""
+        found, before = self._selectable(ids), self.selection if add else set()
+        allowed = self._allowed(found)
+        self.select(allowed | before)
+        self._picked = (frozenset(found | before), frozenset(self.selection))
+        if found and not allowed:
+            self.message.emit(self.left_out_text, False)
+
+    def _allowed(self, ids: Iterable[str]) -> set[str]:
+        objects = self.board.objects
+        return {k for k in self._selectable(ids) if self.filter.allows(objects[k])}
+
+    @property
+    def left_out_text(self) -> str:
+        return f"The selection filter is set to: {self.filter.name}. Choose “Everything” to select the rest."
+
+    def set_filter(self, new: SelectionFilter) -> None:
+        """Change what can be selected, and apply it to what is selected already.
+
+        After Select all, or a selection box, the filter can be changed several times:
+        it always starts from everything that was picked.
+        """
+        if new == self.filter:
+            return
+        self.filter = new
+        chosen = frozenset(self.selection)
+        if self._picked and self._picked[1] == chosen:
+            chosen = self._picked[0]
+        kept = self._allowed(chosen)
+        self.select(kept, self.focus_pad if kept == self.selection else None)
+        self._picked = (chosen, frozenset(kept))
+        self.optionsChanged.emit()
+        count = f". {len(kept)} of {len(chosen)} selected" if chosen else ""
+        self.message.emit(f"Selection filter: {new.name}{count}", False)
 
     def set_option(self, **values: Any) -> None:
         for name, value in values.items():

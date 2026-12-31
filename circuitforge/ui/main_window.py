@@ -61,7 +61,7 @@ IMPORT_FILTER = ";;".join([f"Projects of other programs ({_PATTERNS})", *_PROGRA
 OPEN_FILTER = ";;".join(
     [f"All projects (*{SUFFIX} {_PATTERNS})", FILE_FILTER.split(";;")[0], *_PROGRAMS, "All files (*)"]
 )
-LAYOUT_KEY = "window/state-2.3"  # changes when panels or toolbars are rearranged
+LAYOUT_KEY = "window/state-2.5"  # changes when panels or toolbars are rearranged
 
 
 Page = View3DWindow | FabPage

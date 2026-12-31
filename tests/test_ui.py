@@ -38,6 +38,7 @@ class Driver:
         self.folder = folder
         settings = QSettings(str(folder / "settings.ini"), QSettings.Format.IniFormat)
         self.w = MainWindow(settings, folder / "recovery")
+        self.w.resize(self.w.width(), 940)  # room for a board on which a pixel is less than half a grid step
         self.w.show()
         QTest.qWaitForWindowExposed(self.w)
         self.settle()
@@ -189,6 +190,8 @@ def test_place_rotate_flip_undo(ui):
 
 
 def test_select_move_duplicate_delete(ui):
+    # A pixel, at both ends of the drag, must not add up to half a grid step.
+    ui.canvas.view.fit((mm(12), mm(12), mm(62), mm(62)), ui.canvas.width(), ui.canvas.height())
     ui.place("R_0805", 20, 20)
     ui.place("R_0805", 40, 20)
     r1, r2 = ui.part("R1").id, ui.part("R2").id

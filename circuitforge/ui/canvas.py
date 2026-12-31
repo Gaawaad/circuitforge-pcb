@@ -210,6 +210,13 @@ class BoardCanvas(BaseCanvas):
         result.sort(key=lambda r: r[0])
         return [hit for _, hit in result]
 
+    def pickable(self, hits: list[Hit]) -> list[Hit]:
+        state = self.state
+        return [h for h in hits if h.id in state.selection or state.filter.allows(state.board.objects[h.id])]
+
+    def pick(self, ids: set[str], add: bool) -> None:
+        self.state.pick(ids, add)
+
     def copper_at(self, p: Point, layer: Layer | None = None) -> tuple[str | None, str, frozenset[Layer]] | None:
         """(net, owner id, layers) of copper at a point; assigned copper is preferred."""
         board = self.state.board
