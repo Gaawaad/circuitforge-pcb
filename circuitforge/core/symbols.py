@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import cache
 
-from .library import builtin_library
+from .library import builtin_library, footprint_library, matches
 from .schematic import SIMULATION, PinDef, PinType, SymbolDef, SymbolShape
 from .units import mm
 
@@ -397,18 +397,38 @@ def _build() -> list[SymbolDef]:
 
 
 @cache
-def symbol_library() -> dict[str, SymbolDef]:
+def builtin_symbols() -> dict[str, SymbolDef]:
     return {s.name: s for s in _build()}
 
 
+#: Symbols that the user drew.
+_own: dict[str, SymbolDef] = {}
+_all: dict[str, SymbolDef] | None = None
+
+
+def set_own_symbols(parts: Mapping[str, SymbolDef]) -> None:
+    """Take over the user's own symbols. Their names never clash with built-in ones."""
+    global _own, _all
+    _own, _all = dict(parts), None
+
+
+def own_symbols() -> dict[str, SymbolDef]:
+    return _own
+
+
+def symbol_library() -> dict[str, SymbolDef]:
+    """Every symbol that can be placed. The result must not be changed."""
+    global _all
+    found = _all
+    if found is None:
+        found = _all = {**builtin_symbols(), **_own}
+    return found
+
+
 def search_symbols(text: str) -> list[SymbolDef]:
-    """Symbols whose name, category or description contain every word."""
-    words = text.casefold().split()
-    return [
-        s
-        for s in symbol_library().values()
-        if all(w in f"{s.name} {s.category} {s.description}".casefold() for w in words)
-    ]
+    """The user's own and the built-in symbols that contain every word."""
+    known = (*_own.values(), *builtin_symbols().values())
+    return [s for s in known if matches(text, s.name, s.category, s.description)]
 
 
 _IN = re.compile(
@@ -451,7 +471,7 @@ def block_symbol(name: str, pins: Sequence[tuple[str, str]], prefix: str = "U", 
         return max((len(e[1]) for e in side if e), default=0)
 
     width = max(4, math.ceil((0.75 * (longest(left) + longest(right)) + 3) / 2))
-    footprints = tuple(n for n, f in builtin_library().items() if set(f.pad_numbers) == {p for p, _ in pins})
+    footprints = tuple(n for n, f in footprint_library().items() if set(f.pad_numbers) == {p for p, _ in pins})
     drawn = _block(name, "Integrated circuits", text or f"{name}, {len(pins)} pins", prefix, left, right, width)
     return replace(drawn, footprints=footprints)
 

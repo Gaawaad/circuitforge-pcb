@@ -21,9 +21,10 @@ from .ai.keys import KeyStore
 from .core import papers
 from .core.gerber_set import compare, read_set
 from .core.meshes import can_read_step
-from .core.model import Board, Trace
+from .core.model import Board, FootprintDef, Trace
 from .core.package import Choice, board_files, make_files
 from .core.repairs import repair_all
+from .core.schematic import SymbolDef
 from .ui.documents import DOCUMENTS
 from .ui.main_window import MainWindow
 from .ui.theme import app_icon
@@ -135,6 +136,14 @@ def _smoke_test(app: QApplication, window: MainWindow, picture: Path | None) -> 
     settle()
     page = window._calculators.pages["trace-width"] if window._calculators else None
     results["calculators"] = page is not None and not page.grab().isNull() and bool(page.main())
+    editors = [window.own_parts.editor(FootprintDef), window.own_parts.editor(SymbolDef)]
+    editors[0].open(window.state.board.components[0].footprint)
+    editors[1].open(sheet.design.parts[0].symbol)
+    settle()
+    results["part editors"] = all(e.model.design.items and not e.grab().isNull() for e in editors)
+    for editor in editors:
+        editor.model.doc.mark_saved()
+        editor.close()
     window.show_assistant()
     window.assistant.explain_selected()
     settle()

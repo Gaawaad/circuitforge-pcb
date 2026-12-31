@@ -15,6 +15,7 @@ from ..core.checks import CheckResult, Issue
 from ..core.connectivity import Connectivity, analyse
 from ..core.document import Document
 from ..core.drc import reach_for, run_drc
+from ..core.library import set_project_footprints
 from ..core.model import SETTINGS, Board, Changes, IntegrityError, Layer, Net, Trace, Via
 from ..core.project import Project
 from ..core.routing import CornerMode
@@ -151,6 +152,7 @@ class AppState(QObject):
 
     def open_project(self, project: Project, path: Path | None, name: str) -> None:
         self.project = project
+        set_project_footprints(project.footprints)
         self.doc = Document(project.board)
         self.doc.on_change = self._board_changed
         self.sheet.open(project.schematic)

@@ -193,7 +193,7 @@ class SheetRenderer:
 
     def _pin_texts(self, p: QPainter, view: View, s: Symbol) -> None:
         name_color, number_color = self.color("name"), QColor(self.palette.theme.muted)
-        named = s.symbol.category == "Integrated circuits"
+        named = s.symbol.names_shown
         for pin in s.symbol.pins:
             dx, dy = pin_direction(s, pin)
             x, y = s.pin_position(pin)

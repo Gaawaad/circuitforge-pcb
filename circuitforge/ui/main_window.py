@@ -46,6 +46,7 @@ from .export_dialog import ExportDialog
 from .fab_view import FabPage
 from .fixing import Fixer
 from .import_report import ImportReportDialog, has_report
+from .own_parts import OwnParts
 from .recovery import RecoveryStore
 from .sheet_workspace import SheetWorkspace
 from .sim_panel import SimPanel
@@ -84,6 +85,7 @@ class MainWindow(QMainWindow):
         self.state = AppState(settings)
         self.recovery = RecoveryStore(recovery_folder)
         self.chats = ChatStore(recovery_folder.parent / "chats")
+        self.own_parts = OwnParts(self, recovery_folder.parent / "library")
         self._autosaved: object = None
         self.actions_: dict[str, QAction] = {}
         self._icons: list[tuple[str, QAction]] = []
@@ -298,7 +300,7 @@ class MainWindow(QMainWindow):
         self.tabifyDockWidget(self.docks["messages"], self.docks["simulation"])
         self.docks["simulation"].hide()
         self.docks["explorer"].raise_()
-        self.resizeDocks([self.docks["explorer"], self.docks["library"]], [260, 420], Qt.Orientation.Vertical)
+        self.resizeDocks([self.docks["explorer"], self.docks["library"]], [210, 470], Qt.Orientation.Vertical)
         self.resizeDocks([self.docks["explorer"], self.docks["properties"]], [270, 290], Qt.Orientation.Horizontal)
         self.resizeDocks([self.docks["properties"], self.docks["layers"]], [440, 320], Qt.Orientation.Vertical)
         self.resizeDocks([self.docks["messages"]], [130], Qt.Orientation.Vertical)
@@ -526,6 +528,8 @@ class MainWindow(QMainWindow):
         for workspace in (self.sheet, self.pcb):
             workspace.build(bar)
 
+        self.own_parts.build(bar)
+
         ai_menu = bar.addMenu("&Assistant")
         ai_menu.addAction(self.actions_["assistant"])
         ai_menu.addAction(
@@ -615,6 +619,7 @@ class MainWindow(QMainWindow):
         ):
             signal.connect(self._refresh)
         self.fixer.connect_panels()
+        self.own_parts.connect()
         for signal in (state.analysisChanged, sheet.checked):
             signal.connect(lambda: self.counts.setText("" if self.page else self.active.counts()))
         for workspace in self.workspaces.values():
@@ -703,6 +708,7 @@ class MainWindow(QMainWindow):
             workspace.library.preview.update()
         self.assistant.restyle()
         self.chat.restyle()
+        self.own_parts.restyle()
         self.simulation.rebuild()
         self.pcb.layers.sync()
         for page in (self._view3d, self._fab):
@@ -1085,7 +1091,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         for workspace in self.workspaces.values():
             workspace.canvas.tool.cancel()
-        if not self.confirm_discard():
+        if not self.own_parts.confirm_close() or not self.confirm_discard():
             event.ignore()
             return
         self.settings.setValue("window/geometry", self.saveGeometry())
@@ -1099,6 +1105,7 @@ class MainWindow(QMainWindow):
         self.assistant.quiet()
         self.simulation.closing()
         self.fixer.close()
+        self.own_parts.close()
         if self._calculators is not None:
             self._calculators.close()
         if self._view3d is not None:

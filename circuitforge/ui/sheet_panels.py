@@ -24,12 +24,12 @@ from PySide6.QtWidgets import (
 from ..core import sheet_ops
 from ..core.checks import CheckResult, Severity
 from ..core.erc import RULES, pin_map_problems
-from ..core.library import builtin_library
+from ..core.library import footprint_library
 from ..core.schematic import Junction, Label, NoConnect, Symbol, SymbolDef, Wire
-from ..core.symbols import search_symbols, symbol_library
+from ..core.symbols import own_symbols, search_symbols, symbol_library
 from ..core.units import mm
 from .issue_panel import IssuePanel
-from .panels import ID_ROLE, FormPanel
+from .panels import GROUP_ROLE, ID_ROLE, FormPanel, OwnPartsRow, refill
 from .render import View
 from .sheet_render import SheetRenderer
 from .sheet_state import SheetState
@@ -138,6 +138,14 @@ class SymbolPreview(QWidget):
 
 class SymbolLibrary(QWidget):
     placeRequested = Signal(object)
+    newRequested = Signal()
+    editRequested = Signal(object)
+    deleteRequested = Signal(object)
+    kind = SymbolDef
+    wanted = ""
+
+    def refill(self) -> None:
+        refill(self)
 
     def __init__(self, renderer: SheetRenderer) -> None:
         super().__init__()
@@ -156,6 +164,8 @@ class SymbolLibrary(QWidget):
         layout.addWidget(self.preview)
         layout.addWidget(self.details)
         layout.addWidget(self.button)
+        self.own = OwnPartsRow(self, "symbol")
+        layout.addLayout(self.own)
         self.search.textChanged.connect(self.fill)
         self.tree.currentItemChanged.connect(self._changed)
         self.tree.itemActivated.connect(lambda _i: self._place())
@@ -169,6 +179,7 @@ class SymbolLibrary(QWidget):
             group = groups.get(symbol.category)
             if group is None:
                 group = groups[symbol.category] = QTreeWidgetItem(self.tree, [symbol.category])
+                group.setData(0, GROUP_ROLE, symbol.category)
             item = QTreeWidgetItem(group, [symbol.name.replace("_", " ")])
             item.setData(0, ID_ROLE, symbol.name)
             item.setToolTip(0, symbol.description)
@@ -187,7 +198,10 @@ class SymbolLibrary(QWidget):
         symbol = self.current()
         self.button.setEnabled(symbol is not None)
         self.preview.show_symbol(symbol)
-        self.details.setText(symbol.description if symbol else "")
+        own = symbol is not None and symbol.name in own_symbols()
+        self.own.show_part(symbol, own)
+        texts = [symbol.description if symbol else "", "Your own symbol" if own else ""]
+        self.details.setText(". ".join(t for t in texts if t))
 
     def _place(self) -> None:
         if symbol := self.current():
@@ -273,7 +287,7 @@ class SheetProperties(FormPanel):
             if name not in fits and not pin_map_problems(parts[0], footprint):
                 options[name] = name
         fits = {str(v) for v in options.values() if v}
-        options.update((f"{name}  (pins differ)", name) for name in builtin_library() if name not in fits)
+        options.update((f"{name}  (pins differ)", name) for name in footprint_library() if name not in fits)
         for name in chosen - {None}:
             if name not in options.values():
                 options[f"{name}  (not in the library)"] = name

@@ -13,6 +13,19 @@ A new look for the chat with the assistant.
 - **Speak instead of typing.** Groq, Mistral or Google Gemini writes down what you say, and the text waits in the message until you send it. You are asked before the first recording goes out
 - Reading aloud uses a voice of your computer and sends nothing
 
+## 3.0.0
+
+Draw your own parts and keep them in your own library.
+
+- **Footprint editor**: place and move pads, draw the printed outline, and set size, shape, hole, number and position by typing. Start from an empty sheet, from a common package whose dimensions you copy from the datasheet, or from a copy of another footprint
+- **Symbol editor**: place pins, draw the body, and give each pin its number, name and type, also in a table. **New symbol** can draw one for you from a list of pins such as `1 VCC power`
+- **My parts** in the Library panel holds what you drew. It is there in every project, in the search, for the assistant, and in the list of footprints of a symbol
+- Built-in parts stay as they are. **Edit** opens a copy under a new name
+- Both editors list problems while you draw, such as pads that touch, two pins with one number, or a missing body. Undo, repeat, rotate and mirror work as in the design
+- When you change a part that the open design uses, the program asks whether to update it there. It names the wires whose connections changed, and **Ctrl+Z** takes the update back
+- A project keeps a copy of the parts it uses, so it opens on other computers and stays as it is when you change or delete a part in your library
+- **Library** menu: new symbol, new footprint, edit the selected part (**Ctrl+Shift+L**), import and export. Importing adds parts and never replaces yours
+
 ## 2.11.0
 
 The assistant learns from what you do with its proposals.

@@ -11,7 +11,7 @@ cathode (diodes, LEDs) or the positive terminal (electrolytic capacitors).
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from functools import cache
 
 from .geometry import BBox, bbox_of, bbox_union
@@ -545,11 +545,44 @@ def builtin_library() -> dict[str, FootprintDef]:
     return {fp.name: fp for fp in _build()}
 
 
+#: Footprints that the user drew, and those that only the open project brings along.
+_own: dict[str, FootprintDef] = {}
+_brought: dict[str, FootprintDef] = {}
+_all: dict[str, FootprintDef] | None = None
+
+
+def set_own_footprints(parts: Mapping[str, FootprintDef]) -> None:
+    """Take over the user's own footprints. Their names never clash with built-in ones."""
+    global _own, _all
+    _own, _all = dict(parts), None
+
+
+def set_project_footprints(parts: Mapping[str, FootprintDef]) -> None:
+    """Footprints that the schematic names and that came with the project file."""
+    global _brought, _all
+    _brought, _all = dict(parts), None
+
+
+def own_footprints() -> dict[str, FootprintDef]:
+    return _own
+
+
+def footprint_library() -> dict[str, FootprintDef]:
+    """Every footprint a part can have. The result must not be changed."""
+    global _all
+    found = _all
+    if found is None:
+        found = _all = {**_brought, **_own, **builtin_library()}
+    return found
+
+
+def matches(text: str, name: str, category: str, description: str) -> bool:
+    """Whether a part contains every word of a search."""
+    haystack = f"{name} {category} {description}".casefold()
+    return all(word in haystack for word in text.casefold().split())
+
+
 def search(text: str) -> list[FootprintDef]:
-    """Footprints whose name, category or description contain every word."""
-    words = text.casefold().split()
-    return [
-        fp
-        for fp in builtin_library().values()
-        if all(w in f"{fp.name} {fp.category} {fp.description}".casefold() for w in words)
-    ]
+    """The user's own and the built-in footprints that contain every word."""
+    known = (*_own.values(), *builtin_library().values())
+    return [fp for fp in known if matches(text, fp.name, fp.category, fp.description)]

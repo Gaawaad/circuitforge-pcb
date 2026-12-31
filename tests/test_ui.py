@@ -107,8 +107,14 @@ class Driver:
 def ui(app, tmp_path, monkeypatch):
     errors = []  # Qt swallows exceptions raised in slots and events, so collect them
     monkeypatch.setattr(sys, "excepthook", lambda *info: errors.append("".join(traceback.format_exception(*info))))
+    # Nobody is there to answer these. Tests that need an answer give their own.
+    monkeypatch.setattr("circuitforge.ui.own_parts.NewSymbolDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.own_parts.NewFootprintDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.own_parts.QFileDialog.getOpenFileName", lambda *_a: ("", ""))
     driver = Driver(tmp_path)
     yield driver
+    for editor in driver.w.own_parts._editors.values():
+        editor.model.doc.mark_saved()
     assert not errors, chr(10).join(errors)
     driver.state.mark_saved()
     driver.w.close()
@@ -566,6 +572,7 @@ def test_every_tool_and_menu_action_runs(ui, monkeypatch):
     monkeypatch.setattr("circuitforge.ui.assistant.AISettingsDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.drafter.SourceDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.assistant.NotesDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.assistant.ChatsDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.QFileDialog.getSaveFileName", lambda *_a: ("", ""))
     ui.w.open_example()
     ui.settle()
