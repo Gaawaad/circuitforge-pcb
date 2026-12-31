@@ -18,7 +18,7 @@ from enum import StrEnum
 from .erc import pin_map_problems
 from .geometry import Point, bbox_of
 from .library import builtin_library
-from .model import Board, Changes, Component, FootprintDef, Net, Trace, Via, natural_key, new_id
+from .model import Board, Changes, Component, FootprintDef, Net, Trace, Via, Zone, natural_key, new_id
 from .netlist import Netlist, build_netlist
 from .schematic import Schematic, Symbol
 from .units import mm
@@ -263,7 +263,7 @@ def _plan_nets(
             text = f"Merge into {into.name}" if isinstance(into, Net) else "No longer in the schematic"
             plan.differences.append(Difference(Kind.NET, old_net.name, text))
     for obj in board.objects.values():
-        if isinstance(obj, (Trace, Via)) and obj.net in follows:
+        if isinstance(obj, (Trace, Via, Zone)) and obj.net in follows:
             plan.changes[obj.id] = replace(obj, net=follows[obj.net])
 
 

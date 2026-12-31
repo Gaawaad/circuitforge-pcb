@@ -31,6 +31,8 @@ _THROUGH_KICAD = (
     "KiCad is free and can open it: use File, Import Non-KiCad Project there, save the result, and open the KiCad"
     " project here."
 )
+_WHOLE = "Open the project (.PrjPcb), the board (.PcbDoc) or the schematic (.SchDoc) instead."
+_DAMAGED = "It seems to be damaged. Open it in Altium, save it, and try again."
 _NO_WAY = "CircuitForge cannot open these files yet."
 
 # (pattern in the first bytes, program, what, advice). The first match wins.
@@ -40,7 +42,7 @@ _CONTENT: tuple[tuple[bytes, str, str, str], ...] = (
     (rb"^EESchema Schematic File", "KiCad 5 or older", "schematic", "Open it in a newer KiCad, save it, and try again."),
     (rb"^PCBNEW-BOARD", "KiCad 4 or older", "board", "Open it in a newer KiCad, save it, and try again."),
     (rb"<eagle\s", "EAGLE or Fusion", "design", _THROUGH_KICAD),
-    (rb"^\|RECORD=|^\s*\[Design\]\s+Version=", "Altium Designer", "project", _THROUGH_KICAD),
+    (rb"^\|RECORD=|^\s*\[Design\]\s+Version=", "Altium Designer", "file", _WHOLE),
     (rb"^PCB FILE \d", "Protel Autotrax", "board", _NO_WAY),
     (rb"^ACCEL_ASCII", "P-CAD", "design", _NO_WAY),
     (rb"^\s*\(CADSTAR(?:PCB|SCM)", "CADSTAR", "design", _THROUGH_KICAD),
@@ -73,14 +75,14 @@ _CONTENT: tuple[tuple[bytes, str, str, str], ...] = (
 
 # Extensions of formats whose content does not say what they are.
 _NAMES: dict[str, tuple[str, str, str]] = {
-    ".pcbdoc": ("Altium Designer", "board", _THROUGH_KICAD),
+    ".pcbdoc": ("Altium Designer", "board", _DAMAGED),
     ".cmpcbdoc": ("CircuitMaker", "board", _THROUGH_KICAD),
     ".cspcbdoc": ("CircuitStudio", "board", _THROUGH_KICAD),
-    ".schdoc": ("Altium Designer", "schematic", _THROUGH_KICAD),
-    ".prjpcb": ("Altium Designer", "project", _THROUGH_KICAD),
-    ".pcblib": ("Altium Designer", "footprint library", "Open the project that uses it."),
-    ".schlib": ("Altium Designer", "symbol library", "Open the project that uses it."),
-    ".intlib": ("Altium Designer", "library", "Open the project that uses it."),
+    ".schdoc": ("Altium Designer", "schematic", _DAMAGED),
+    ".prjpcb": ("Altium Designer", "project", _DAMAGED),
+    ".pcblib": ("Altium Designer", "footprint library", _WHOLE),
+    ".schlib": ("Altium Designer", "symbol library", _WHOLE),
+    ".intlib": ("Altium Designer", "library", _WHOLE),
     ".epro": ("EasyEDA Pro", "project", _THROUGH_KICAD),
     ".epro2": ("EasyEDA Pro", "project", _NO_WAY),
     ".eprj2": ("EasyEDA Pro", "project", _NO_WAY),
@@ -145,7 +147,7 @@ _INSIDE: tuple[tuple[str, str, str, str], ...] = (
     (r"\.epcb$|\.esch$|(?:^|/)project\.json$", "EasyEDA Pro", "project", _THROUGH_KICAD),
     (r"\.kicad_(?:pro|sch|pcb)$", "KiCad", "project in an archive", "Extract the archive, and open the .kicad_pro file."),
     (r"\.pdsprj$", "Proteus", "project in an archive", "Extract the archive, and open the .pdsprj file."),
-    (r"\.(?:PrjPcb|PcbDoc|SchDoc)$", "Altium Designer", "project in an archive", _THROUGH_KICAD),
+    (r"\.(?:PrjPcb|PcbDoc|SchDoc)$", "Altium Designer", "project in an archive", "Extract the archive, and open the .PrjPcb file."),
     (r"(?:^|/)matrix/matrix$", "", "ODB++ production data", "Ask for Gerber files. CircuitForge can show those."),
     (r"^xl/workbook\.xml$", "", "a list, such as parts or placements", ""),
 )  # fmt: skip
