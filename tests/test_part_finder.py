@@ -251,3 +251,10 @@ def test_its_shortcut_is_not_taken(window):
     keys = window.actions_["find_parts"].shortcuts()
     others = [k for name, a in window.actions_.items() if name != "find_parts" for k in a.shortcuts()]
     assert keys and not set(k.toString() for k in keys) & set(k.toString() for k in others)
+
+
+def test_it_closes_with_the_program(window):
+    finder = look_for(window, "lm358")
+    window.state.mark_saved()
+    window.close()
+    assert not finder.isVisible()

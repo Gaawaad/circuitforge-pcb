@@ -1124,6 +1124,7 @@ class MainWindow(QMainWindow):
         self.model_fetcher.forget()
         if self._finder is not None:
             self._finder.closing()
+            self._finder.close()
         if self._calculators is not None:
             self._calculators.close()
         if self._view3d is not None:
