@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections import Counter
 
 import pytest
@@ -250,7 +251,9 @@ def test_similar_objects(pcb):
 def test_one_layer_of_a_board_with_many(pcb):
     bar = pcb.w.pcb
     assert not bar._filter_layer_action.isVisible()
-    assert pcb.w.findChild(QToolBar, "toolbar_filter").sizeHint().width() < 1366  # a small screen
+    # Without a display, Windows has no fonts and draws every letter as a wide box.
+    if sys.platform != "win32":
+        assert pcb.w.findChild(QToolBar, "toolbar_filter").sizeHint().width() < 1366  # a small screen
     pcb.state.run("Layers", {STACK_ID: LayerStack(("GND", ""))})
     pcb.settle()
     assert bar._filter_layer_action.isVisible()
