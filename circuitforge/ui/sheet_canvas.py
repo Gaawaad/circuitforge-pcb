@@ -45,6 +45,8 @@ class SheetCanvas(BaseCanvas):
             signal.connect(self.update)
         for signal in (self.sheet.highlightChanged, state.viewChanged, state.boardChanged, self.sheet.checked):
             signal.connect(self.restyle)
+        for signal in (self.sheet.changed, self.sheet.selectionChanged, self.sheet.highlightChanged):
+            signal.connect(self.end_spotlight)
 
     def _ask_text(self, title: str, question: str, text: str = "") -> str | None:
         answer, ok = QInputDialog.getText(self, title, question, text=text)
@@ -191,9 +193,7 @@ class SheetCanvas(BaseCanvas):
             for dot in sheet.netlist.dots:
                 self.renderer.dot(p, self.view, dot, self.renderer.color("wire"))
         if sheet.highlight:
-            veil = QColor(self.renderer.color("paper"))
-            veil.setAlphaF(0.65)
-            p.fillRect(self.rect(), veil)
+            self.dim(p, self.renderer.color("paper"))
             bright = [design.objects[k] for k in sheet.highlighted_ids() if k in design.objects]
             accent = QColor(self.palette_.theme.accent)
             self.renderer.draw_objects(p, self.view, [o for o in bright if isinstance(o, Symbol)], clip)
@@ -209,6 +209,9 @@ class SheetCanvas(BaseCanvas):
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         self.renderer.draw_objects(p, self.view, [o for o in preview.values() if o is not None])
         objects = sheet.design.objects
+        if self.lit:
+            self.dim(p, self.renderer.color("paper"))
+            self.renderer.draw_objects(p, self.view, [objects[k] for k in self.lit if k in objects])
         chosen = [preview.get(k) or objects.get(k) for k in sheet.selection]
         self.renderer.draw_selection(p, self.view, sheet.design, [o for o in chosen if o is not None])
         if not preview:

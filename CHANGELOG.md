@@ -13,6 +13,13 @@ Thousands of parts to search, each with its symbol, footprint and 3D model.
 - KiCad projects use the collection for footprints and 3D models that are not on this computer
 - The parts come from the [KiCad libraries](https://www.kicad.org/libraries/license/) 10.0.9 under CC BY-SA 4.0. Your own designs are free of that licence
 
+## 3.2.1
+
+Find a part on the other side.
+
+- Right-click a part on the PCB and choose **Show in schematic**, or a part in the schematic and choose **Show in PCB**. **Ctrl+Shift+P** does the same in both directions. The view goes to the part and dims everything else until you click, edit or press **Esc**
+- It works for several selected parts at once, and names those that are on one side only
+
 ## 3.2.0
 
 Board edges that are easy to draw, with rounded corners and cut-outs.

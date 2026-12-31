@@ -451,6 +451,62 @@ def test_the_selection_follows_to_the_other_side(sh):
     assert sh.sheet.selection == {sh.part("D1").id}
 
 
+def test_a_part_is_shown_and_highlighted_on_the_other_side(sh):
+    sh.w.open_example()
+    state, pcb = sh.w.state, sh.w.pcb
+    there, back = sh.w.actions_["show_on_pcb"], sh.w.actions_["show_in_schematic"]
+    r1 = next(c for c in state.board.components if c.ref == "R1")
+    d1 = next(c for c in state.board.components if c.ref == "D1")
+
+    sh.w.show_workspace("pcb")
+    state.select(())
+    assert not back.isEnabled() and not there.isEnabled()
+    state.select({r1.id})
+    assert back.isEnabled()
+    back.trigger()
+    assert sh.w.active is sh.ws and sh.sheet.selection == sh.canvas.lit == {sh.part("R1").id}
+    sh.canvas.grab()
+    x, y = sh.canvas.view.to_board(sh.canvas.rect().center())
+    x0, y0, x1, y1 = sh.design.bbox([sh.part("R1").id])
+    assert x0 <= x <= x1 and y0 <= y <= y1
+
+    # The way back leaves another tool, and lights up several parts.
+    pcb.use_tool("route")
+    sh.sheet.select({sh.part("R1").id, sh.part("D1").id})
+    assert not sh.canvas.lit and there.isEnabled() and not back.isEnabled()
+    there.trigger()
+    assert sh.w.active is pcb and state.selection == pcb.canvas.lit == {r1.id, d1.id}
+    dimmed = pcb.canvas.grab().toImage()
+    pcb.canvas.end_spotlight()
+    assert pcb.canvas.grab().toImage() != dimmed
+
+    # A click, Esc, an edit and highlighting a net each end it.
+    click = lambda: QTest.mouseClick(pcb.canvas, LEFT, NONE, pcb.canvas.rect().center())  # noqa: E731
+    for end in (click, pcb.canvas.escape, lambda: pcb.nudge(1, 0), pcb.toggle_highlight):
+        pcb.canvas.spotlight([r1.id])
+        assert pcb.canvas.lit
+        end()
+        assert not pcb.canvas.lit
+
+
+def test_a_part_that_is_only_on_one_side_is_named(sh):
+    sh.w.open_example()
+    state = sh.w.state
+    sh.w.show_workspace("pcb")
+    r1 = next(c for c in state.board.components if c.ref == "R1")
+    state.run("x", {r1.id: replace(r1, symbol=None)})
+    state.select({r1.id})
+    sh.w.actions_["show_in_schematic"].trigger()
+    assert sh.w.active is sh.w.pcb and "R1 is not in the schematic" in sh.w.hint.text()
+    d1 = next(c for c in state.board.components if c.ref == "D1")
+    state.select({r1.id, d1.id})
+    sh.w.actions_["show_in_schematic"].trigger()
+    assert sh.sheet.selection == {sh.part("D1").id} and "R1 is not in the schematic" in sh.w.hint.text()
+    ground = next(s for s in sh.design.symbols if s.symbol.power)
+    sh.sheet.select({ground.id})
+    assert not sh.w.actions_["show_on_pcb"].isEnabled()
+
+
 def test_highlight_and_explorer(sh):
     sh.w.open_example()
     sh.w.show_workspace("schematic")
