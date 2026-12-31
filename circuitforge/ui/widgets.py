@@ -17,40 +17,45 @@ def plural(count: int, noun: str) -> str:
 
 
 class Shrinkable(QScrollArea):
-    """Lets its content become lower than it needs, and scrolls it then.
+    """Lets its content become smaller than it needs, and scrolls it then.
 
-    The panels of a column need their heights one below the other. Without this they could ask for more than the
+    The panels of a window need their sizes one beside the other. Without this they could ask for more than the
     screen has, and Qt then makes the window larger than the screen.
     """
 
-    def __init__(self, content: QWidget, least: int) -> None:
+    LEAST_WIDTH = 300
+
+    def __init__(self, content: QWidget, least_height: int) -> None:
         super().__init__()  # not resizable by Qt, which would scroll as soon as the content has less than it likes
-        self._least = least
+        self._least_height = least_height
         self.setFrameShape(QScrollArea.Shape.NoFrame)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setWidget(content)
 
     def sizeHint(self) -> QSize:
-        return self.widget().sizeHint() + self._beside()
+        return self.widget().sizeHint() + QSize(self._bars()[0], 0)
 
     def minimumSizeHint(self) -> QSize:
-        size = self._content_minimum() + self._beside()
-        return QSize(size.width(), min(size.height(), self._least))
+        least = self._content_minimum()
+        width = least.width() + self._bars()[0]
+        return QSize(min(width, self.LEAST_WIDTH), min(least.height(), self._least_height))
 
     def _content_minimum(self) -> QSize:
         return self.widget().minimumSizeHint().expandedTo(self.widget().minimumSize())
 
-    def _beside(self) -> QSize:
-        """Room for the scroll bar while there is one, so that it covers nothing."""
-        low = self.height() < self._content_minimum().height()
-        return QSize(self.verticalScrollBar().sizeHint().width() if low else 0, 0)
+    def _bars(self) -> tuple[int, int]:
+        """Width and height that the scroll bars take from the content now."""
+        room, least = self.maximumViewportSize(), self._content_minimum()
+        wide, high = self.verticalScrollBar().sizeHint().width(), self.horizontalScrollBar().sizeHint().height()
+        right = wide if least.height() > room.height() else 0
+        below = high if least.width() + right > room.width() else 0
+        if below and least.height() + below > room.height():
+            right = wide
+        return right, below
 
     def _fit(self) -> None:
-        room = self.maximumViewportSize()
-        needed = self._content_minimum().height()
-        width = room.width() - self._beside().width()
-        self.widget().resize(width, max(room.height(), needed))
+        room, (right, below) = self.maximumViewportSize(), self._bars()
+        self.widget().resize(QSize(room.width() - right, room.height() - below).expandedTo(self._content_minimum()))
         self.updateGeometry()
 
     def resizeEvent(self, event) -> None:
