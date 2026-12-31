@@ -59,14 +59,14 @@ def test_files_of_programs_that_are_not_supported_yet_are_named(ui, tmp_path, mo
     told = []
     monkeypatch.setattr(ui.w, "_error", lambda *text: told.append(text[1]))
     for name, start, program in (
-        ("a.kicad_pcb", b"(kicad_pcb (version 20240108)", "KiCad"),
+        ("a.sch", b"EESchema Schematic File Version 4", "KiCad 5"),
         ("b.PcbDoc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "Altium Designer"),
         ("c.brd", b'<?xml version="1.0"?><!DOCTYPE eagle SYSTEM "eagle.dtd"><eagle version="9">', "EAGLE"),
     ):
         path = tmp_path / name
         path.write_bytes(start)
         assert not ui.w.open_path(path)
-        assert program in told[-1] and "yet" in told[-1]
+        assert program in told[-1] and "KiCad" in told[-1]  # with a way that works
 
 
 def test_the_report_survives_a_strange_project_file():

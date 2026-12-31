@@ -17,7 +17,7 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Any
 
-from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points
+from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points, rotate_about
 from .lettering import text_strokes, text_width
 from .output_settings import OUTPUT_ID, OutputSettings
 from .pacing import breathe
@@ -58,6 +58,7 @@ class PadShape(StrEnum):
 class PadKind(StrEnum):
     THROUGH = "through"  # plated hole, copper on both layers
     SMD = "smd"  # copper on the component's side only
+    BACK = "back"  # copper on the other side only, as on an edge connector
     HOLE = "hole"  # unplated mounting hole, no copper
 
 
@@ -89,8 +90,18 @@ class PadDef:
     kind: PadKind = PadKind.SMD
     drill: int = 0
     name: str = ""
+    #: Turned about its own middle, for pads that are not in line with the footprint.
+    rotation: float = 0.0
+    #: Corner radius of a rounded rectangle; None is a quarter of the shorter side.
+    corner: int | None = None
 
     def local_shape(self) -> Shape:
+        shape = self._upright()
+        if not self.rotation:
+            return shape
+        return Shape(tuple(rotate_about(p, (self.x, self.y), self.rotation) for p in shape.points), shape.radius)
+
+    def _upright(self) -> Shape:
         w, h = self.width, self.height
         if self.shape in (PadShape.CIRCLE, PadShape.OVAL):
             r = min(w, h) // 2
@@ -98,7 +109,9 @@ class PadDef:
             if dx == 0 and dy == 0:
                 return Shape(((self.x, self.y),), r)
             return Shape(((self.x - dx, self.y - dy), (self.x + dx, self.y + dy)), r)
-        r = min(w, h) // 4 if self.shape is PadShape.ROUNDRECT else 0
+        r = 0
+        if self.shape is PadShape.ROUNDRECT:
+            r = min(w, h) // 4 if self.corner is None else min(self.corner, (min(w, h) - 1) // 2)
         corners = rect_points(w - 2 * r, h - 2 * r)
         return Shape(tuple((self.x + cx, self.y + cy) for cx, cy in corners), r)
 
@@ -272,6 +285,8 @@ def place_pads(comp: Component) -> tuple[Pad, ...]:
             layers = BOTH_LAYERS
         elif pad.kind is PadKind.SMD:
             layers = frozenset((comp.side,))
+        elif pad.kind is PadKind.BACK:
+            layers = frozenset((comp.side.other,))
         else:
             layers = frozenset()
         result.append(

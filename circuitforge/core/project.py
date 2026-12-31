@@ -71,7 +71,7 @@ from .simulation import Analysis, Probe, SimSettings
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 5
+FORMAT_VERSION = 6
 SUFFIX = ".cforge"
 
 
@@ -163,12 +163,22 @@ def _add_simulation(raw: dict[str, Any]) -> dict[str, Any]:
     return {**raw, "schematic": {**raw["schematic"], "simulation": simulation}}
 
 
+def _add_pad_shapes(raw: dict[str, Any]) -> dict[str, Any]:
+    """5 to 6: pads can be turned and have a corner radius of their own."""
+    footprints = {
+        key: {**fp, "pads": [{**p, "rotation": 0.0, "corner": None} for p in fp["pads"]]}
+        for key, fp in raw["board"]["footprints"].items()
+    }
+    return {**raw, "board": {**raw["board"], "footprints": footprints}}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     1: _add_schematic,
     2: _add_rules,
     3: _add_zones,
     4: _add_simulation,
+    5: _add_pad_shapes,
 }
 
 
@@ -211,6 +221,8 @@ def _footprint_out(fp: FootprintDef) -> dict[str, Any]:
                 "shape": p.shape.value,
                 "kind": p.kind.value,
                 "drill": p.drill,
+                "rotation": p.rotation,
+                "corner": p.corner,
             }
             for p in fp.pads
         ],
@@ -468,6 +480,8 @@ def _footprint_in(key: str, raw: dict[str, Any]) -> FootprintDef:
             PadKind(p["kind"]),
             _int(p["drill"], what, 0),
             _str(p["name"], what),
+            _rotation(p["rotation"], what),
+            None if p["corner"] is None else _int(p["corner"], what, 0),
         )
         for p in raw["pads"]
     )

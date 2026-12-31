@@ -1,4 +1,4 @@
-"""The 3D window: the view, and which model each footprint uses."""
+"""The 3D tab: the view, and which model each footprint uses."""
 
 from __future__ import annotations
 
@@ -36,9 +36,11 @@ AXES = "XYZ"
 
 
 class View3DWindow(QWidget):
+    title = "3D view"
+    hint = "Drag to turn, right-drag to move, wheel to zoom, double-click to fit"
+
     def __init__(self, state: AppState, colors: Palette, settings: QSettings, parent: QWidget | None = None) -> None:
-        super().__init__(parent, Qt.WindowType.Window)
-        self.setWindowTitle("3D view")
+        super().__init__(parent)
         self.state, self.colors, self.settings = state, colors, settings
         self.store = ShapeStore()
         self._fitted = False
@@ -66,8 +68,6 @@ class View3DWindow(QWidget):
         save = QPushButton("Save picture…")
         save.clicked.connect(self.save_picture)
         bar.addWidget(save)
-        hint = QLabel("Drag to turn, right-drag to move, wheel to zoom, double-click to fit")
-        hint.setProperty("role", "muted")
 
         left = QWidget()
         layout = QVBoxLayout(left)
@@ -75,7 +75,6 @@ class View3DWindow(QWidget):
         layout.addWidget(self.view, 1)
         layout.addWidget(self.trouble)
         layout.addWidget(self.software, 0, Qt.AlignmentFlag.AlignHCenter)
-        layout.addWidget(hint)
         splitter = QSplitter()
         splitter.addWidget(left)
         splitter.addWidget(self._side_panel())
@@ -84,7 +83,6 @@ class View3DWindow(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(splitter)
-        self.resize(1080, 720)
         self._timer = QTimer(self, singleShot=True, interval=250)
         self._timer.timeout.connect(self.refresh)
         state.boardChanged.connect(self._changed)
@@ -136,6 +134,17 @@ class View3DWindow(QWidget):
             self.limits[key] = limit
         layout.addLayout(limits)
         return panel
+
+    # -- commands of the window --------------------------------------------
+
+    def fit(self) -> None:
+        self.view.fit()
+
+    def zoom(self, factor: float) -> None:
+        self.view.zoom(factor)
+
+    def restyle(self) -> None:
+        self._changed()
 
     # -- keeping up with the board ----------------------------------------
 
