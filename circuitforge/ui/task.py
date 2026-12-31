@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from html import escape
 from typing import TYPE_CHECKING
 
 from ..ai.agent import MOST_STEPS, Agent, End, Ended, Entry, Progress, Tool, as_text, for_preview
@@ -14,6 +14,7 @@ from ..ai.prompts import Exchange
 from ..ai.router import KINDS, Candidate, Kind, Router
 from .ai_dialogs import DataDialog, Receiver
 from .ai_settings import Job
+from .chat import Answer, Row, Steps
 from .widgets import plural
 
 if TYPE_CHECKING:
@@ -44,6 +45,7 @@ class _Open:
     said: list[str] = field(default_factory=list)  # questions with their answers
     tokens: int = 0
     steps: int = 0
+    seconds: float = 0.0  # of work, without waiting for the user
     progress: Progress = field(default_factory=Progress)  # what is known on the thread of the window
 
 
@@ -97,7 +99,7 @@ class Worker:
         allowed = panel.allow(candidates, panel._decided, show)
         if allowed is None:
             return False
-        panel._add(f"<hr><p><b>{escape(goal).replace(chr(10), '<br>')}</b></p>")
+        panel._say(goal)
         self._begin(self._agent(goal), allowed)
         return True
 
@@ -120,7 +122,7 @@ class Worker:
 
     def _begin(self, agent: Agent, candidates: list[Candidate]) -> None:
         panel = self.panel
-        panel._blocks.append("")
+        panel._blocks.append(Steps(()))
         self._task = _Open(agent, candidates, panel.window_.fixer._now(), len(panel._blocks) - 1)
         self._run()
 
@@ -165,7 +167,7 @@ class Worker:
         assert task
         said = f"You asked: {task.asked}\nThe user answered: {text}"
         task.said.append(said)
-        panel._add(f"<p><b>{escape(text)}</b></p>")
+        panel._say(text)
         self._go_on(text)
 
     def _go_on(self, answer: str = "") -> None:
@@ -182,7 +184,7 @@ class Worker:
             task.agent, task.progress = agent, agent.progress
             task.seen = panel.window_.fixer._now()
         # What follows is shown below, so the earlier steps stay where they are.
-        panel._blocks.append("")
+        panel._blocks.append(Steps(()))
         task.block = len(panel._blocks) - 1
         task.steps = len(task.agent.progress.entries)
         self._run()
@@ -229,20 +231,20 @@ class Worker:
         panel = self.panel
         if job is not panel._job:
             return
+        task.seconds += time.monotonic() - panel._started
         panel._drop_job()
         self.running = False
         task.progress = ended.progress
         self._draw(task)
         if ended.progress.candidate:
             panel._look_up_limits(ended.progress.candidate)
-        muted = panel._theme.muted
         end = '<a href="cf:task:end">End the task</a>'
         go_on = f'<p><a href="cf:task:go-on">Go on</a> &nbsp; {end}</p>'
         match ended.how:
             case End.QUESTION:
                 task.asked = ended.say
-                hint = f'<p style="color:{muted}">Type your answer below. {end}</p>'
-                panel._add(f"<p>{_rich(ended.say)}</p>{hint}")
+                panel._add(f"<p>{_rich(ended.say)}</p>")
+                panel._add(f"<p>Type your answer below. {end}</p>", "muted")
                 panel.input.setFocus()
             case End.LIMIT:
                 panel._add(f"<p>The task is not finished after {plural(MOST_STEPS, 'step')} at most.</p>{go_on}")
@@ -262,18 +264,22 @@ class Worker:
         if kept:
             rows.append(panel.proposal(changes, cache))
         notes = []
-        if who := ended.progress.candidate:
-            notes.append(f"Written by {who.model} on {who.name}. AI can be wrong, so check before you rely on it.")
         if any(e.tool in (Tool.CALCULATE, Tool.SIMULATE) and e.good for e in ended.progress.entries):
             notes.append("The results of calculations and simulations above come from the program, not from the AI.")
         if ended.left_out:
             notes.append(f"It did not see: {', '.join(ended.left_out)}.")
         if task.tokens:
             notes.append(f"{task.tokens:,} tokens used.")
-        rows.append(f'<p style="color:{panel._theme.muted}; font-size:small">{escape(" ".join(notes))}</p>')
-        panel._add("".join(rows))
+        said = f"{ended.say}\n{as_text(ended.progress)}"[:1500]
+        panel.history.append(Exchange(task.agent.goal, said))
+        who = ended.progress.candidate or task.candidates[0]
+        steps = plural(sum(1 for e in ended.progress.entries if e.tool), "step")
+        panel._show_answer(
+            Answer(
+                "".join(rows), panel.author(who, task.seconds), (f"{steps}.", *notes), exchange=(task.agent.goal, said)
+            )
+        )
         panel.offer_to_remember(ended.remember)
-        panel.history.append(Exchange(task.agent.goal, f"{ended.say}\n{as_text(ended.progress)}"[:1500]))
         if kept:
             panel.preview(changes, True, cache)
 
@@ -282,36 +288,27 @@ class Worker:
     def _draw(self, task: _Open) -> None:
         panel = self.panel
         if task.block < len(panel._blocks):
-            panel._blocks[task.block] = self._html(task.progress, task.steps)
+            panel._blocks[task.block] = self._steps(task.progress, task.steps)
             panel.rebuild()
 
-    def _html(self, progress: Progress, first: int) -> str:
-        theme = self.panel._theme
-        rows = []
-        if progress.plan:
-            points = []
-            for number, text in enumerate(progress.plan):
-                mark = "✓" if number < progress.done else "▸" if number == progress.done and self.running else "○"
-                tone = theme.muted if number < progress.done else theme.text
-                points.append(f'<span style="color:{tone}">{mark} {escape(text)}</span>')
-            rows.append(f"<p>{'<br>'.join(points)}</p>")
-        rows += [self._entry(e) for e in progress.entries[first:]]
-        return "".join(rows)
+    def _steps(self, progress: Progress, first: int) -> Steps:
+        plan = []
+        for number, text in enumerate(progress.plan):
+            mark = "✓" if number < progress.done else "▸" if number == progress.done and self.running else "○"
+            plan.append((mark, text))
+        return Steps(tuple(_row(e) for e in progress.entries[first:]), tuple(plan))
 
-    def _entry(self, entry: Entry) -> str:
-        theme = self.panel._theme
-        head = escape(entry.say)
-        if entry.tool:
-            head = f"<b>{LABELS[entry.tool]}</b>{f': {head}' if head else ''}"
-        lines = entry.result.splitlines()
-        if entry.tool is Tool.SIMULATE and entry.good:  # the model gets all of it, the user reads what was asked for
-            lines = [t for t in lines if not t.startswith(NOT_SHOWN)]
-        shown = [escape(t if len(t) <= LONGEST_LINE else f"{t[:LONGEST_LINE]}…") for t in lines[:MOST_LINES]]
-        if len(lines) > MOST_LINES:
-            shown.append(f"and {len(lines) - MOST_LINES} more lines")
-        tone = theme.muted if entry.good else theme.warning
-        body = f'<br><span style="color:{tone}">{"<br>".join(shown)}</span>' if shown else ""
-        return f"<p>{head}{body}</p>"
+
+def _row(entry: Entry) -> Row:
+    lines = entry.result.splitlines()
+    if entry.tool is Tool.SIMULATE and entry.good:  # the model gets all of it, the user reads what was asked for
+        lines = [t for t in lines if not t.startswith(NOT_SHOWN)]
+    shown = [t if len(t) <= LONGEST_LINE else f"{t[:LONGEST_LINE]}…" for t in lines[:MOST_LINES]]
+    if len(lines) > MOST_LINES:
+        shown.append(f"and {len(lines) - MOST_LINES} more lines")
+    if entry.tool:
+        return Row(LABELS[entry.tool], entry.say, tuple(shown), entry.good)
+    return Row(entry.say, "", tuple(shown), entry.good)
 
 
 def _limit(candidates: Sequence[Candidate]) -> int:
