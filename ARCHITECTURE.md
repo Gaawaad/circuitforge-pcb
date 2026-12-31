@@ -142,7 +142,7 @@ circuitforge/
 
 The window has to answer within a few milliseconds, however large the board is.
 
-- The canvas keeps a picture of everything that does not follow the mouse. Moving the view shifts that picture and paints only the strips that come into sight. While the wheel turns, the picture is stretched when painting a new one would take too long, and an exact one follows.
+- The canvas keeps a picture of everything that does not follow the mouse. Moving the view shifts that picture and paints only the strips that come into sight. While the wheel turns, the picture is stretched when painting a new one would take too long, and an exact one follows. What the stretched picture does not reach comes from an overview of the whole board, which is painted while nothing else happens.
 - `BoxIndex` and `Scene` find what is near a place. Code that runs for every movement of the mouse must not loop over all objects.
 - An analysis that takes longer than `SLOW_MS` moves to a thread, which works on a copy of the board. Python runs one thread at a time, so loops in `core` that can take long call `pacing.breathe()`, where they wait while the window is busy.
 - `analyse_now()` and `check_now()` still wait for the result, for exports and everything else that needs it.

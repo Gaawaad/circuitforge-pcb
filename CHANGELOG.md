@@ -18,6 +18,7 @@ Opens KiCad projects, and Gerber and drill files of any program.
 - **Limits are visible while the assistant works**, in the assistant panel and in the status bar: what is left of the requests and tokens, and when a service may be asked again
 - You decide which services may get a design. The window that shows the data lists them, with those that may train models with it unticked unless they are asked first. A service of an earlier version stays the only one that is switched on
 - **Large boards are quick to work on.** Moving around, zooming, pointing, dragging and routing no longer redraw the whole board for every movement of the mouse
+- Zooming out fast on a large board shows the whole board at once, without an empty area around the old picture
 - The rule check of a large board runs in the background, so the window does not freeze after an edit or while a project opens. The Messages panel says when a check is still running
 - Copper zones on large boards are filled several times faster, with the same result
 - **Fixing no longer blocks the window.** A bar above the list of problems shows what is being worked on, and the list shows for every problem whether it is waiting, being worked on, repaired or not repairable, and why. You can go on editing meanwhile. Repairs that no longer fit your edits are left out
