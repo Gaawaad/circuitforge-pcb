@@ -173,9 +173,9 @@ Acceptance: a user can open a KiCad project and get the same connections and the
 | Long holes, inner layers, keep-out areas | Planned for 3.0 | |
 | A board that can be edited, rebuilt from Gerber files | Open; it would be a guess | |
 
-## Version 2.5: Altium projects
+## Version 2.5: Altium projects, edits from the chat and a selection filter
 
-Acceptance: a user can open an Altium project and get the same connections and the same copper, with a report of what is different.
+Acceptance: a user can open an Altium project and get the same connections and the same copper, with a report of what is different. The chat carries out edits, and the user chooses which kinds of objects and which side a selection takes.
 
 | Requirement | State | Checked by |
 | --- | --- | --- |
@@ -184,6 +184,8 @@ Acceptance: a user can open an Altium project and get the same connections and t
 | Original untouched, report of what was changed | Done | `test_any_file_opens_the_whole_project_and_stays_as_it_is`, `test_what_cannot_be_kept_is_reported` |
 | Files on other computers are never opened | Done | `test_a_project_finds_files_in_folders_but_never_on_other_computers` |
 | Damaged files do no harm | Done | `test_damaged_files_never_do_more_than_fail_politely` |
+| Edits asked for in the chat, with a preview, also without an AI service | Done | `test_an_order_is_carried_out_without_a_service`, `test_an_order_to_the_model_opens_the_preview`; with simulated answers, not with real models |
+| Selecting by kind of object and board side, also within what is selected | Done | `test_select_all_takes_what_the_filter_allows`, `test_a_selection_is_narrowed_and_can_be_changed_again`, `test_a_selection_box_and_clicks_obey_the_filter` |
 | Boards of CircuitMaker and CircuitStudio | Open, no files to test with | |
 | Long holes, inner layers, keep-out areas, cut-outs | Planned for 3.0 | |
 
@@ -209,7 +211,7 @@ Acceptance: a user can give the assistant a PDF, a picture or notes, compare the
 | 2.2 | Done: repairs of reported problems, routing of missing connections, an assistant that wires and adds parts |
 | 2.3 | Done: engineering calculators, simulation with ngspice, placement suggestions for a whole board, tidying of traces |
 | 2.4 | Done: KiCad projects, Gerber and drill files, recognising files by their content, the 3D view as a tab, speed on large boards, Fix all with live progress, several AI services with limits in view |
-| 2.5 | Done: Altium projects |
+| 2.5 | Done: Altium projects, edits asked for in the chat, a selection filter for the PCB |
 | 2.6 | Done: circuits from documents, pictures and notes |
 | 2.7 (proposed, next) | Assistant as an agent: work through a task in several steps, and learn from corrections |
 | 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |

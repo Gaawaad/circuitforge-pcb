@@ -28,7 +28,7 @@ Version 2.5 covers the path from a circuit to manufacturing files: draw the sche
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-2.5.0.exe`. The same program is also available as `CircuitForge-2.5.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-2.5.2.exe`. The same program is also available as `CircuitForge-2.5.2-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -43,7 +43,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open the example board**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 2.4
+## What works in 2.5
 
 | Area | Features |
 | --- | --- |

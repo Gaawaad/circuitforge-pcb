@@ -11,6 +11,11 @@ Drafts circuits from documents.
 - Parts that are not in the library get a symbol with the pins from the document
 - Before documents go to a service on the internet, a window shows the pictures and the text exactly as they are sent. This is asked apart from design data, and nothing of the design goes along
 - AI settings has a third model for each service, **Pictures**. When a model cannot see pictures, the assistant says so, and goes on with another one or with the text of the pages
+
+## 2.5.2
+
+Chooses what a selection takes, and lets the chat edit the design.
+
 - **Selection filter for the PCB**, in a bar below the board and in the **Board** and right-click menus: select only components, traces, vias, zones, the top copper or the bottom copper, or switch each kind and side by itself. It applies to clicks, selection boxes, **Select all** and **Select whole net**, and narrows what is selected already. With **Everything** the whole selection comes back
 - Panels and toolbars start in their default places once, because there is a new bar
 - **The assistant carries out what you ask for in the chat.** It can now also remove and change copper zones, traces and vias, draw traces and zones, change the board outline, add mounting holes, rename parts and nets, change design rules and net classes, set properties and printed names, and tidy the drawing of the schematic. As before, a preview shows the effect and nothing changes until you choose **Apply**
