@@ -87,14 +87,18 @@ Pick a trace width in the toolbar and press **X**.
 While routing:
 
 - **/** swaps the corner to the other side.
-- **V** drops a via and continues on the other copper layer.
+- **V** drops a via and continues on the layer you worked on before. Choosing another layer in the toolbar does the same with that layer.
 - **W** changes the trace width.
 - **Backspace** goes back one step.
 - **Enter** ends the trace where it is, and **Esc** cancels it.
 
 A trace turns red where it would touch copper of another net, and it cannot be placed there. It shows a warning where it comes closer than the rules allow.
 
-**Board > Route missing connections** finds traces for what is left, and **Board > Tidy traces** looks for shorter ways.
+**Board > Route missing connections** finds traces for what is left, and **Board > Tidy traces** looks for shorter ways and replaces odd angles and sharp corners.
+
+New traces turn in 45° corners. They are as wide as the other traces of their net. For a net without traces, supplies and ground get 0.5 mm and signals 0.25 mm, unless you set a width for the net or its class in the design rules. A trace is narrower next to a pad that is smaller than itself. For a high current, find the width with **Trace width** in the calculators and set it for the net.
+
+Some signals have to arrive at the same time, such as the lines of a fast data bus. Select their traces, right-click and choose **Equal length > New group**. The **Lengths** panel shows how long each one is. **Match lengths** suggests waves for the shorter traces until all are equally long, and **Edit** sets a tolerance or a fixed length.
 
 ## 7. Fill the ground
 
@@ -179,10 +183,19 @@ You can also build a board directly. On the **PCB** tab, place footprints from t
 
 Projects of Proteus 8.6 and 8.13 were tested. Simulation models are not taken over.
 
+## Make a board with 4 layers
+
+1. Choose **Board > Copper layers**, pick **4 layers**, and give the inner ones names such as GND and 3V3.
+2. Choose the first inner layer in the toolbar and its net beside it, then **Board > Cover the board with a copper zone**. Do the same for the second one.
+3. Route as usual. **Board > Route missing connections** joins small parts to the planes with vias.
+4. To look at one layer alone, right-click it in the Layers panel and choose **Show no other copper**.
+
+**Shift+PgDown** and **Shift+PgUp** go one layer down or up. Vias go through all layers.
+
 ## Open a KiCad project
 
 1. Choose **File > Import a project** and pick the `.kicad_pro` file. Keep the schematic and board files beside it.
-2. Read the report. **Please check** lists what may need your attention, for example long holes or inner copper layers.
+2. Read the report. **Please check** lists what may need your attention, for example long holes, or vias that end inside the board.
 3. Compare the schematic and the PCB with KiCad, then press **Ctrl+S** to save a CircuitForge project. The KiCad files stay as they are.
 
 KiCad 6 and newer can be opened. Open an older project in a new KiCad and save it there first.
@@ -190,7 +203,7 @@ KiCad 6 and newer can be opened. Open an older project in a new KiCad and save i
 ## Open an Altium project
 
 1. Choose **File > Import a project** and pick the `.PrjPcb` file. Keep the schematic (`.SchDoc`) and board (`.PcbDoc`) files where they are. If you have only one of them, pick that file.
-2. Read the report. **Please check** lists what may need your attention, for example cut-outs or inner copper layers.
+2. Read the report. **Please check** lists what may need your attention, for example cut-outs, or vias that end inside the board.
 3. Compare the schematic and the PCB with Altium, then press **Ctrl+S** to save a CircuitForge project. The Altium files stay as they are.
 
 A project with several sheets opens as one large sheet. Labels join the connections that go from one to another.

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
 from ..core import ops, rule_ops, sheet_ops
+from ..core.corners import is_sharp
 from ..core.geometry import Point, bbox_of, dist, segment_distance
 from ..core.library import builtin_library
 from ..core.model import (
@@ -25,15 +26,18 @@ from ..core.model import (
     Trace,
     Via,
     Zone,
+    natural_key,
     new_id,
 )
 from ..core.netlist import build_netlist
 from ..core.ops import OperationError
+from ..core.routing import CornerMode, ObstacleMap, corner_path, path_shapes
 from ..core.rules import LIMIT_LABELS, NET_LIMITS, NetClass
 from ..core.schematic import Schematic
 from ..core.sheet_edits import find_part, same_connections
 from ..core.sheet_ops import SheetChanges
 from ..core.units import mm
+from ..core.widths import best_width, usual_width
 from .answers import Change
 
 NARROWEST, WIDEST = mm(0.05), mm(20)
@@ -94,11 +98,41 @@ def find_comp(board: Board, ref: str) -> Component:
     return found
 
 
-def layer_in(text: str | None) -> Layer | None:
-    """The copper layer that a text names, or None when it names none."""
-    words = set(re.findall(r"[a-z]+", (text or "").casefold()))
+def layer_in(text: str | None, board: Board) -> Layer | None:
+    """The copper layer that a text names, or None when it names none. Raises when the board does not have it."""
+    said = " ".join((text or "").casefold().split())
+    words, inner = set(re.findall(r"[a-z]+", said)), board.layers[1:-1]
     top, bottom = words & {"top", "front", "f"}, words & {"bottom", "back", "b"}
-    return Layer.TOP if top and not bottom else Layer.BOTTOM if bottom and not top else None
+    named = [layer for layer, name in zip(inner, board.stack.inner, strict=True) if name and name.casefold() == said]
+    if found := re.search(r"\bin(?:(?:ner|ternal)?(?:[ ._-]*(?:layer|copper|cu))?[ ._-]*)?(\d+)", said):
+        number = int(found[1])
+        if 1 <= number <= len(inner):
+            return inner[number - 1]
+    elif top or bottom:
+        return None if top and bottom else Layer.TOP if top else Layer.BOTTOM
+    elif len(named) == 1:
+        return named[0]
+    elif found := re.search(r"\bl(?:ayer)? ?(\d+)\b", said):  # counted from the top, as manufacturers do
+        number = int(found[1])
+        if 1 <= number <= len(board.layers):
+            return board.layers[number - 1]
+    elif not words & {"inner", "internal"}:
+        return None
+    elif len(inner) == 1:
+        return inner[0]
+    raise OperationError(f"{text} is not a copper layer of this board. {layers_text(board)}")
+
+
+def layers_text(board: Board) -> str:
+    names = [layer.value for layer in board.layers]
+    return f"Possible are {', '.join(names[:-1])} and {names[-1]}"
+
+
+def layer_text(layer: Layer, board: Board) -> str:
+    """For example "top layer", or "inner layer 1 (GND)"."""
+    if not layer.number:
+        return f"{layer.value} layer"
+    return board.layer_name(layer).replace("Inner copper", "inner layer")
 
 
 def find_copper(change: Change, board: Board, kinds: tuple[type, ...], noun: str) -> list[Copper]:
@@ -110,7 +144,7 @@ def find_copper(change: Change, board: Board, kinds: tuple[type, ...], noun: str
         if not found:
             raise OperationError(f"{change.target} is not a {noun}, or it is no longer on the board")
         return found
-    where = layer_in(change.value)
+    where = layer_in(change.value, board)
     here = [o for o in every if where is None or isinstance(o, Via) or o.layer is where]
     if change.x is not None and change.y is not None and change.action.startswith("remove"):
         at = _point(change.x, change.y)
@@ -140,7 +174,7 @@ def find_copper(change: Change, board: Board, kinds: tuple[type, ...], noun: str
         nets = {need_net(board, part) for part in re.split(r"\s*,\s*|\s+and\s+", name)}
         found = [o for o in here if o.net in nets]
     if not found:
-        side = f" on the {where.value} layer" if where else ""
+        side = f" on the {layer_text(where, board)}" if where else ""
         raise OperationError(
             f"There is no {noun} of {name}{side}" if folded not in NO_NET else f"Every {noun} has a net"
         )
@@ -173,7 +207,7 @@ def _named(objects: Iterable[Copper], board: Board) -> str:
     if any(o.net is None for o in found):
         owner.append("no net")
     layers = {o.layer for o in found if not isinstance(o, Via)}
-    side = f" on the {layers.pop().value} layer" if len(layers) == 1 else ""
+    side = f" on the {layer_text(layers.pop(), board)}" if len(layers) == 1 else ""
     return f"{what} of {' and '.join(owner)}{side}".replace("of no net", "without a net")
 
 
@@ -243,7 +277,7 @@ def _remove_zone(change: Change, board: Board, _sheet: Schematic, _follow: bool)
 
 def _remove_traces(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
     # On one layer, or at one place, the vias are not meant.
-    both = layer_in(change.value) is None and change.x is None
+    both = layer_in(change.value, board) is None and change.x is None
     found = find_copper(change, board, (Trace, Via) if both else (Trace,), "trace")
     return Edit(ops.delete(board, [o.id for o in found]), {}, f"Remove {_named(found, board)}")
 
@@ -276,10 +310,10 @@ def _change_zone(change: Change, board: Board, _sheet: Schematic, _follow: bool)
         new["net"] = None if off else need_net(board, change.net)
         said.append("without a net" if off else f"net {change.net.strip()}")
     if change.value is not None:
-        if (layer := layer_in(change.value)) is None:
-            raise OperationError(f"{change.value} is not a copper layer. Possible are top and bottom")
+        if (layer := layer_in(change.value, board)) is None:
+            raise OperationError(f"{change.value} is not a copper layer. {layers_text(board)}")
         new["layer"] = layer
-        said.append(f"{layer.value} layer")
+        said.append(layer_text(layer, board))
     for name, value in _keys(_settings(change)).items():
         if name in ZONE_LENGTHS:
             length = _length(value)
@@ -315,7 +349,7 @@ def _change_zone(change: Change, board: Board, _sheet: Schematic, _follow: bool)
 
 def _add_zone(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
     net = need_net(board, change.target)
-    layer = layer_in(change.value) or Layer.BOTTOM
+    layer = layer_in(change.value, board) or Layer.BOTTOM
     if change.points:
         key, changes = ops.add_zone(_corners(change, board), layer, net)
         # Above a zone that covers the board already, or it would stay empty.
@@ -338,22 +372,43 @@ def _width(change: Change) -> int:
 
 
 def _widen(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
-    width = _width(change)
+    width = None if change.width is None else _width(change)
     if (net := find_net(board, change.target)) and not any(t.net == net for t in board.traces):
         raise OperationError(f"{board.net_name(net)} has no traces yet")
     found = [t for t in find_copper(change, board, (Trace,), "trace") if isinstance(t, Trace)]
-    return Edit({t.id: replace(t, width=width) for t in found})
+    if width is not None:
+        return Edit({t.id: replace(t, width=width) for t in found})
+    # Without a width, the program chooses the one that suits each net.
+    best = {n: best_width(board, n) for n in {t.net for t in found if t.net}}
+    thin = [t for t in found if t.net and t.width < best[t.net]]
+    if not thin:
+        raise OperationError("These traces are as wide as is usual for their nets already")
+    obstacles = ObstacleMap(board)
+    changes: Changes = {}
+    for trace in thin:
+        wide = replace(trace, width=best[trace.net or ""])
+        if not any(
+            find(shape, (wide.layer,), wide.net)
+            for shape in path_shapes((wide.start, wide.end), wide.width)
+            for find in (obstacles.blocking, obstacles.crowding)
+        ):
+            changes[wide.id] = wide
+    if not changes:
+        raise OperationError("There is no room for wider traces. Move parts or other traces to make room")
+    nets = {t.net for t in thin if t.id in changes and t.net}
+    said = sorted((f"{board.net_name(n)} {best[n] / 1e6:g} mm" for n in nets), key=natural_key)
+    return Edit(changes, {}, f"Make traces as wide as suits their nets: {', '.join(said)}")
 
 
 def _trace_layer(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
-    layer = layer_in(change.value)
+    layer = layer_in(change.value, board)
     if layer is None:
-        raise OperationError("The new layer is missing. Possible are top and bottom")
+        raise OperationError(f"The new layer is missing. {layers_text(board)}")
     every = find_copper(replace(change, value=None), board, (Trace,), "trace")
     found = [t for t in every if isinstance(t, Trace) and t.layer is not layer]
     if not found:
-        raise OperationError(f"They are on the {layer.value} layer already")
-    text = f"Move {_named(found, board)} to the {layer.value} layer"
+        raise OperationError(f"They are on the {layer_text(layer, board)} already")
+    text = f"Move {_named(found, board)} to the {layer_text(layer, board)}"
     return Edit(ops.set_trace_layer(board, [t.id for t in found], layer), {}, text)
 
 
@@ -374,14 +429,32 @@ def _add_trace(change: Change, board: Board, _sheet: Schematic, _follow: bool) -
     points = _corners(change, board)
     if len(points) < 2:
         raise OperationError("A trace needs at least two points")
-    wanted = board.net_limits(net).trace_width or board.rules.limits.trace_width
-    width = wanted if change.width is None else _width(change)
-    layer = layer_in(change.value) or Layer.TOP
+    width = usual_width(board, net) if change.width is None else _width(change)
+    layer = layer_in(change.value, board) or Layer.TOP
+    points = _at_45(board, points, width, layer, net)
     traces = [Trace(new_id("trc"), layer, a, b, width, net) for a, b in zip(points, points[1:], strict=False) if a != b]
     if not traces:
         raise OperationError("The points of the trace are all the same")
-    text = f"Draw a trace of {board.net_name(net)}, {width / 1e6:g} mm wide, on the {layer.value} layer"
+    text = f"Draw a trace of {board.net_name(net)}, {width / 1e6:g} mm wide, on the {layer_text(layer, board)}"
     return Edit({t.id: t for t in traces}, {}, text)
+
+
+def _at_45(board: Board, points: list[Point], width: int, layer: Layer, net: str) -> list[Point]:
+    """The same line with a 45° corner in each piece that would run at an odd angle, on the side that is free."""
+    obstacles = ObstacleMap(board)
+    line = points[:1]
+    for a, b in zip(points, points[1:], strict=False):
+
+        def trouble(way: list[Point], line: list[Point] = line) -> tuple[bool, bool, bool]:
+            shapes = path_shapes(way, width)
+            return (
+                any(obstacles.blocking(s, (layer,), net) for s in shapes),
+                any(obstacles.crowding(s, (layer,), net) for s in shapes),
+                len(line) > 1 and len(way) > 1 and is_sharp(line[-2], way[0], way[1]),
+            )
+
+        line += min((corner_path(a, b, CornerMode.DIAGONAL, swap) for swap in (False, True)), key=trouble)[1:]
+    return line
 
 
 def _via_size(change: Change, old: tuple[int, int]) -> tuple[int, int]:

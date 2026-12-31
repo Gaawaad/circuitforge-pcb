@@ -122,11 +122,11 @@ class BoardCanvas(BaseCanvas):
         """Points that attract the cursor."""
         board = self.state.board
         if self._anchors is None or self._anchors.source != (id(board), board.revision):
-            both = frozenset(Layer)
+            every = board.copper
             found: list[tuple[Point, frozenset[Layer]]] = [
                 (p.center, p.layers) for p in board.all_pads() if p.kind is not PadKind.HOLE
             ]
-            found += [(v.position, both) for v in board.vias]
+            found += [(v.position, every) for v in board.vias]
             for t in board.traces:
                 found += [(t.start, frozenset((t.layer,))), (t.end, frozenset((t.layer,)))]
             self._anchors = _Anchors((id(board), board.revision), found, BoxIndex((*q, *q) for q, _ in found))
@@ -172,7 +172,7 @@ class BoardCanvas(BaseCanvas):
         result: list[tuple[float, Hit]] = []
         near = self.nearby(p, margin)
         for via in (o for o in near if isinstance(o, Via)):
-            if self._layers_visible(frozenset(Layer)) and via.shape().contains(p, margin / 2):
+            if self._layers_visible(board.copper) and via.shape().contains(p, margin / 2):
                 result.append((0, Hit(via.id)))
         for trace in (o for o in near if isinstance(o, Trace)):
             if state.visible[trace.layer.value] and trace.shape().contains(p, margin):
@@ -221,13 +221,13 @@ class BoardCanvas(BaseCanvas):
         """(net, owner id, layers) of copper at a point; assigned copper is preferred."""
         board = self.state.board
         found: list[tuple[str | None, str, frozenset[Layer]]] = []
-        both = frozenset(Layer)
+        every = board.copper
         near = self.nearby(p)
         for comp in (o for o in near if isinstance(o, Component)):
             for pad in board.pads(comp):
                 if pad.kind is not PadKind.HOLE and pad.shape.contains(p):
                     found.append((pad.net, pad.component_id, pad.layers))
-        found += [(v.net, v.id, both) for v in near if isinstance(v, Via) and v.shape().contains(p)]
+        found += [(v.net, v.id, every) for v in near if isinstance(v, Via) and v.shape().contains(p)]
         found += [(t.net, t.id, frozenset((t.layer,))) for t in near if isinstance(t, Trace) and t.shape().contains(p)]
         found = [f for f in found if layer is None or layer in f[2]]
         found.sort(key=lambda f: f[0] is None)
@@ -417,6 +417,7 @@ class BoardCanvas(BaseCanvas):
             self.scene.names,
             state.fills,
             text_clip,
+            state.board.layers,
         )
         self._paint_rats(p, hidden)
         if state.visible["markers"] and not hidden:
@@ -436,7 +437,9 @@ class BoardCanvas(BaseCanvas):
         moving = [o for o in preview.values() if o is not None]
         if moving:
             clip = self.view.visible_box(self.width(), self.height())
-            self.renderer.draw_objects(p, self.view, moving, state.visible, state.active_layer, clip)
+            self.renderer.draw_objects(
+                p, self.view, moving, state.visible, state.active_layer, clip, layers=state.board.layers
+            )
             self._paint_moving_rats(p, preview)
         objects = state.board.objects
         chosen = [preview.get(k) or objects.get(k) for k in state.selection]
@@ -562,7 +565,7 @@ class BoardCanvas(BaseCanvas):
             elif isinstance(obj, Trace):
                 shapes, state_visible = [obj.shape()], self.state.visible[obj.layer.value]
             elif isinstance(obj, Via):
-                shapes, state_visible = [obj.shape()], self._layers_visible(frozenset(Layer))
+                shapes, state_visible = [obj.shape()], self._layers_visible(board.copper)
             elif isinstance(obj, Zone):
                 shown = self.state.visible["zones"] and self.state.visible[obj.layer.value]
                 if enclosed and shown and bbox_contains(area.bbox, bbox_of(obj.points)):

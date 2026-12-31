@@ -10,6 +10,8 @@ from PySide6.QtCore import QPointF, QRectF, QSettings, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QApplication
 
+from ..core.model import Layer
+
 
 @dataclass(frozen=True)
 class Theme:
@@ -30,6 +32,7 @@ class Theme:
     grid: str
     selection: str
     layers: dict[str, str]
+    inner: tuple[str, ...]  # inner copper layers, used in turn
     sheet: dict[str, str]  # schematic colours
 
 
@@ -64,6 +67,7 @@ DARK = Theme(
         "markers": "#ff6b6b",
         "grid": "#2b3340",
     },
+    inner=("#c46fd6", "#8fc04f", "#e2823c", "#2fb3a6", "#e678a0", "#a9a23c", "#8c94f2", "#b98a68"),
     sheet={
         "paper": "#141920",
         "frame": "#3d4757",
@@ -109,6 +113,7 @@ LIGHT = Theme(
         "markers": "#c62828",
         "grid": "#d3d9e0",
     },
+    inner=("#9b3bb0", "#5a8a1e", "#b8540f", "#0f7f74", "#b83a69", "#77700f", "#4f57c9", "#855735"),
     sheet={
         "paper": "#fdfdfb",
         "frame": "#a9b2be",
@@ -142,7 +147,11 @@ class Palette:
 
     def layer(self, layer: str) -> QColor:
         custom = QColor(str(self.settings.value(self._key(layer), "")))
-        return custom if custom.isValid() else QColor(self.theme.layers[layer])
+        if custom.isValid():
+            return custom
+        if layer in self.theme.layers:
+            return QColor(self.theme.layers[layer])
+        return QColor(self.theme.inner[(Layer(layer).number - 1) % len(self.theme.inner)])
 
     def set_layer(self, layer: str, color: QColor | None) -> None:
         if color is None:
@@ -290,6 +299,10 @@ ICONS: dict[str, Callable[[QPainter], None]] = {
         _lines((6, 18), (10, 14), (10, 8), (14, 4), (20, 4)),
         _lines((18, 13), (18, 21)),
         _lines((14, 17), (22, 17)),
+    ),
+    "lengths": _all(
+        _lines((2, 5), (22, 5)),
+        _lines((2, 19), (5, 19), (5, 11), (9, 11), (9, 19), (14, 19), (14, 11), (18, 11), (18, 19), (22, 19)),
     ),
     "undo": _all(_arc(13, 13, 6, -90, 220), _arrow((6.5, 10.5), 245)),
     "redo": _all(_arc(11, 13, 6, 50, 220), _arrow((17.5, 10.5), 295)),

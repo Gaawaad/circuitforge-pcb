@@ -22,6 +22,7 @@ from PySide6.QtGui import (
 
 from ..core.geometry import BBox, BoxIndex, Point, Shape, bbox_of, bbox_overlap, bbox_union
 from ..core.model import (
+    SIDES,
     SILK_WIDTH,
     Board,
     BoardObject,
@@ -344,8 +345,9 @@ class Renderer:
         net_names: dict[str, str] | None = None,
         fills: dict[str, ZoneFill] | None = None,
         text_clip: BBox | None = None,
+        layers: Sequence[Layer] = SIDES,
     ) -> None:
-        """Draw objects in layer order: far copper, active copper, holes, silkscreen, outline.
+        """Draw objects in layer order: other copper from the bottom up, active copper, holes, silkscreen, outline.
 
         Values reach far out of their parts. Those of parts in ``text_clip`` are drawn as well.
         """
@@ -390,7 +392,7 @@ class Renderer:
 
         p.save()
         p.setTransform(view.transform(), True)
-        for layer in (active.other, active):
+        for layer in (*(x for x in reversed(layers) if x is not active), active):
             if not visible[layer.value]:
                 continue
             base = self.palette.layer(layer.value)
@@ -419,7 +421,7 @@ class Renderer:
                 for pad, path in g.pads:
                     if pad.kind is PadKind.SMD:
                         p.fillPath(path, tint(base, pad.net))
-        if visible["top"] or visible["bottom"]:
+        if holes_show := any(visible[layer.value] for layer in layers):
             plated = self.palette.layer("through")
             for g in parts:
                 if highlight is None:
@@ -475,7 +477,7 @@ class Renderer:
         if visible["text"]:
             self._draw_values(p, view, valued)
         if net_names is not None:
-            self._draw_pad_labels(p, view, parts, net_names, visible)
+            self._draw_pad_labels(p, view, parts, net_names, visible, holes_show)
 
     @staticmethod
     def _draw_discs(p: QPainter, centers: list[QPointF], diameter: int, color: QColor) -> None:
@@ -516,7 +518,13 @@ class Renderer:
         p.restore()
 
     def _draw_pad_labels(
-        self, p: QPainter, view: View, parts: list[_PartGraphics], names: dict[str, str], visible: dict[str, bool]
+        self,
+        p: QPainter,
+        view: View,
+        parts: list[_PartGraphics],
+        names: dict[str, str],
+        visible: dict[str, bool],
+        holes_show: bool,
     ) -> None:
         p.save()
         font = QFont(p.font())
@@ -524,7 +532,8 @@ class Renderer:
             if view.pixels(g.widest) < 7:
                 continue
             for pad, _ in g.pads:
-                if pad.kind is PadKind.HOLE or not any(visible[layer.value] for layer in pad.layers):
+                shown = visible[g.source.side.value] if pad.kind is PadKind.SMD else holes_show
+                if pad.kind is PadKind.HOLE or not shown:
                     continue
                 x0, y0, x1, y1 = pad.shape.bbox
                 a, b = view.to_screen((x0, y1)), view.to_screen((x1, y0))

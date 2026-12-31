@@ -29,7 +29,8 @@ from .geometry import (
     point_in_polygon,
     polygon_problem,
 )
-from .model import Board, Component, Layer, Outline, Pad, PadKind, Trace, Via
+from .lengths import group_status
+from .model import SIDES, Board, Component, Outline, Pad, PadKind, Trace, Via
 from .pacing import breathe
 from .routing import TOLERANCE
 
@@ -69,7 +70,7 @@ def run_drc(board: Board, conn: Connectivity | None = None) -> CheckResult:
     """Check everything. ``conn`` must have been made with :func:`reach_for` if it is given."""
     conn = conn or analyse(board, reach_for(board))
     out = _Findings()
-    for check in (_shorts, _clearance, _connections, _zones, _parts, _bodies):
+    for check in (_shorts, _clearance, _connections, _lengths, _zones, _parts, _bodies):
         check(board, conn, out)
     _sizes(board, out)
     holes = list(_holes(board))
@@ -229,6 +230,31 @@ def _end_key(board: Board, owner: str, at: Point) -> str:
     if isinstance(obj, Component):
         return next((f"{owner}.{p.index}" for p in board.pads(obj) if p.center == at), owner)
     return owner
+
+
+def _lengths(board: Board, conn: Connectivity, out: _Findings) -> None:
+    for group in board.rules.length_groups:
+        status = group_status(board, group, conn)
+        for row in status.rows:
+            if row.route is None or row.fits:
+                continue
+            shorter = row.difference < 0
+            than = "the length set for" if group.target else "the longest trace of"
+            trace = board.objects[row.route.traces[len(row.route.traces) // 2]] if row.route.traces else None
+            at = (
+                ((trace.start[0] + trace.end[0]) // 2, (trace.start[1] + trace.end[1]) // 2)
+                if isinstance(trace, Trace)
+                else row.route.ends[0]
+            )
+            out.add(
+                "length-mismatch",
+                f"{row.net.name} is {'shorter' if shorter else 'longer'} than {than} the group {group.name}",
+                row.route.traces or row.route.pads,
+                at,
+                row.net.id,
+                measured=round(row.route.length),
+                required=round(status.target) - group.tolerance if shorter else round(status.target) + group.tolerance,
+            )
 
 
 def _zones(board: Board, conn: Connectivity, out: _Findings) -> None:
@@ -466,7 +492,7 @@ def _silkscreen(board: Board, holes: list[_Hole], out: _Findings) -> None:
     need = board.rules.limits.silk_clearance
     outline = board.outline
     usable = outline is not None and polygon_problem(outline.points) is None
-    for side in Layer:
+    for side in SIDES:
         strokes = [(c, s, "marking") for c in board.components if c.side is side for s in board.silk(c)]
         strokes += [(c, s, "name") for c in board.components if c.side is side for s in board.label(c)]
         boxes = [s.bbox for _, s, _ in strokes]

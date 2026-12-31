@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit, QMessageBox, Q
 from circuitforge.core import project
 from circuitforge.core.connectivity import analyse
 from circuitforge.core.library import builtin_library
-from circuitforge.core.model import Component, Layer
+from circuitforge.core.model import SIDES, Component, Layer
 from circuitforge.core.routing import CornerMode
 from circuitforge.core.units import Unit, mil, mm
 from circuitforge.ui.board_workspace import TOOLS
@@ -152,7 +152,7 @@ def test_the_version_1_acceptance_workflow(ui, tmp_path):
     ui.key(Qt.Key.Key_V)
     ui.click(*ui.pad("D1.2"))
     assert not ui.canvas.tool.busy
-    assert len(ui.board.vias) == 2 and {t.layer for t in ui.board.traces} == set(Layer)
+    assert len(ui.board.vias) == 2 and {t.layer for t in ui.board.traces} == set(SIDES)
     assert len(ui.state.conn.rats) == 1
 
     ui.state.set_option(active_layer=Layer.TOP)
@@ -560,6 +560,7 @@ def test_every_tool_and_menu_action_runs(ui, monkeypatch):
     # These wait for the user; other tests operate them.
     monkeypatch.setattr("circuitforge.ui.sheet_workspace.UpdateDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.DesignRulesDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.board_workspace.CopperLayersDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.fab_view.QFileDialog.getOpenFileNames", lambda *_a: ([], ""))
     monkeypatch.setattr("circuitforge.ui.fixing.ProposalDialog.exec", lambda _d: 0)

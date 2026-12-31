@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection. An optional AI assistant can use a service of your choice.
 
-Version 2.8 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 3.1 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -48,6 +48,10 @@ The pictures show the example that comes with the program, sample files made for
 
 *The simulation with ngspice.*
 
+![A data bus whose shorter traces have waves](docs/screenshot-lengths.png)
+
+*Traces of a data bus, made equally long with waves.*
+
 ![Gerber and drill files in their own tab](docs/screenshot-gerber.png)
 
 *Gerber and drill files of any program, layer by layer.*
@@ -66,7 +70,7 @@ The pictures show the example that comes with the program, sample files made for
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-2.8.0.exe`. The same program is also available as `CircuitForge-2.8.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-3.1.0.exe`. The same program is also available as `CircuitForge-3.1.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -81,31 +85,32 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 2.8
+## What works in 3.1
 
 | Area | Features |
 | --- | --- |
 | Projects | New, open, save, Save As, recent files, autosave, crash recovery, a backup of the previous save |
 | Examples | Eleven circuits with schematic and routed board, ten of them with a simulation: 555 blinker, two-LED flasher, power supply, night light, motor speed control, LED chaser, microphone preamplifier, LM386 amplifier, low-pass filter, level shifter, Arduino-compatible board |
 | Proteus projects | Import of Proteus 8 files (`.pdsprj`, tested with 8.6 and 8.13) as a new project, with a report of what was changed or left out; the original is never written to |
-| KiCad projects | Import of KiCad 6 to 10 projects (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`) with all sheets on one page, net classes and limits, and a report of what was changed or left out; the originals are never written to |
-| Altium projects | Import of Altium Designer projects (`.PrjPcb`, `.SchDoc`, `.PcbDoc`) with all sheets on one page, copper areas, net classes and limits, and a report of what was changed or left out; the originals are never written to |
+| KiCad projects | Import of KiCad 6 to 10 projects (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`) with all sheets on one page, inner copper layers, net classes and limits, and a report of what was changed or left out; the originals are never written to |
+| Altium projects | Import of Altium Designer projects (`.PrjPcb`, `.SchDoc`, `.PcbDoc`) with all sheets on one page, inner copper layers and planes, copper areas, net classes and limits, and a report of what was changed or left out; the originals are never written to |
 | Gerber and drill files | Files of any program, also in ZIP and TAR archives: each layer recognised, shown and explained by a click, and compared with the open board ([more](docs/file-formats.md)) |
 | Other files | About 40 programs are recognised by the content of a file, with a hint how to get its design into CircuitForge |
 | Schematic | 43 symbols with search and preview, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
 | Electrical rules | 19 rules, checked while you draw. Each can be an error, a warning, information or off. Single violations can be accepted with a written reason |
 | Schematic to PCB | Parts and connections appear on the PCB when its tab opens. Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
 | PCB to schematic | References and values changed on the board can be taken back |
-| Board | Rectangular and polygon outlines, with corners that can be dragged, typed, added and removed |
+| Board | 2 to 32 copper layers with names of your own; rectangular and polygon outlines, with corners that can be dragged, typed, added and removed |
 | Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
-| Routing | 45°, 90° and free corners, two copper layers, vias while routing, width selection, prevention of short circuits, a warning where a trace comes too close |
+| Routing | 45°, 90° and free corners, on every copper layer, vias while routing, width selection, prevention of short circuits, automatic routes with 45° corners and a width that suits the net, a warning where a trace comes too close |
+| Equal lengths | Groups of nets, such as a data bus, whose traces get the same length: the length of every net in view, waves with 45° corners for the shorter ones, a tolerance or a fixed length for each group |
 | Copper zones | Zones of any shape or over the whole board, own clearance, thermal spokes or solid joints, priorities, islands removed or kept; filled again after every edit |
-| Design rules | 30 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
-| Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on both layers, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made. The search runs beside your work, with live progress for every problem |
+| Design rules | 31 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
+| Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on all layers, with vias to inner planes, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made. The search runs beside your work, with live progress for every problem |
 | Simulation | Operating point, DC sweep, AC response and behaviour over time with ngspice; probes in the schematic, plots with markers, tables of voltages, currents and power; generic models for common parts or SPICE models of your own; explanations when a circuit cannot be calculated ([more](docs/simulation.md)) |
 | Calculators | Trace width, voltage drop, vias, heat, voltage divider, LED resistor, RC filter and decoupling, each with its formula, assumptions and limits; a look at the capacitors of every supply pin ([more](docs/calculators.md)) |
-| Placement and tidying | Suggested places for all or selected parts, and shorter ways for existing traces; shown with their effect on the rule checks before anything changes |
+| Placement and tidying | Suggested places for all or selected parts, and shorter ways with clean 45° corners for existing traces; shown with their effect on the rule checks before anything changes |
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
@@ -141,12 +146,15 @@ Press **F2** in the application for all shortcuts.
 - A draft holds 150 parts at most, and takes one circuit at a time. Old Word files (`.doc`) have to be saved as `.docx` or PDF first.
 - The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
-- Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals. One run stops after 45 seconds; run it again for the rest.
+- Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals: it makes supplies and ground 0.5 mm wide, going by their names, unless the design rules say otherwise. One run stops after 45 seconds; run it again for the rest.
+- **Match lengths** makes traces equally long, which is not always equally fast: signals travel at a slightly different speed on outer and inner layers. It adds waves but does not move other copper to make room for them. Differential pairs are not supported.
 - The assistant can only add parts from the built-in library. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 
-- KiCad import: boards with inner copper layers lose what is on them, long holes become round, and unusual pad shapes become rectangles. Keep-out areas, texts and pictures on the board are left out. The report names every part concerned. It was tested with sample projects that come with KiCad 6 to 10, compared with KiCad's own netlists and Gerber files.
-- Altium import: the same limits as for KiCad apply to inner copper layers, long holes and keep-out areas. Cut-outs in the board and in copper areas, 3D models and rules for special cases are left out too. Square holes become round. The report names what is concerned. It was tested with 14 boards and 7 schematics ([more](docs/altium-format.md)). Boards saved by CircuitMaker or CircuitStudio are untested.
+- **Vias go through the whole board.** Blind and buried vias, which end inside it, become normal vias when a board is imported, and the report counts them. Check such a board with the design rules.
+- A new inner layer has no thickness or material of its own yet, and impedance is not calculated. The 3D view shows only the outside.
+- KiCad import: long holes become round, and unusual pad shapes become rectangles. Keep-out areas, texts and pictures on the board are left out. The report names every part concerned. It was tested with sample projects that come with KiCad 6 to 10, compared with KiCad's own netlists and Gerber files.
+- Altium import: the same limits as for KiCad apply to long holes and keep-out areas. Lines that cut copper out of an internal plane are left out, so CircuitForge fills copper there; the report counts them. Cut-outs in the board and in copper areas, 3D models and rules for special cases are left out too. Square holes become round. The report names what is concerned. It was tested with 14 boards and 7 schematics ([more](docs/altium-format.md)). Boards saved by CircuitMaker or CircuitStudio are untested.
 - Gerber and drill files are shown and compared, not turned into a board that can be edited. They hold shapes, not parts. Drill files that do not state their number format are read in the way that fits the board.
 - The simulation uses generic, simplified models unless you add a manufacturer's model. Results show how a circuit works in principle, not its exact limits. Traces, tolerances and noise are not part of it.
 - The calculators are first estimates with simple formulas. The trace width formula is IPC-2221, not the newer IPC-2152.

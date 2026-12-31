@@ -96,6 +96,6 @@ A pad is: layers `u32`, style `u16`, `u8`, point, angle, mirror `u16`, 5 bytes, 
 
 Tracks follow without a table of contents, so they are found by the form of their header. Vias are written like pads.
 
-Layers: 0 top copper, 15 bottom copper, 1 to 14 inner copper, 16 top silkscreen, 28 board edge.
+Layers: 0 top copper, 15 bottom copper, 1 to 14 inner copper (only those that are used can be told, so CircuitForge adds an empty one where the number would be odd), 16 top silkscreen, 28 board edge.
 
 Nets: `=POWER` after a name is not part of it. `#00011` is a net without a name. `{NC}` and `{VOID}` mean no net.

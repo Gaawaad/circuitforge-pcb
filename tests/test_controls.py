@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QInputDialog, QMe
 from test_ui import app, ui  # noqa: F401
 
 from circuitforge.core import project
-from circuitforge.core.model import Layer
+from circuitforge.core.model import SIDES, Layer
 from circuitforge.core.routing import CornerMode
 from circuitforge.core.units import Unit
 from circuitforge.ui.widgets import ChoiceCombo
@@ -60,6 +60,8 @@ def window(ui, monkeypatch):  # noqa: F811
     monkeypatch.setattr(
         "circuitforge.ui.board_workspace.DesignRulesDialog.exec", lambda _d: QDialog.DialogCode.Rejected
     )
+    monkeypatch.setattr("circuitforge.ui.board_workspace.CopperLayersDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.lengths_panel.GroupDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a: ("", ""))
     ui.w.open_example()
     ui.w.sheet.canvas.ask_text = lambda *_a: "reason"
@@ -70,7 +72,7 @@ def window(ui, monkeypatch):  # noqa: F811
 def test_toolbar_lists(window):
     pcb, state = window.w.pcb, window.state
     for combo, option, members in (
-        (pcb.layer_combo, "active_layer", Layer),
+        (pcb.layer_combo, "active_layer", SIDES),
         (pcb.corner_combo, "corner_mode", CornerMode),
         (pcb.unit_combo, "units", Unit),
     ):
@@ -95,7 +97,7 @@ def test_side_and_layer_in_properties(window):
     state.select({trace.id})
     window.settle()
     other = trace.layer.other
-    pick(window.w.pcb.properties.findChild(ChoiceCombo, "Layer"), list(Layer).index(other))
+    pick(window.w.pcb.properties.findChild(ChoiceCombo, "Layer"), list(SIDES).index(other))
     window.settle()
     assert window.board.objects[trace.id].layer is other
     window.canvas.grab()

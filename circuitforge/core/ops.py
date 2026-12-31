@@ -8,12 +8,14 @@ the operation. Nothing here modifies the board; pass the result to
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import replace
 
 from .connectivity import copper_items, touching_pairs
 from .geometry import Point, bbox_of, normalize_angle, polygon_problem, rotate_about
 from .model import (
+    INNER_LAYERS,
+    SIDES,
     Board,
     Changes,
     Component,
@@ -109,7 +111,7 @@ def _follow(board: Board, changes: Changes) -> Changes:
                 for layer in pad.layers:
                     moved[pad.center, layer] = new.to_board((spec.x, spec.y))
         elif isinstance(new, Via) and isinstance(old, Via):
-            for layer in Layer:
+            for layer in board.layers:
                 moved[old.position, layer] = new.position
         elif isinstance(new, Trace) and isinstance(old, Trace):
             trace_ends[old.start, old.layer] = new.start
@@ -197,11 +199,16 @@ def flip(board: Board, ids: Collection[str]) -> Changes:
         if isinstance(new, Component):
             new = replace(new, side=new.side.other, rotation=normalize_angle(-new.rotation))
         elif isinstance(new, (Trace, Zone)):
-            new = replace(new, layer=new.layer.other)
+            new = replace(new, layer=opposite(board, new.layer))
         if new is not None:
             changes[key] = new
     # Attached traces stay: on the new side an SMD pad no longer meets them.
     return changes
+
+
+def opposite(board: Board, layer: Layer) -> Layer:
+    """Where a layer is when the board is turned over."""
+    return board.layers[-1 - board.layers.index(layer)]
 
 
 def duplicate(board: Board, ids: Iterable[str], dx: int, dy: int) -> Changes:
@@ -425,6 +432,28 @@ def set_net(board: Board, ids: Iterable[str], net_id: str | None) -> Changes:
         obj = board.objects.get(key)
         if isinstance(obj, (Trace, Via, Zone)):
             changes[key] = replace(obj, net=net_id)
+    return changes
+
+
+def set_layers(board: Board, inner: Sequence[tuple[Layer | None, str]]) -> Changes:
+    """New inner layers from top to bottom: for each one the layer that it is now, or None for an empty one, and
+    its name. Copper goes with its layer, and copper on layers that are not in the list is deleted."""
+    if len(inner) > len(INNER_LAYERS):
+        raise OperationError(f"A board can have up to {len(Layer)} copper layers")
+    old = [layer for layer, _ in inner if layer is not None]
+    if len(set(old)) != len(old) or not set(old) <= set(board.layers[1:-1]):
+        raise OperationError("Every inner layer can be used once")
+    place = dict(zip(SIDES, SIDES, strict=True))
+    place |= {layer: new for new, (layer, _) in zip(INNER_LAYERS, inner, strict=False) if layer is not None}
+    stack = replace(board.stack, inner=tuple(" ".join(name.split()) for _, name in inner))
+    changes: Changes = {} if stack == board.stack else {stack.id: stack}
+    copper: list[Trace | Zone] = [*board.traces, *board.zones]
+    for obj in copper:
+        new = place.get(obj.layer)
+        if new is None:
+            changes[obj.id] = None
+        elif new is not obj.layer:
+            changes[obj.id] = replace(obj, layer=new)
     return changes
 
 

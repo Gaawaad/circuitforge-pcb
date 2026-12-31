@@ -184,7 +184,7 @@ def gerber(art: LayerArt, info: FileInfo) -> str:
         f"%TF.CreationDate,{info.created.isoformat(timespec='seconds')}*%",
         f"%TF.ProjectId,{field_text(info.project) or 'board'},{_project_id(info)},{field_text(info.revision) or '-'}*%",
         "%TF.SameCoordinates,Original*%",
-        f"%TF.FileFunction,{art.fab.function}*%",
+        f"%TF.FileFunction,{art.function}*%",
         f"%TF.FilePolarity,{art.fab.polarity}*%",
         "%FSLAX46Y46*%" if info.units == "mm" else "%FSLAX36Y36*%",
         f"%MO{'MM' if info.units == 'mm' else 'IN'}*%",
@@ -198,13 +198,17 @@ def _project_id(info: FileInfo) -> uuid.UUID:
     return uuid.uuid5(uuid.NAMESPACE_OID, info.project)
 
 
-def excellon(holes: list[Hole], info: FileInfo, kind: str) -> str:
-    """``kind`` is "PTH", "NPTH" or "MixedPlating"."""
+def excellon(holes: list[Hole], info: FileInfo, kind: str, layers: int = 2) -> str:
+    """``kind`` is "PTH", "NPTH" or "MixedPlating", and ``layers`` the number of copper layers."""
     unit, places = NM_PER_UNIT[info.units], 4 if info.units == "mm" else 5
     tools: dict[tuple[int, str, bool], list[Hole]] = {}
     for hole in holes:
         tools.setdefault((hole.diameter, hole.use, hole.plated), []).append(hole)
-    plating = {"PTH": "Plated,1,2,PTH", "NPTH": "NonPlated,1,2,NPTH", "MixedPlating": "MixedPlating,1,2"}[kind]
+    plating = {
+        "PTH": f"Plated,1,{layers},PTH",
+        "NPTH": f"NonPlated,1,{layers},NPTH",
+        "MixedPlating": f"MixedPlating,1,{layers}",
+    }[kind]
     lines = [
         "M48",
         f"; {APP_NAME} {__version__}, {info.created.isoformat(timespec='seconds')}",

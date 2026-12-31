@@ -15,7 +15,7 @@ from ..core.checks import CheckResult, Issue
 from ..core.connectivity import Connectivity, analyse
 from ..core.document import Document
 from ..core.drc import reach_for, run_drc
-from ..core.model import SETTINGS, Board, Changes, IntegrityError, Layer, Net, Trace, Via
+from ..core.model import INNER_LAYERS, SETTINGS, SIDES, Board, Changes, IntegrityError, Layer, Net, Trace, Via
 from ..core.project import Project
 from ..core.routing import CornerMode
 from ..core.units import MAX_COORD, Unit, format_length, mil, mm, parse_length
@@ -29,7 +29,7 @@ VIA_SIZES = [(mm(d), mm(h)) for d, h in ((0.5, 0.25), (0.6, 0.3), (0.8, 0.4), (1
 GRIDS_MM = [mm(g) for g in (0.05, 0.1, 0.25, 0.5, 1.0, 1.27, 2.54)]
 GRIDS_MIL = [mil(g) for g in (1, 5, 10, 25, 50, 100)]
 
-#: Things the Layers panel can show or hide: key -> label.
+#: Things the Layers panel can show or hide: key -> label. The inner layers of the board come on top of these.
 LAYERS = {
     "top": "Top copper",
     "bottom": "Bottom copper",
@@ -43,6 +43,7 @@ LAYERS = {
     "markers": "Rule markers",
     "grid": "Grid",
 }
+EVERY_LAYER = (*LAYERS, *(layer.value for layer in INNER_LAYERS))
 
 
 #: An analysis that takes longer than this many milliseconds moves to the background.
@@ -113,6 +114,7 @@ class AppState(QObject):
         self._picked: tuple[frozenset[str], frozenset[str]] | None = None
         self.highlight_net: str | None = None
         self.active_layer = Layer.TOP
+        self.previous_layer = Layer.BOTTOM  # where the other end of a new via goes
         self.active_net: str | None = None
         self.trace_width = mm(0.25)
         self.via_size = (mm(0.8), mm(0.4))
@@ -121,7 +123,7 @@ class AppState(QObject):
         self.units = Unit.MM
         self.follow = True
         self.corner_mode = CornerMode.DIAGONAL
-        self.visible = {key: settings.value(f"visible/{key}", key != "courtyard", type=bool) for key in LAYERS}
+        self.visible = {key: settings.value(f"visible/{key}", key != "courtyard", type=bool) for key in EVERY_LAYER}
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._analyse_soon)
         self._job: _Analysis | None = None
@@ -187,7 +189,7 @@ class AppState(QObject):
         self.trace_width = length("trace_width", mm(0.25))
         diameter, drill = length("via_diameter", mm(0.8)), length("via_drill", mm(0.4))
         self.via_size = (diameter, drill) if drill < diameter else (mm(0.8), mm(0.4))
-        self.active_layer = Layer.TOP
+        self.active_layer, self.previous_layer = SIDES
 
     def write_editor(self) -> None:
         self.project.editor = {
@@ -225,6 +227,9 @@ class AppState(QObject):
             self.active_net = None
         if self.highlight_net not in objects:
             self.highlight_net = None
+        if self.active_layer not in self.board.layers:
+            self.active_layer, self.previous_layer = SIDES
+            self.optionsChanged.emit()
         self.drc_current = False
         self.boardChanged.emit()
         if kept != self.selection:
@@ -391,7 +396,16 @@ class AppState(QObject):
         count = f". {len(kept)} of {len(chosen)} selected" if chosen else ""
         self.message.emit(f"Selection filter: {new.name}{count}", False)
 
+    @property
+    def other_layer(self) -> Layer:
+        """The layer to change to with a via: the one worked on before this one."""
+        if self.previous_layer in self.board.layers and self.previous_layer is not self.active_layer:
+            return self.previous_layer
+        return Layer.TOP if self.active_layer is not Layer.TOP else Layer.BOTTOM
+
     def set_option(self, **values: Any) -> None:
+        if values.get("active_layer", self.active_layer) is not self.active_layer:
+            self.previous_layer = self.active_layer
         for name, value in values.items():
             assert hasattr(self, name), name
             setattr(self, name, value)
@@ -404,6 +418,14 @@ class AppState(QObject):
     def set_visible(self, key: str, on: bool) -> None:
         self.visible[key] = on
         self.settings.setValue(f"visible/{key}", on)
+        self.viewChanged.emit()
+
+    def show_copper(self, layers: Iterable[Layer]) -> None:
+        """Show these copper layers of the board, and hide its others."""
+        wanted = set(layers)
+        for layer in self.board.layers:
+            self.visible[layer.value] = layer in wanted
+            self.settings.setValue(f"visible/{layer.value}", layer in wanted)
         self.viewChanged.emit()
 
     def selected(self, kind: type | tuple[type, ...]) -> list:

@@ -170,7 +170,8 @@ Acceptance: a user can open a KiCad project and get the same connections and the
 | Limits of the AI services in view while they work | Done | `test_limits_are_shown_while_working`, `test_limits_in_answers_are_understood` |
 | Design data only to the services the user allows | Done | `test_all_that_is_sent_can_be_seen_first`, `test_refused_services_are_offered_again_after_the_settings`, `test_nothing_is_sent_after_stop` |
 | Damaged files do no harm | Done | `test_damaged_files_never_do_more_than_fail_politely`, `test_a_small_file_cannot_fill_the_memory` |
-| Long holes, inner layers, keep-out areas | Planned for 3.0 | |
+| Inner layers | Done in 3.1 | `test_kicad_layers_keep_their_names` |
+| Long holes, keep-out areas | Planned for 3.x | |
 | A board that can be edited, rebuilt from Gerber files | Open; it would be a guess | |
 
 ## Version 2.5: Altium projects, edits from the chat and a selection filter
@@ -187,7 +188,8 @@ Acceptance: a user can open an Altium project and get the same connections and t
 | Edits asked for in the chat, with a preview, also without an AI service | Done | `test_an_order_is_carried_out_without_a_service`, `test_an_order_to_the_model_opens_the_preview`; with simulated answers, not with real models |
 | Selecting by kind of object and board side, also within what is selected | Done | `test_select_all_takes_what_the_filter_allows`, `test_a_selection_is_narrowed_and_can_be_changed_again`, `test_a_selection_box_and_clicks_obey_the_filter` |
 | Boards of CircuitMaker and CircuitStudio | Open, no files to test with | |
-| Long holes, inner layers, keep-out areas, cut-outs | Planned for 3.0 | |
+| Inner layers | Done in 3.1 | `test_altium_layers_come_in_the_order_of_the_board` |
+| Long holes, keep-out areas, cut-outs | Planned for 3.x | |
 
 ## Version 2.6: circuits from documents
 
@@ -218,7 +220,7 @@ Acceptance: a user can give the assistant a goal, watch it plan, calculate, simu
 | Corrections remembered, readable, changeable and deletable, and only kept when the user agrees | Done | `test_rules_are_kept_changed_and_deleted`, `test_preferences_go_along`, `test_a_preview_that_was_refused_is_known` |
 | How well real models work through tasks | Open; needs accounts | |
 
-## Version 2.8: example circuits (this version)
+## Version 2.8: example circuits
 
 Acceptance: a user can look at common circuits before opening one, and every example passes both rule checks and does what its text says.
 
@@ -228,6 +230,50 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | Simulations that agree with the expected voltages, frequencies and gains | Done, except for the Arduino-compatible board, which has none | `test_the_supply_gives_its_voltages`, `test_the_flasher_changes_sides`, `test_the_night_light_waits_for_the_dark`, `test_the_motor_gets_pulses`, `test_the_chaser_goes_on_one_by_one`, `test_gains_and_corner_frequencies`, `test_the_shifter_reaches_both_levels` |
 | A window that shows each example before it is opened | Done | `test_an_example_is_chosen_in_the_window` |
 | The boards built and measured | Open | |
+
+## Version 2.9: widths and angles of traces
+
+Acceptance: what repairs, routing and the assistant draw has a width that suits its net and clean 45° angles, without leaving more connections open than before.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| The width follows the rules, then the traces of the net, then the kind of net | Done | `test_the_width_comes_from_the_rules_then_the_traces_then_the_kind_of_net`, `test_a_new_connection_has_a_suitable_width_and_clean_angles` |
+| Narrower at small pads, and supplies wider where there is room | Done | `test_traces_are_narrower_at_small_pads_and_wider_where_there_is_room`, `test_a_supply_reaches_a_fine_pitch_part` |
+| No odd angles and no sharp corners | Done | `test_a_whole_board_has_clean_angles`, `test_sharp_corners_are_cut_where_there_is_room` |
+| Repairs keep or improve the width | Done | `test_a_thin_supply_becomes_as_wide_as_suits_it`, `test_a_net_that_is_routed_again_keeps_its_width` |
+| Existing traces can be cleaned up | Done | `test_tidying_replaces_odd_angles` |
+| The assistant can leave both to the program | Done | `test_the_assistant_can_leave_width_and_corners_to_the_program` |
+| Widths from the current of each net | Open; needs currents from the user or the simulation | |
+
+## Version 2.10: traces of equal length
+
+Asked for by the user on 2026-12-31: "add an option to group the traces when connected on pcb the length of the group be the same".
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Nets in groups, from selected traces or a list | Done | `test_from_selected_traces_to_equal_lengths`, `test_groups_are_edited_saved_and_deleted` |
+| Length from pad to pad, through vias, without branches | Done | `test_length_runs_from_pad_to_pad_without_branches_and_through_vias`, `test_what_is_not_routed_has_no_length` |
+| Equal lengths by waves, within the design rules | Done | `test_traces_get_the_same_length_and_no_rule_is_broken`, `test_waves_keep_away_from_other_copper_and_the_edge` |
+| What does not fit is said | Done | `test_too_little_room_is_said` |
+| Waves can be replaced and taken out | Done | `test_a_chosen_length_and_matching_once_more`, `test_ways_around_something_are_not_taken_for_waves` |
+| A design rule with a repair, and an action for the assistant | Done | `test_fix_all_matches_lengths`, `test_the_assistant_can_match_lengths` |
+| Differential pairs, and equal delay instead of equal length | Open | |
+
+## Version 3.1: boards with 4 and more copper layers
+
+Acceptance: a user can give a board inner layers, route on them, use them as planes, check and export the board, and open boards of other programs with their inner copper.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| 2 to 32 copper layers with names, in an order that can be changed | Done | `test_the_dialog_changes_the_layers`, `test_the_dialog_warns_before_copper_goes`, `test_layers_change_with_their_copper_and_come_back` |
+| Routing on inner layers | Done | `test_routing_through_a_via_to_a_chosen_layer`, `test_keys_walk_through_the_layers` |
+| Planes, connections and rules on every layer | Done | `test_a_plane_leaves_room_for_other_vias_and_joins_its_own`, `test_a_via_joins_every_layer`, `test_copper_is_checked_on_its_own_layer` |
+| Automatic routing with planes | Done | `test_pads_reach_a_plane_through_vias`, `test_the_router_uses_free_inner_layers_and_spares_foreign_planes` |
+| Production files for every layer | Done | `test_the_package_has_every_layer_and_reads_back`, `test_gerbv_draws_what_is_on_the_board`, `test_gerbonara_reads_every_layer` |
+| Inner layers of Altium, KiCad and Proteus | Done | `test_altium_layers_come_in_the_order_of_the_board`, `test_kicad_layers_keep_their_names`, `test_proteus_layers_that_are_used_are_kept`; 8 public sample boards with 4 to 10 layers outside this repository |
+| Older projects open | Done | `test_older_files_have_two_layers_and_odd_ones_are_refused` |
+| Blind and buried vias | Open; they become normal vias | |
+| Thickness and material of each layer, impedance | Open | |
 
 ## Later versions
 
@@ -241,7 +287,10 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | 2.6 | Done: circuits from documents, pictures and notes |
 | 2.7 | Done: the assistant as an agent, which works through a task in several steps and remembers corrections |
 | 2.8 | Done: ten more example circuits and a window to choose one |
-| 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
+| 2.9 | Done: suitable widths and clean 45° angles for the traces that repairs and routing draw |
+| 2.10 | Done: groups of nets whose traces get the same length |
+| 3.1 | Done: boards with 2 to 32 copper layers |
+| 3.x | Long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.
@@ -253,7 +302,7 @@ The user has projects in Proteus, Altium Designer and KiCad, so these come first
 - **Recognising** looks at the content, not only at the name. `.brd`, `.sch`, `.pcb`, `.prj` and `.lib` are used by many programs.
 - **Importing** creates a new CircuitForge project and a report of everything that was changed, simplified or left out. The original file is never written to.
 - **Gerber and drill files** open since 2.4 as a picture of each layer to compare with the design. They hold shapes, not parts, so a board rebuilt from them would be a guess and would be marked as one.
-- Boards with more than two copper layers can be shown but not edited before 3.0.
+- Boards with more than two copper layers can be edited since 3.1.
 
 ### Notes for 2.6 and 2.7: documents and an agent
 

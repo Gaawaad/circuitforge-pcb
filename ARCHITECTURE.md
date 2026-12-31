@@ -55,11 +55,15 @@ circuitforge/
     erc.py            electrical rules, severities and accepted exceptions
     sync.py           differences between schematic and board
     autoroute.py      finds traces for missing connections
+    widths.py         how wide new traces should be
+    corners.py        angles of traces, and cutting of sharp corners
     placing.py        finds free room for a part
     sheet_edits.py    schematic edits by name, such as "connect U1.4 to VCC"
     repairs.py        repairs for reported problems, each tried and checked on a copy
     arrange.py        places for all parts, found by simulated annealing
-    tidy.py           shorter ways for existing traces
+    tidy.py           shorter ways and better angles for existing traces
+    lengths.py        how long the traces of a net are, and whether a group is equal
+    matching.py       waves that make the traces of a group equally long
     calculators.py    engineering formulas with their assumptions
     quantity.py       values such as 4k7 or 100n
     decoupling.py     which capacitors serve which supply pin
@@ -123,8 +127,10 @@ circuitforge/
     render.py         board drawing
     tools.py          select, place, route, via, connect, outline, measure
     panels.py         explorer, library, nets, properties, layers, messages
+    lengths_panel.py  groups of nets that are to be equally long
     sheet_*.py        the same parts for the schematic
     workspace.py      what the window expects from a workspace
+    layers_dialog.py  number, order and names of the copper layers
     board_workspace.py, sheet_workspace.py
                       actions, toolbars and commands of each side
     main_window.py    shared menus, docks, project handling
@@ -193,6 +199,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Accepted violations have stable keys.** A key is built from the objects involved, so an exception stays valid when a part is moved or renamed. A design rule violation also keeps the value that was accepted, and is reported again when it gets worse. Exceptions whose violation is gone are listed.
 
+**The copper layers are an object of the board.** `Layer` names all 32 that are possible, and `board.layers` those that the board has, from top to bottom. Code that means the two outsides uses `SIDES`. Inner layers are numbered from the top, so when one is added or removed, `ops.set_layers` moves the copper along with its layer. Holes with copper and vias reach every layer. To the router, an inner layer with the zone of another net is a plane that has to stay whole.
+
 **Zone fills are derived.** The project stores the outline and settings of a zone. The filling is computed by `fill_board` with the Clipper library at every analysis, so it can never be out of date. Curves are approximated from outside and 10 nm are added, so a rounded coordinate cannot break a clearance.
 
 **One description per manufacturing layer.** `layer_art` says what a layer contains. The Gerber writer, the PDF drawings, the 3D view and the silkscreen checks all read it, so they cannot disagree.
@@ -233,6 +241,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Placement has a measurable goal.** `arrange` minimises the length of the connections with penalties for overlaps and the board edge. It uses a fixed seed, so the same board gives the same suggestion. Both `arrange` and `tidy` return ordinary changes that go through the same preview as repairs.
 
+**Waves have a fixed form.** `matching.py` draws every wave with the same proportions and works out its height from the missing length. The project stores only ordinary traces. A wave is recognised by its proportions, so matching again can take it out first, and a way around an obstacle is not mistaken for one. The result is measured and checked by the design rules on a copy like any other proposal.
+
 **The router proposes, the rules decide.** `autoroute.py` searches on a grid, but every piece of trace is measured with the exact shapes before it is used, with the same distances the design rules check asks for.
 
 **Data leaves only on purpose.** `Connection.local` is true for loopback addresses alone. Everything else needs permission for each project, given in a window that shows the messages as they will be sent. Keys travel only in headers, are not sent over unencrypted connections or after a redirect, and are removed from error texts. The project file has no field for AI settings.
@@ -247,7 +257,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 6. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, and version 6 the solder mask and paste margins. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 8. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, version 7 the groups of equal length, and version 8 the inner copper layers. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

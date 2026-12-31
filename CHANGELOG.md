@@ -1,5 +1,43 @@
 # Changelog
 
+## 3.1.0
+
+Boards with 4 and more copper layers.
+
+- **Board > Copper layers** sets how many copper layers a board has, from 2 to 32, and gives the inner ones names such as GND. Layers can change places, and their copper goes with them. Before copper is deleted with its layer, the window says what is on it, and **Ctrl+Z** brings it back
+- **Route on inner layers.** Choose the layer in the toolbar or in the Layers panel, also in the middle of a trace, which places a via. **V** changes to the layer you worked on before. **Shift+PgDown** and **Shift+PgUp** go one layer down or up
+- **Planes.** Work on an inner layer and choose **Cover the board with a copper zone**. Vias and pins of its net join it, and all others keep their distance
+- **Route missing connections** and **Fix** use free inner layers, bring pads to a plane of their net with a via, and never draw traces through the plane of another net
+- The Layers panel shows inner layers in colours of their own. Right-click one and choose **Show no other copper** to see it alone. The selection filter can choose inner copper too
+- All checks, the connection lines and the copper zones work on every layer
+- Production files hold one Gerber file for each inner layer, in the names of KiCad or Protel, and the drill files say how many layers the holes go through. Comparing Gerber files with the board covers inner layers
+- **Imports keep inner layers** from Altium, KiCad and Proteus, with their traces, areas and names. Internal planes of Altium become copper zones, also divided ones
+- The assistant knows the layers of the board, and does not mistake a layer that is missing for all of them
+- Vias go through the whole board. Blind and buried vias of an imported board become normal ones, and the report counts them
+- Projects are saved in a new format (8). Older projects open as before; older versions of CircuitForge cannot open new ones
+
+## 2.10.0
+
+Traces that belong together get the same length.
+
+- **Groups of equal length**: select the traces of a data bus or of another set of signals, right-click and choose **Equal length > New group**, or use the new **Lengths** panel. It shows how long the traces of every net are, and how much is missing
+- **Match lengths** adds waves to the shorter traces until all are as long as the longest one, or as long as you say. The waves have 45° corners, keep every distance of the design rules and are shown before anything changes. Where there is no room, it says how much is missing
+- **Remove waves** draws the traces straight again. Matching once more replaces the old waves, so they do not pile up
+- A new design rule reports traces of a group that are not equally long, and **Fix all** repairs them
+- The length runs along the middle of the traces from pad to pad and includes the way through vias. On a net with more than two pads, the two that are farthest from each other count
+- Projects are saved in file format 7. Older projects still open
+
+## 2.9.0
+
+Better widths and angles for the traces that the program draws.
+
+- **Fix**, **Fix all**, **Route missing connections** and the assistant choose a width that suits each net. A width that you set for a net or its class comes first, then the width that the net has already. Without either, supplies and ground such as GND, VCC or +5V get 0.5 mm, and signals 0.25 mm. The preview names the widths
+- A trace is narrower next to a pad that is smaller than itself. Where a wide supply trace does not fit all the way, it is wide wherever there is room
+- **Traces run at 45° steps.** Pieces at odd angles near pads are gone, and corners of 90° or sharper are cut off. Only where a connection would not fit otherwise does a piece keep another angle
+- Fixing a trace that is too thin first tries the width that suits the net, and then the least that the rules allow. A net that is routed again keeps its width
+- **Tidy traces** also replaces odd angles and sharp corners of existing traces
+- The assistant can widen thin supply traces without being told a width, and traces that it draws turn at 45°
+
 ## 2.8.0
 
 Brings more examples to start from.
