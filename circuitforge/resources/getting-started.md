@@ -98,6 +98,8 @@ A trace turns red where it would touch copper of another net, and it cannot be p
 
 New traces turn in 45° corners. They are as wide as the other traces of their net. For a net without traces, supplies and ground get 0.5 mm and signals 0.25 mm, unless you set a width for the net or its class in the design rules. A trace is narrower next to a pad that is smaller than itself. For a high current, find the width with **Trace width** in the calculators and set it for the net.
 
+Some signals have to arrive at the same time, such as the lines of a fast data bus. Select their traces, right-click and choose **Equal length > New group**. The **Lengths** panel shows how long each one is. **Match lengths** suggests waves for the shorter traces until all are equally long, and **Edit** sets a tolerance or a fixed length.
+
 ## 7. Fill the ground
 
 A copper zone fills the free space of a layer and joins every pad of its net, which saves most ground traces.

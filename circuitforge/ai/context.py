@@ -377,6 +377,9 @@ class _View:
         used = {n.net_class for name, n in self.board_nets.items() if name in nets}
         if classes := [c for c in rules.classes if c.id in used]:
             found["net_classes"] = {c.name: self._limits(c.limits) for c in classes}
+        groups = {g.name: [n.name for n in self.board.nets if n.length_group == g.id] for g in rules.length_groups}
+        if groups := {name: members for name, members in groups.items() if nets.intersection(members)}:
+            found["length_groups"] = groups
         return found
 
     @staticmethod

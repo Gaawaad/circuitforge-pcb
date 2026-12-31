@@ -21,7 +21,8 @@ from ..core.rules import DesignRules
 from ..core.units import Unit
 from .base_canvas import ToolEvent
 from .canvas import BoardCanvas
-from .fixing import ARRANGED, ROUTED, TIDIED
+from .fixing import ARRANGED, MATCHED, ROUTED, TIDIED
+from .lengths_panel import LengthsPanel, selected_nets
 from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
 from .render import Renderer
 from .rules_dialog import DesignRulesDialog
@@ -75,6 +76,7 @@ class BoardWorkspace(Workspace):
         self.explorer = ExplorerPanel(state)
         self.library = LibraryPanel(self.renderer)
         self.nets = NetsPanel(state)
+        self.lengths = LengthsPanel(state)
         self.properties = PropertiesPanel(state)
         self.layers = LayersPanel(state, colors)
         self.messages = DrcPanel(state, colors)
@@ -84,6 +86,8 @@ class BoardWorkspace(Workspace):
         self.layers.colorChanged.connect(window.restyle)
         self.layers.layerClicked.connect(self.set_layer)
         self.explorer.showRequested.connect(self._show_from_explorer)
+        self.lengths.showRequested.connect(self._show_from_explorer)
+        self.lengths.matchRequested.connect(self.match_lengths)
         self.messages.showRequested.connect(self.show_issue)
         self.messages.acceptRequested.connect(self.accept_issue)
         self.messages.restoreRequested.connect(
@@ -160,6 +164,16 @@ class BoardWorkspace(Workspace):
                 tip="Suggest shorter ways and cleaner angles for existing traces, of the selected net or of all",
             )
         )
+        board.addAction(
+            add(
+                "match_lengths",
+                "&Match lengths…",
+                self.match_lengths,
+                None,
+                "lengths",
+                "Make the traces of every length group equally long",
+            )
+        )
         board.addSeparator()
         board.addAction(add("drc", "&Check design rules", self.check, "F7", "drc", "Check the whole board"))
         live = add(
@@ -212,7 +226,7 @@ class BoardWorkspace(Workspace):
         for key in TOOLS:
             tools.addAction(self.window.actions_[f"tool_{key}"])
         tools.addSeparator()
-        for key in ("arrange", "route_missing"):
+        for key in ("arrange", "route_missing", "match_lengths"):
             tools.addAction(self.window.actions_[key])
         tools.addSeparator()
         for key in ("drc", "drc_rules", "update_pcb"):
@@ -406,6 +420,46 @@ class BoardWorkspace(Workspace):
         self.canvas.tool.cancel()
         self.window.fixer.ask("tidy_traces", target, TIDIED, "Looking for better ways…")
 
+    def match_lengths(self, group: str = "") -> None:
+        """Suggest waves for the shorter traces of a group, or of all groups."""
+        if not self.state.board.rules.length_groups:
+            self.show_lengths()
+            self.window.show_message(
+                "First put the nets that belong together in a group: select their traces, then choose New group "
+                "in the Lengths panel.",
+                True,
+            )
+            return
+        self.canvas.tool.cancel()
+        self.window.fixer.ask("match_lengths", group or "all", MATCHED, "Matching the lengths…")
+
+    def show_lengths(self) -> None:
+        self.window.docks["lengths"].show()
+        self.window.docks["lengths"].raise_()
+
+    def _length_menu(self, menu: QMenu) -> None:
+        """Groups for the nets of what is selected."""
+        nets = selected_nets(self.state)
+        if not nets:
+            return
+        state, board = self.state, self.state.board
+        sub = menu.addMenu("Equal length")
+
+        def put(group: str | None) -> None:
+            state.run("Change length group", lambda: rule_ops.set_length_group(state.board, nets, group))
+            self.show_lengths()
+
+        def new() -> None:
+            if state.run("New length group", lambda: rule_ops.add_length_group(state.board, nets)[1]):
+                self.show_lengths()
+
+        text = f"New group of {len(nets)} nets" if len(nets) > 1 else f"New group with {board.net_name(nets[0])}"
+        sub.addAction(text, new)
+        for group in board.rules.length_groups:
+            sub.addAction(f"Add to {group.name}", lambda key=group.id: put(key))
+        if any(n.id in nets and n.length_group for n in board.nets):
+            sub.addAction("Take out of the group", lambda: put(None))
+
     def set_layer(self, layer: Layer) -> None:
         if layer is self.state.active_layer:
             self.refresh()
@@ -536,6 +590,7 @@ class BoardWorkspace(Workspace):
                 menu.addSeparator()
                 menu.addAction(self.window.actions_["highlight"])
                 menu.addAction(self.window.actions_["select_net"])
+                self._length_menu(menu)
         else:
             for key_ in ("tool_route", "tool_connect", "tool_via", "place", "fit"):
                 menu.addAction(self.window.actions_[key_])

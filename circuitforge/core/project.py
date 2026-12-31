@@ -52,7 +52,7 @@ from .output_settings import (
     ModelRef,
     OutputSettings,
 )
-from .rules import NET_LIMITS, OFF, AcceptedIssue, DesignRules, Limits, NetClass, NetLimits
+from .rules import NET_LIMITS, OFF, AcceptedIssue, DesignRules, LengthGroup, Limits, NetClass, NetLimits
 from .schematic import (
     ErcSettings,
     Junction,
@@ -71,7 +71,7 @@ from .simulation import Analysis, Probe, SimSettings
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 6
+FORMAT_VERSION = 7
 SUFFIX = ".cforge"
 
 
@@ -172,6 +172,13 @@ def _add_pad_shapes(raw: dict[str, Any]) -> dict[str, Any]:
     return {**raw, "board": {**raw["board"], "footprints": footprints}}
 
 
+def _add_length_groups(raw: dict[str, Any]) -> dict[str, Any]:
+    """6 to 7: nets can be in a group whose traces are to be equally long."""
+    board = raw["board"]
+    nets = [{**n, "length_group": None} for n in board["nets"]]
+    return {**raw, "board": {**board, "nets": nets, "rules": {**board["rules"], "length_groups": []}}}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     1: _add_schematic,
@@ -179,6 +186,7 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     3: _add_zones,
     4: _add_simulation,
     5: _add_pad_shapes,
+    6: _add_length_groups,
 }
 
 
@@ -269,6 +277,7 @@ def _rules_out(rules: DesignRules) -> dict[str, Any]:
         "classes": [{"id": c.id, "name": c.name, "limits": _net_limits_out(c.limits)} for c in rules.classes],
         "severities": dict(rules.severities),
         "accepted": [asdict(a) for a in rules.accepted],
+        "length_groups": [asdict(g) for g in rules.length_groups],
     }
 
 
@@ -387,7 +396,15 @@ def to_dict(project: Project) -> dict[str, Any]:
                 }
             )
         elif isinstance(obj, Net):
-            nets.append({"id": obj.id, "name": obj.name, "class": obj.net_class, "limits": _net_limits_out(obj.limits)})
+            nets.append(
+                {
+                    "id": obj.id,
+                    "name": obj.name,
+                    "class": obj.net_class,
+                    "limits": _net_limits_out(obj.limits),
+                    "length_group": obj.length_group,
+                }
+            )
     info, outline = board.info, board.outline
     return {
         "format": FORMAT,
@@ -580,8 +597,27 @@ def _rules_in(raw: dict[str, Any]) -> DesignRules:
         )
         for a in raw["accepted"]
     )
+    what = "a length group"
+    groups = tuple(
+        LengthGroup(
+            _str(g["id"], what),
+            _str(g["name"], what),
+            None if g["target"] is None else _int(g["target"], what, 1),
+            _int(g["tolerance"], what, 0),
+            _int(g["height"], what, 1),
+            None if g["gap"] is None else _int(g["gap"], what, 1),
+        )
+        for g in raw["length_groups"]
+    )
+    if len({g.id for g in groups}) != len(groups):
+        raise ProjectError("The file is damaged: two length groups have the same id")
     return DesignRules(
-        Limits(**limits), _str(raw["preset"], "the rule preset"), classes, _severities_in(raw["severities"]), accepted
+        Limits(**limits),
+        _str(raw["preset"], "the rule preset"),
+        classes,
+        _severities_in(raw["severities"]),
+        accepted,
+        length_groups=groups,
     )
 
 
@@ -806,7 +842,8 @@ def _read(raw: dict[str, Any]) -> Project:
     for n in data["nets"]:
         net_class = None if n["class"] is None else _str(n["class"], "a net class")
         limits = _net_limits_in(n["limits"], "a net")
-        objects.append(Net(_str(n["id"], "a net id"), _str(n["name"], "a net name"), net_class, limits))
+        group = None if n["length_group"] is None else _str(n["length_group"], "a length group")
+        objects.append(Net(_str(n["id"], "a net id"), _str(n["name"], "a net name"), net_class, limits, group))
     for c in data["components"]:
         what = f"component {c['ref']}"
         fp = footprints[c["footprint"]]

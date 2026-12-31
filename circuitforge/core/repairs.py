@@ -23,6 +23,7 @@ from .drc_rules import RULES as BOARD_RULES
 from .effects import Checked, Effect, check_board, check_sheet, compare_boards, compare_sheets
 from .geometry import Point, Shape, bbox_of, dist, point_in_polygon, polygon_problem
 from .library import builtin_library
+from .matching import match_net
 from .model import (
     Board,
     Changes,
@@ -802,6 +803,7 @@ _ORDER = (
     "zone-island",
     "zone-empty",
     "trace-end",
+    "length-mismatch",
     "silk-overlap",
     "silk-over-pad",
 )
@@ -816,6 +818,9 @@ def _board_ways(issue: Issue, board: Board, now: Checked, stop: float) -> Iterat
         case "unrouted":
             net = issue.key.split("|")[1]
             yield "", lambda: (route_missing(board, {net}, _left(stop)).changes, {})
+        case "length-mismatch":
+            key = issue.key.split("|")[1]
+            yield f"Make {board.net_name(key)} as long as its group", lambda: (match_net(board, key).changes, {})
         case "trace-width":
             yield from _wider(board, now, copper, stop)
         case "via-diameter" | "drill" | "annular-ring" if copper:

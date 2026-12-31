@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.9.0
+## 2.10.1
 
 Better widths and angles for the traces that the program draws.
 
@@ -10,6 +10,17 @@ Better widths and angles for the traces that the program draws.
 - Fixing a trace that is too thin first tries the width that suits the net, and then the least that the rules allow. A net that is routed again keeps its width
 - **Tidy traces** also replaces odd angles and sharp corners of existing traces
 - The assistant can widen thin supply traces without being told a width, and traces that it draws turn at 45°
+
+## 2.10.0
+
+Traces that belong together get the same length.
+
+- **Groups of equal length**: select the traces of a data bus or of another set of signals, right-click and choose **Equal length > New group**, or use the new **Lengths** panel. It shows how long the traces of every net are, and how much is missing
+- **Match lengths** adds waves to the shorter traces until all are as long as the longest one, or as long as you say. The waves have 45° corners, keep every distance of the design rules and are shown before anything changes. Where there is no room, it says how much is missing
+- **Remove waves** draws the traces straight again. Matching once more replaces the old waves, so they do not pile up
+- A new design rule reports traces of a group that are not equally long, and **Fix all** repairs them
+- The length runs along the middle of the traces from pad to pad and includes the way through vias. On a net with more than two pads, the two that are farthest from each other count
+- Projects are saved in file format 7. Older projects still open
 
 ## 2.8.0
 
