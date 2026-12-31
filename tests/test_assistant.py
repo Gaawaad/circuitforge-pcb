@@ -321,6 +321,23 @@ def test_a_repair_can_be_stopped(bench, monkeypatch):
     assert not bench.w.fixer.busy and "Stopped" in bench.text and bench.w.state.board.objects == before
 
 
+def test_running_out_of_time_is_said(bench, monkeypatch):
+    unroute(bench)
+    unroute(bench, "OUT")
+    real = fixing.repair_all
+
+    def slow(board, sheet, _seconds, *more):
+        result = real(board, sheet, 45, *more)
+        result.left, result.unfinished = list(bench.w.state.issues), True
+        return result
+
+    monkeypatch.setattr(fixing, "repair_all", slow)
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: YES)
+    bench.use()
+    bench.ask("fix all problems")
+    assert "time for one run was up" in bench.text and not bench.requests
+
+
 def test_a_change_meanwhile_is_not_overwritten(bench, monkeypatch):
     unroute(bench)
     monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: pytest.fail("out of date"))

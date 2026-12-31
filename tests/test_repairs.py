@@ -321,7 +321,9 @@ def test_what_cannot_be_repaired_is_reported():
 def test_repairs_stop_when_asked():
     board = board_with(BROKEN["unrouted"][0])
     result = repair_all(board, EXAMPLE.schematic, wanted=lambda: False)
-    assert not result.done and result.left
+    assert not result.done and result.left and not result.unfinished
+    result = repair_all(board, EXAMPLE.schematic, seconds=0)
+    assert not result.done and result.unfinished
 
 
 # -- repairs of the schematic --------------------------------------------------

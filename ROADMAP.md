@@ -116,13 +116,27 @@ Acceptance: a user can connect a service, see what is sent, ask for an explanati
 | Damaged files do no harm | Done | `test_damaged_files_never_do_more_than_fail_politely`, `test_open_accepts_a_proteus_file_and_a_bad_one_changes_nothing` |
 | Versions other than 8.6 and 8.13 | Open | |
 
+## Version 2.2: solving problems
+
+Asked for by the user on 2026-12-31: "the AI assistant recommends but not solves the issues".
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| "Solve my issues in the PCB" does it, with preview, approval and undo | Done | `test_solving_problems_needs_no_service`, `test_repairs_can_be_turned_down` |
+| Route missing connections within the design rules | Done | `test_routes_a_whole_board_with_and_without_a_ground_zone`, `test_uses_a_via_where_nets_have_to_cross`, `test_reports_what_cannot_be_routed` |
+| Repairs for board and schematic problems, without side effects | Done | `test_broken_boards_are_repaired`, `test_broken_schematics_are_repaired` |
+| What needs a decision is left to the user or proposed by the AI service | Done | `test_inputs_without_a_clear_answer_are_left_to_the_user`, `test_the_service_gets_only_what_is_left` |
+| Assistant can wire, route, add and remove parts | Done | `test_wiring_and_new_parts_reach_the_board`, `test_every_action_is_described_to_the_model_and_can_be_tried` |
+| Proposals that fail are corrected once | Done | `test_unusable_changes_are_sent_back_once` |
+| Small limits of free plans | Done | `test_the_limits_of_a_service_are_kept`, `test_a_short_pause_of_the_service_is_waited_for` |
+
 ## Later versions
 
 | Version | Scope |
 | --- | --- |
 | 2.1 | Done: open Proteus 8 projects |
-| 2.2 (next) | Engineering calculators, placement proposals, assisted routing |
-| 2.3 | Simulation with ngspice |
+| 2.2 | Done: repairs of reported problems, routing of missing connections, an assistant that wires and adds parts |
+| 2.3 (next) | Engineering calculators, and simulation with ngspice |
 | 2.4 (proposed) | Open other projects, part 2: recognise files by their content, import KiCad projects, read Gerber and drill files |
 | 2.5 (proposed) | Open other projects, part 3: Altium |
 | 2.6 (proposed) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
@@ -130,7 +144,7 @@ Acceptance: a user can connect a service, see what is sent, ask for an explanati
 | 3.0 | Multilayer boards, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
-The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open: they do not depend on 2.2 or 2.3, except that the agent is more useful once it has calculators and simulation as tools.
+The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open: they do not depend on 2.3, except that the agent is more useful once it has calculators and simulation as tools.
 
 ### Notes for 2.4 and 2.5: files of other programs
 

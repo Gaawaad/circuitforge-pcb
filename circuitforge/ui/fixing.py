@@ -41,6 +41,8 @@ class Outcome:
     found: int = 0
     left: list[Issue] = field(default_factory=list)  # errors and warnings without a repair
     problem: str = ""
+    unfinished: bool = False  # another run may repair more
+    steps: list[str] = field(default_factory=list)  # what was done
 
 
 Finish = Callable[[Outcome], None]
@@ -92,11 +94,15 @@ class Fixer:
 
     def _repair(self, work: Callable[[], Repairs], text: str, finish: Finish) -> None:
         def found(result: Repairs) -> None:
+            def ended(outcome: Outcome) -> None:
+                outcome.unfinished = result.unfinished
+                finish(outcome)
+
             if not result.done:
-                finish(Outcome(0, 0, result.left))
+                ended(Outcome(0, 0, result.left))
                 return
             changes, cache = from_repairs(result.done)
-            self._plan(changes, cache, "Checking the result…", REPAIRS, result.left, finish)
+            self._plan(changes, cache, "Checking the result…", REPAIRS, result.left, ended)
 
         self._run(work, text, found, finish)
 
@@ -137,7 +143,7 @@ class Fixer:
             window.show_workspace("pcb", carry_selection=False)
         else:
             window.show_workspace("schematic", carry_selection=False)
-        return Outcome(dialog.count, usable, left)
+        return Outcome(dialog.count, usable, left, steps=dialog.chosen_steps)
 
     def _run(self, work: Callable[[], object], text: str, then: Callable, finish: Finish) -> None:
         if self.busy:
@@ -207,8 +213,10 @@ def describe(outcome: Outcome) -> tuple[str, bool]:
         left = f"{' and '.join(kinds)} {verb} a decision from you{'' if len(sides) == 1 else ', on both tabs'}."
     if outcome.applied is None:
         return "Nothing was changed.", False
+    if outcome.unfinished:
+        left = f"{plural(len(outcome.left), 'problem')} left. The time for one run was up, so fix all again for more."
     if outcome.applied:
-        text = f"{plural(outcome.applied, 'change')} applied and checked. Ctrl+Z takes them back."
+        text = f"{plural(outcome.applied, 'change')} applied and checked. Ctrl+Z takes {'it' if outcome.applied == 1 else 'them'} back."
         return f"{text} {left}".strip(), bool(left)
     if outcome.left:
         return f"There is no automatic repair for this. {left}", True

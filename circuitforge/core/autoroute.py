@@ -21,6 +21,7 @@ from .geometry import (
     Point,
     Shape,
     bbox_of,
+    bbox_overlap,
     dist,
     edges,
     point_in_polygon,
@@ -125,7 +126,7 @@ def _route(board: Board, conn: Connectivity, net: str, owner: str, a: Point, b: 
         tries += [(PITCHES[0], width, near, vias[0]), (PITCHES[0], width, whole, vias[0])]
         tries += [(PITCHES[1], width, near, vias[-1])]
     for pitch, width, window, via in tries:
-        room = _Room(board, conn, net, width, via)
+        room = _Room(board, conn, net, width, via, window)
         search = _Search(room, pitch, window, stop)
         if found := search.run(start, goals, areas):
             return found
@@ -174,7 +175,9 @@ def _ends(conn: Connectivity, net: str, owner: str, at: Point) -> tuple[list[Cop
 class _Room:
     """Tells where new copper of one net may be."""
 
-    def __init__(self, board: Board, conn: Connectivity, net: str, width: int, via: tuple[int, int]) -> None:
+    def __init__(
+        self, board: Board, conn: Connectivity, net: str, width: int, via: tuple[int, int], window: BBox
+    ) -> None:
         self.net, self.width, self.via = net, width, via
         limits = board.rules.limits
         own = board.net_limits(net).clearance or 0
@@ -183,8 +186,8 @@ class _Room:
         self.outline = outline.points if outline and not polygon_problem(outline.points) else None
         #: (shape, gap to keep, layers it matters on; all of them for holes)
         self.things: list[tuple[Shape, int, frozenset[Layer]]] = []
-        self.holes: list[tuple[Shape, int]] = []  # for new vias
-        self.pads: list[Shape] = []  # surface-mount pads of this net, where a via would swallow the solder
+        #: for new vias: other holes, and surface-mount pads of this net, where a via would swallow the solder
+        spots: list[tuple[Shape, int, frozenset[Layer] | None]] = []
         both = frozenset(_LAYERS)
         for i, item in enumerate(conn.items):
             if conn.identity[i] != net:
@@ -195,22 +198,30 @@ class _Room:
                 hole = Shape((pad.center,), pad.drill // 2)
                 if pad.kind is PadKind.HOLE or pad.net != net:
                     self.things.append((hole, limits.hole_clearance, both))
-                self.holes.append((hole, limits.hole_spacing))
+                spots.append((hole, limits.hole_spacing, None))
             if pad.kind is PadKind.HOLE:
                 self.things.append((pad.shape, limits.hole_clearance, both))
             if pad.kind is PadKind.SMD and pad.net == net:
-                self.pads.append(pad.shape)
+                spots.append((pad.shape, 0, pad.layers))
         for via_ in board.vias:
             hole = Shape((via_.position,), via_.drill // 2)
-            self.holes.append((hole, limits.hole_spacing))
+            spots.append((hole, limits.hole_spacing, None))
             if via_.net != net:
                 self.things.append((hole, limits.hole_clearance, both))
         reach = max([limits.hole_clearance, limits.clearance, own, *(gap for _, gap, _ in self.things)])
         self.reach = reach + max(width, via[0]) // 2 + mm(0.05)
         self.cells: dict[tuple[int, int], list[tuple[Shape, int, frozenset[Layer]]]] = defaultdict(list)
+        around = bbox_of((window[:2], window[2:]), self.reach + mm(5))  # the first piece may start a little outside
         for thing in self.things:
+            if not bbox_overlap(around, thing[0].bbox):
+                continue
             for cell in _cells(thing[0].bbox, self.reach):
                 self.cells[cell].append(thing)
+        self.via_cells: dict[tuple[int, int], list[tuple[Shape, int, frozenset[Layer] | None]]] = defaultdict(list)
+        for spot in spots:
+            for cell in _cells(spot[0].bbox, spot[1] + via[0]):
+                self.via_cells[cell].append(spot)
+        self.inside: dict[tuple[int, int], bool] = {}
         self.zones = [
             (layer, conn.fills[z.id].pieces)
             for z in board.zones
@@ -232,29 +243,53 @@ class _Room:
 
     def point_fits(self, p: Point, radius: int, layers: Collection[Layer]) -> bool:
         """The same for a round spot, but quicker."""
-        for other, gap, on in self.cells.get((p[0] // CELL, p[1] // CELL), ()):
-            if not on.isdisjoint(layers) and _gap(p, other) < gap + radius:
+        cell = (p[0] // CELL, p[1] // CELL)
+        for other, gap, on in self.cells.get(cell, ()):
+            if not on.isdisjoint(layers) and _reaches(p, other, gap + radius):
                 return False
-        if self.outline is None:
+        if self.outline is None or self._well_inside(cell):
             return True
         least = self.edge + radius
         if any(point_segment_distance(p, *side) < least for side in edges(self.outline)):
             return False
         return point_in_polygon(p, self.outline)
 
+    def _well_inside(self, cell: tuple[int, int]) -> bool:
+        """Whether a cell is so far from the edge of the board that no point in it needs a look."""
+        known = self.inside.get(cell)
+        if known is None:
+            assert self.outline
+            middle = (cell[0] * CELL + CELL // 2, cell[1] * CELL + CELL // 2)
+            least = self.edge + self.reach + CELL
+            known = point_in_polygon(middle, self.outline) and all(
+                point_segment_distance(middle, *side) > least for side in edges(self.outline)
+            )
+            self.inside[cell] = known
+        return known
+
     def via_fits(self, p: Point) -> bool:
         diameter, drill = self.via
         if not self.point_fits(p, diameter // 2, _LAYERS):
             return False
-        if any(_gap(p, hole) < gap + drill // 2 for hole, gap in self.holes):
-            return False
-        return all(_gap(p, pad) >= diameter // 2 for pad in self.pads)
+        for hole, gap, on in self.via_cells.get((p[0] // CELL, p[1] // CELL), ()):
+            if _reaches(p, hole, gap + (drill if on is None else diameter) // 2):
+                return False
+        return True
 
 
 def _cells(box: BBox, grow: int) -> Iterator[tuple[int, int]]:
     for x in range((box[0] - grow) // CELL, (box[2] + grow) // CELL + 1):
         for y in range((box[1] - grow) // CELL, (box[3] + grow) // CELL + 1):
             yield x, y
+
+
+def _reaches(p: Point, shape: Shape, least: float) -> bool:
+    """Whether ``shape`` is closer than ``least`` to a point. Most shapes are far away, which their box tells quickly."""
+    x0, y0, x1, y1 = shape.bbox
+    x, y = p
+    if x0 - x >= least or x - x1 >= least or y0 - y >= least or y - y1 >= least:
+        return False
+    return _gap(p, shape) < least
 
 
 def _gap(p: Point, shape: Shape) -> float:
@@ -317,6 +352,10 @@ class _Search:
         for item in items:
             layers = [k for k, layer in enumerate(_LAYERS) if layer in item.layers]
             x0, y0, x1, y1 = item.shape.bbox
+            x0, x1 = max(x0, self.low[0] * self.pitch), min(x1, self.high[0] * self.pitch)
+            y0, y1 = max(y0, self.low[1] * self.pitch), min(y1, self.high[1] * self.pitch)
+            if x0 > x1 or y0 > y1:
+                continue
             for x in range(-(-x0 // self.pitch), x1 // self.pitch + 1):
                 for y in range(-(-y0 // self.pitch), y1 // self.pitch + 1):
                     if _gap((x * self.pitch, y * self.pitch), item.shape) <= 0:

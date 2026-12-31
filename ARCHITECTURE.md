@@ -54,6 +54,11 @@ circuitforge/
     sheet_ops.py      every schematic operation
     erc.py            electrical rules, severities and accepted exceptions
     sync.py           differences between schematic and board
+    autoroute.py      finds traces for missing connections
+    placing.py        finds free room for a part
+    sheet_edits.py    schematic edits by name, such as "connect U1.4 to VCC"
+    repairs.py        repairs for reported problems, each tried and checked on a copy
+    effects.py        what a change does to the results of the rule checks
     library.py        built-in footprints
     project.py        file format, validation, migration, atomic saving
     example.py        the example project
@@ -90,6 +95,7 @@ circuitforge/
     assistant.py      the conversation
     ai_settings.py    settings and background requests
     ai_dialogs.py     data view and preview of changes
+    fixing.py         repairs and proposals: work beside the window, preview, applying
     import_report.py  what an import changed or left out
     recovery.py       autosave and crash recovery
   app.py              start-up, logging, unexpected-error handling
@@ -135,7 +141,11 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **The assistant only talks.** An answer is text that must match a fixed schema. Names in it are looked up in the data that was sent; unknown ones are shown as such. Text is escaped before it is shown, and links are only made by the application, so an answer cannot open anything. An answer in the wrong form is sent back once and then refused.
 
-**Proposals are judged by the rule checks.** `plan` accepts four kinds of edits, checks the numbers, and applies them to a copy with the same operations the tools use. The preview compares the design rules check before and after. Approval submits ordinary changes, which can be undone.
+**Proposals are judged by the rule checks.** `plan` accepts a fixed list of edits, checks what it is given, and applies them to a copy with the same operations the tools use. The preview compares both rule checks before and after. A plan with errors is described to the model once, which may answer with a better one. Approval submits ordinary changes, which can be undone.
+
+**Repairs never guess.** For each rule, `repairs.py` lists ways to solve a problem. Each way is tried on a copy and both checks run again. It counts only if the problem is gone and no error is new; the way with the fewest new warnings wins. Rules without an entry need a decision by the user.
+
+**The router proposes, the rules decide.** `autoroute.py` searches on a grid, but every piece of trace is measured with the exact shapes before it is used, with the same distances the design rules check asks for.
 
 **Data leaves only on purpose.** `Connection.local` is true for loopback addresses alone. Everything else needs permission for each project, given in a window that shows the messages as they will be sent. Keys travel only in headers, are not sent over unencrypted connections or after a redirect, and are removed from error texts. The project file has no field for AI settings.
 

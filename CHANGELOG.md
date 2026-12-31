@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.0
+
+Solves reported problems instead of only describing them.
+
+- **Fix** and **Fix all** in the Messages panel look for repairs of what the rule checks report: missing connections are routed, parts that overlap or lie off the board are moved, traces and vias get the required size, short circuits are routed another way, open supply pins are connected, and more. A preview shows the result first, and Ctrl+Z takes it back. No AI service is needed
+- Routing of missing connections on both layers, with vias, within all design rules. Existing traces are not moved
+- "Solve my issues in the PCB" and similar messages in the assistant do the same. An AI service is only asked about what is left, and its proposals open as a preview
+- The assistant can also propose to route nets, connect and disconnect pins, add and remove parts, choose footprints, flip parts and add copper zones. New parts are placed and routed on the PCB as part of the proposal
+- When a proposed change does not work or causes an error, the assistant is told once and can correct it before you see it
+- The preview shows the schematic too, and counts the problems of both rule checks
+- A review names the errors and warnings of the schematic and of the PCB separately
+- The assistant waits when a service asks for a short pause, and sends less when a request is too large. Questions take fewer tokens
+- Fixed: a reported problem and a part such as D1 could be mixed up in answers of the assistant
+
 ## 2.1.0
 
 Opens Proteus 8 projects.

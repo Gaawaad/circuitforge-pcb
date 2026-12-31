@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QDialog,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
@@ -123,7 +124,7 @@ class AssistantPanel(QWidget):
         self.view.setOpenExternalLinks(False)
         self.view.anchorClicked.connect(self._link)
         self.quick: dict[str, QPushButton] = {}
-        quick = QHBoxLayout()
+        quick = QGridLayout()
         for key, text, tip, slot in (
             (
                 "fix",
@@ -138,7 +139,7 @@ class AssistantPanel(QWidget):
             button = QPushButton(text)
             button.setToolTip(tip)
             button.clicked.connect(lambda _c=False, s=slot: s())
-            quick.addWidget(button)
+            quick.addWidget(button, len(self.quick) // 2, len(self.quick) % 2)
             self.quick[key] = button
         self.scope = ChoiceCombo(SCOPES, Scope.AUTO)
         self.scope.setToolTip(
@@ -193,12 +194,12 @@ class AssistantPanel(QWidget):
         self.window_.fixer.fix_all(sides, lambda outcome: self._repaired(question, sides, outcome, typed))
 
     def _repaired(self, question: str, sides: tuple[str, ...], outcome: Outcome, typed: bool) -> None:
-        self._note(describe(outcome)[0])
+        self._done(outcome)
         scope = {("schematic",): Scope.SCHEMATIC, ("pcb",): Scope.BOARD}.get(sides, Scope.ALL)
         if typed and self.ai.provider and not (outcome.found or outcome.left or outcome.problem):
             # The rule checks are content, so the user may mean something that only the service can judge.
             self._ask(Task.CHAT, question, scope)
-        if outcome.applied is None or not outcome.left:
+        if outcome.applied is None or outcome.unfinished or not outcome.left:
             return
         rows = [self._target(Target("problem", i.text, i, i.code in BOARD_RULES)) for i in outcome.left[:MOST_LEFT]]
         if len(outcome.left) > MOST_LEFT:
@@ -541,9 +542,16 @@ class AssistantPanel(QWidget):
         if not self.window_.fixer.busy:
             self.window_.fixer.preview(changes, self._previewed)
 
+    def _done(self, outcome: Outcome) -> None:
+        steps = "".join(f"<li>{escape(s)}</li>" for s in outcome.steps)
+        if steps:
+            self._add(f"<ul>{steps}</ul>")
+        more = f" {self._still_reported()}" if outcome.applied else ""
+        self._note(describe(outcome)[0] + more)
+
     def _previewed(self, outcome: Outcome) -> None:
         if outcome.applied:
-            self._note(f"{describe(outcome)[0]} {self._still_reported()}")
+            self._done(outcome)
         elif outcome.problem:
             self._note(outcome.problem)
 

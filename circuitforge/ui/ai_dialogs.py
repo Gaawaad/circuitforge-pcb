@@ -64,6 +64,8 @@ class DataDialog(QDialog):
         details = [f"{size:,} characters in all. File names, the title and the author are not included."]
         if context.left_out:
             details.append(f"Left out to keep it short: {', '.join(context.left_out)}.")
+        if ask:
+            details.append("If a proposed change does not work, the reason is sent back once.")
         note = QLabel(" ".join(details), wordWrap=True)
         note.setProperty("role", "muted")
         tabs = QTabWidget()
@@ -266,6 +268,11 @@ class ProposalDialog(QDialog):
     def count(self) -> int:
         """How many changes are to be made."""
         return len(self._chosen())
+
+    @property
+    def chosen_steps(self) -> list[str]:
+        chosen = self._chosen()
+        return [s.text for n, s in enumerate(self.plan.steps) if n in chosen]
 
     def _chosen(self) -> set[int]:
         rows = range(self.list.count())

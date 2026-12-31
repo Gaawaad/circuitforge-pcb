@@ -65,6 +65,7 @@ class Repairs:
     board: Board  # with everything done
     sheet: Schematic
     left: list[Issue]  # errors and warnings that need a person
+    unfinished: bool = False  # time was up, so another run may do more
 
 
 def repair(
@@ -151,6 +152,7 @@ def repair_all(
     problems = [*check_sheet(result.sheet, board).issues] if "schematic" in sides else []
     problems += check_board(result.board).result.issues if "pcb" in sides else []
     result.left = [i for i in problems if i.severity is not Severity.INFO]
+    result.unfinished = bool(result.left) and time.monotonic() >= stop
     return result
 
 
