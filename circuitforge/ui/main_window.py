@@ -1084,6 +1084,7 @@ class MainWindow(QMainWindow):
         self._timer.stop()
         self.state.close()
         self.recovery.close()
+        self.assistant.learner.end_project()
         self.assistant.clear()
         self.simulation.closing()
         self.fixer.close()

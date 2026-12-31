@@ -13,9 +13,11 @@ from typing import Any
 from PySide6.QtCore import QObject, QSettings, Signal
 
 from ..ai.answers import LONGEST_NOTE
+from ..ai.experience import Experience, load
 from ..ai.http import Transport, send
 from ..ai.keys import KeyStore
 from ..ai.limits import Records
+from ..ai.prompts import LEARNED
 from ..ai.providers import (
     PROVIDERS,
     QUICK,
@@ -96,6 +98,7 @@ class AISettings(QObject):
         super().__init__()
         self._settings = settings
         self._keys = keys
+        self._experience: Experience | None = None
         self.transport = transport
         self.records = Records()
         self.records.load(self._get("records", "", str))
@@ -129,6 +132,37 @@ class AISettings(QObject):
     def set_notes(self, notes: Sequence[str]) -> None:
         short = (" ".join(n.split())[:LONGEST_NOTE] for n in notes)
         self._set("notes", json.dumps(list(dict.fromkeys(n for n in short if n))[:MOST_NOTES], ensure_ascii=False))
+
+    # -- what the program learns from the user's decisions ------------------
+
+    @property
+    def learning(self) -> bool:
+        return self._get("learning", True, bool)
+
+    def set_learning(self, on: bool) -> None:
+        self._set("learning", on)
+
+    @property
+    def experience(self) -> Experience:
+        if self._experience is None:
+            self._experience = load(self._get("learned", "", str))
+        return self._experience
+
+    def save_experience(self) -> None:
+        self._set("learned", self.experience.dump())
+
+    def forget_experience(self) -> None:
+        self._experience = Experience()
+        self.save_experience()
+
+    def guidance(self, drafting: bool = False) -> list[str]:
+        """Everything that goes along with a question: the user's own rules, then what was learned."""
+        notes = self.notes
+        if not self.learning:
+            return notes
+        known = {n.casefold() for n in notes}
+        learned = self.experience.told(drafting)
+        return notes + [LEARNED + t for t in learned if t.casefold() not in known]
 
     # -- services ---------------------------------------------------------
 

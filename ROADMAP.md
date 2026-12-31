@@ -259,6 +259,21 @@ Acceptance: what repairs, routing and the assistant draw has a width that suits 
 | The assistant can leave both to the program | Done | `test_the_assistant_can_leave_width_and_corners_to_the_program` |
 | Widths from the current of each net | Open; needs currents from the user or the simulation | |
 
+## Version 2.11: the assistant that learns
+
+> i want the AI part works as an agent learn and improved
+
+Acceptance: what the user does with proposals changes later proposals without being told, and the user can see, switch off and delete everything that was learned.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Applied, left out, undone and corrected proposals are told apart | Done | `test_a_footprint_that_is_corrected`, `test_trace_widths_and_what_was_left_out`, `test_undone_and_refused_proposals_count` |
+| Repeated corrections become a habit that goes along with questions and tasks, also in other projects | Done | `test_it_learns_a_habit_and_uses_it`, `test_a_habit_needs_two_decisions_and_follows_changes` |
+| Unwanted kinds of changes and repeated mistakes are learned | Done | `test_kinds_of_changes_that_are_seldom_kept`, `test_mistakes_of_the_model_are_told` |
+| Nothing learned names a part, net or project, and only sentences of the program are sent | Done | `test_mistakes_name_nothing_of_the_design`, `test_nothing_unknown_is_told` |
+| Readable, can be switched off and deleted | Done | `test_it_learns_a_habit_and_uses_it`, `test_nothing_is_forgotten_by_cancel`, `test_without_learning` |
+| How much real models improve by it | Open; needs accounts | |
+
 ## Version 3.1: boards with 4 and more copper layers
 
 Acceptance: a user can give a board inner layers, route on them, use them as planes, check and export the board, and open boards of other programs with their inner copper.
@@ -289,6 +304,7 @@ Acceptance: a user can give a board inner layers, route on them, use them as pla
 | 2.8 | Done: ten more example circuits and a window to choose one |
 | 2.10 | Done: groups of nets whose traces get the same length |
 | 2.10.1 | Done: suitable widths and clean 45° angles for the traces that repairs and routing draw |
+| 2.11 | Done: the assistant learns from what the user keeps, changes, undoes and leaves out |
 | 3.1 | Done: boards with 2 to 32 copper layers |
 | 3.x | Long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |

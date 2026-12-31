@@ -64,6 +64,10 @@ The pictures show the example that comes with the program, sample files made for
 
 *A task in steps: a plan, a simulation, a change on a copy, and the same simulation again. The numbers come from ngspice. The words are a made-up sample, not the output of a real model.*
 
+<img src="docs/screenshot-learned.png" alt="What the assistant remembers and learned" width="480">
+
+*What the assistant learned from corrections, beside the user's own rules. Every entry can be switched off or deleted.*
+
 ![The assistant beside the board](docs/screenshot-assistant.png)
 
 *The assistant. The answer in this picture is a made-up sample, not the output of a real model.*
@@ -115,7 +119,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
 | Circuits from documents (optional, with an AI service) | A draft of the schematic from a PDF, a picture, a Word file or notes, checked by you beside its source before it is added |
-| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve; work in several steps with the calculators, the simulation and the rule checks; a list of your preferences and corrections that it keeps to |
+| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve; work in several steps with the calculators, the simulation and the rule checks; a list of your preferences and corrections that it keeps to; rules that it learns from the proposals you keep, change, undo or leave out |
 | Reports | The check results as a web page or a CSV table |
 | Editing | Undo and redo, multi-selection, a selection filter by kind of object and board side, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
 | View | Zoom, pan, fit, grid and snapping, mm and mil, measuring, layer visibility and colours, dark and light themes |
@@ -133,6 +137,7 @@ Press **F2** in the application for all shortcuts.
 - When a proposed change does not work, the result of trying it is sent back once so that the model can correct itself. A request that is too large is sent again with less data.
 - When the assistant works in steps, every step sends the design with the changes tried so far, and the results of checks, calculations and simulations. The window at the start says so, and the same services get it.
 - What the assistant remembers is stored in the settings of the program, not in the project, and goes along with every question.
+- What it learns from your decisions is kept in the same place, on your computer. It consists of fixed sentences of the program, such as "For the symbol Resistor, use the footprint R_0805". They name no part, net or project. You can read, switch off and delete each one, or switch learning off.
 - With Ollama on your own computer, nothing leaves it. **Never send design data to other computers** makes sure of that.
 - Services have their own terms, limits and prices. On Google Gemini's unpaid tier, Google may use what you send to improve its products and people may read it (terms read on 2026-12-30). The settings say for each service whether its terms allow training with your data, as read on 2026-12-31. Check them yourself before you send something confidential.
 - Limits come from the services where they report them (Groq, Mistral, OpenRouter, and Google once a limit is reached). For Cloudflare and for limits you enter yourself, the program counts, so use elsewhere is not included. Z.ai and NVIDIA do not publish theirs.

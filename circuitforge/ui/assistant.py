@@ -27,8 +27,9 @@ from ..ai.answers import LONGEST_NOTE, Answer, Change, Finding
 from ..ai.commands import asks_for_edit, read_note, read_order, wants_steps
 from ..ai.context import Context, Design, Scope, Target, build_context
 from ..ai.edits import EDITS
+from ..ai.experience import Lesson
 from ..ai.prompts import NOTHING_DONE, Exchange, Task, messages
-from ..ai.proposals import Cache, plan, shortcomings
+from ..ai.proposals import Cache, Step, plan, shortcomings
 from ..ai.providers import AIError, Message, Trouble
 from ..ai.router import KIND_OF, KINDS, Candidate, Kind, Measured, Routed, Router, line_up
 from ..core.checks import Issue, Severity
@@ -43,6 +44,7 @@ from .ai_settings import MOST_NOTES, AISettings, Job
 from .ai_settings_dialog import AISettingsDialog
 from .drafter import Drafter, about_papers
 from .fixing import SIDES, Outcome, describe
+from .learning import Learner
 from .notes_dialog import NotesDialog
 from .task import Worker
 from .widgets import ChoiceCombo, plural
@@ -136,6 +138,7 @@ class AssistantPanel(QWidget):
         self._design: object = self.state.sheet.design
         self.drafter = Drafter(self)
         self.worker = Worker(self)
+        self.learner = Learner(self)
         self.setAcceptDrops(True)
 
         self.service = QLabel()
@@ -273,7 +276,7 @@ class AssistantPanel(QWidget):
             self._note(f"{exc}.")
             return
         self.history.append(Exchange(text, f"The program itself proposed: {edit.text}"))
-        self.preview([order], ordered=True)
+        self.preview([order], ordered=True, learn=False)
 
     def fix_problems(
         self, question: str = "Fix the reported problems.", sides: tuple[str, ...] = SIDES, typed: bool = False
@@ -365,7 +368,7 @@ class AssistantPanel(QWidget):
         context = build_context(self.design(), scope, limit, focus, adding=task is not Task.EXPLAIN)
         said = f"{question}\n{ALREADY_TRIED}" if task is Task.FIX else question
         request = _Request(task, question, said, context, candidates)
-        request.messages = messages(task, said, context, self.history, self.ai.notes)
+        request.messages = messages(task, said, context, self.history, self.ai.guidance())
         return request
 
     def _ask(self, task: Task, question: str, scope: Scope, focus: Sequence[Issue] = ()) -> bool:
@@ -374,6 +377,7 @@ class AssistantPanel(QWidget):
         if task is Task.EXPLAIN:
             self._add(_user(question))
             self._add(self._facts(focus[0]))
+        self.learner.look_back()
         if not self.ai.connected:
             if asked:
                 self._note("Connect an AI service in the AI settings for a longer explanation.")
@@ -398,18 +402,21 @@ class AssistantPanel(QWidget):
             return False
         if not asked:
             self._add(_user(question))
-        history, notes, stop = list(self.history), self.ai.notes, threading.Event()
+        history, notes, stop = list(self.history), self.ai.guidance(), threading.Event()
         board, sheet = self.window_.fixer.copies()
         follow, linked = self.state.follow, self.window_.link.automatic
 
         ordered = task is Task.CHAT and _is_order(question)
 
+        failed: list[Step] = []
+
         def review(answer: Answer) -> str:
             if not answer.changes:
                 return NOTHING_DONE if ordered else ""
-            return shortcomings(
-                plan(answer.changes, board, sheet, follow, linked=linked, wanted=lambda: not stop.is_set())
-            )
+            tried = plan(answer.changes, board, sheet, follow, linked=linked, wanted=lambda: not stop.is_set())
+            if not stop.is_set():
+                failed.extend(s for s in tried.steps if s.problem)
+            return shortcomings(tried)
 
         def pause(seconds: float) -> bool:
             if not stop.is_set():
@@ -427,7 +434,7 @@ class AssistantPanel(QWidget):
             wanted=lambda: not stop.is_set(),
         )
         job = Job(lambda: router.ask(task, request.said, request.context, history, review, notes), self)
-        self._start(job, request.candidates, lambda result: self._answered(job, request, result))
+        self._start(job, request.candidates, lambda result: self._answered(job, request, result, failed))
         return True
 
     def _start(self, job: Job, candidates: list[Candidate], done: Callable[[Routed], None]) -> None:
@@ -585,7 +592,7 @@ class AssistantPanel(QWidget):
         more = ' <a href="cf:settings">AI settings</a>' if links else ""
         self._add(f'<p style="color:{self._theme.error}">{escape(str(error))}{more}</p>')
 
-    def _answered(self, job: Job, request: _Request, routed: Routed) -> None:
+    def _answered(self, job: Job, request: _Request, routed: Routed, failed: Sequence[Step] = ()) -> None:
         if job is not self._job:
             return
         self._drop_job()
@@ -595,6 +602,7 @@ class AssistantPanel(QWidget):
         self.history.append(Exchange(request.question, _short(result.answer)))
         self._add(self._answer(routed, request))
         self.offer_to_remember(result.answer.remember)
+        self.learner.failed(result.answer.changes, failed)
         ordered = request.task is Task.CHAT and _is_order(request.question)
         if (request.task is Task.FIX or ordered) and result.answer.changes:
             self.preview(result.answer.changes, ordered)
@@ -649,6 +657,7 @@ class AssistantPanel(QWidget):
         if self._design is not self.state.sheet.design:
             self._design = self.state.sheet.design
             self._decided.clear()
+            self.learner.end_project()
             self.drafter.forget()
             self.clear()
 
@@ -799,10 +808,19 @@ class AssistantPanel(QWidget):
             self.window_.sheet.zoom_selection()
         return bool(ids)
 
-    def preview(self, changes: list[Change], ordered: bool = False, cache: Cache | None = None) -> None:
-        """Show what changes would do. ``ordered`` also says so when the user then does not want them."""
+    def preview(
+        self, changes: list[Change], ordered: bool = False, cache: Cache | None = None, learn: bool = True
+    ) -> None:
+        """Show what changes would do. ``ordered`` also says so when the user then does not want them.
+        ``learn`` is False for what the user ordered and no model proposed."""
         if not self.window_.fixer.busy:
-            self.window_.fixer.preview(changes, lambda outcome: self._previewed(outcome, ordered), cache)
+
+            def finish(outcome: Outcome) -> None:
+                if learn:
+                    self.learner.seen(changes, outcome.trial)
+                self._previewed(outcome, ordered)
+
+            self.window_.fixer.preview(changes, finish, cache)
 
     def _done(self, outcome: Outcome) -> None:
         steps = "".join(f"<li>{escape(s)}</li>" for s in outcome.steps)
@@ -855,10 +873,28 @@ class AssistantPanel(QWidget):
             f'<p style="color:{self._theme.muted}">{escape(text)} <a href="cf:notes">What the assistant remembers</a></p>'
         )
 
+    def tell_lesson(self, lesson: Lesson) -> None:
+        """What was learned is never used silently."""
+        text = f"Learned from what you did: “{lesson.text}.” It goes along with questions from now on."
+        self._add(
+            f'<p style="color:{self._theme.muted}">{escape(text)} <a href="cf:notes">What the assistant remembers</a></p>'
+        )
+
     def edit_notes(self) -> None:
-        dialog = NotesDialog(self.ai.notes, self.window_)
+        ai = self.ai
+        self.learner.look_back()
+        lessons = ai.experience.lessons()
+        dialog = NotesDialog(ai.notes, self.window_, lessons, ai.experience.summary(), ai.learning)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.ai.set_notes(dialog.notes)
+            ai.set_notes(dialog.notes)
+            ai.set_learning(dialog.learning.isChecked())
+            if dialog.forget_all:
+                self.learner.forget_all()
+            else:
+                self.learner.forget(dialog.forgotten)
+                shown = {s.key for s in lessons}
+                ai.experience.off = (ai.experience.off - shown) | dialog.off
+                ai.save_experience()
         dialog.deleteLater()
 
     # -- settings and data ------------------------------------------------

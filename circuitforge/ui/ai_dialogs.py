@@ -381,6 +381,19 @@ class ProposalDialog(QDialog):
         chosen = self._chosen()
         return [t for n, t in enumerate(self._offered) if t and n not in chosen]
 
+    def decisions(self, accepted: bool) -> list[tuple[str, frozenset[str], bool]]:
+        """For every change that would work: its action, the objects it touches, and whether it is to be made."""
+        chosen = self._chosen() if accepted else set()
+        objects: dict[int, set[str]] = {}
+        for (number, _), (edit, _step) in self._cache.items():
+            if edit:
+                objects.setdefault(number, set()).update(edit.board, edit.sheet)
+        return [
+            (self.changes[n].action, frozenset(objects.get(n, ())), n in chosen)
+            for n, text in enumerate(self._offered)
+            if text
+        ]
+
     def _chosen(self) -> set[int]:
         rows = range(self.list.count())
         return {i for i in rows if self.list.item(i).checkState() == Qt.CheckState.Checked}
