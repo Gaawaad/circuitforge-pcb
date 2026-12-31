@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection; only 3D models of library parts are fetched when you want them. An optional AI assistant can use a service of your choice.
 
-Version 3.6 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 3.5 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -90,7 +90,7 @@ The pictures show the example that comes with the program, sample files made for
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-3.6.0.exe`. The same program is also available as `CircuitForge-3.6.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-3.5.0.exe`. The same program is also available as `CircuitForge-3.5.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -105,7 +105,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.6
+## What works in 3.5
 
 | Area | Features |
 | --- | --- |

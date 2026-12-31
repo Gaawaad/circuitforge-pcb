@@ -289,7 +289,7 @@ Acceptance: a user can draw a footprint and a symbol, keep them in a library of 
 | Projects do not depend on the library | Done | `test_a_project_brings_its_own_footprints_along`, `test_projects_without_own_parts_are_saved_as_before` |
 | Changed parts reach the open design only after a question | Done | `test_changed_parts_are_brought_to_a_design`, `test_a_changed_symbol_says_which_wires_to_check` |
 | Parts can be passed on | Done | `test_exchanging_parts`, `test_importing_never_replaces_anything` |
-| Parts from KiCad libraries | Done with 3.6 | `test_a_download_brings_symbol_footprint_and_model` |
+| Parts from KiCad libraries | Done with 3.5 | `test_a_download_brings_symbol_footprint_and_model` |
 | Parts from Altium libraries | Open | |
 
 ## Version 3.1: boards with 4 and more copper layers
@@ -325,7 +325,7 @@ Acceptance: a user can make a board of any size with rounded corners and cut-out
 | Edits asked for in the chat | Done with simulated answers | `test_corners_and_cutouts` |
 | Slots with copper on their wall | Open | |
 
-## Version 3.6: a collection of parts
+## Version 3.5: a collection of parts
 
 > we need to improve a way to add the most components available with schematic pinout in pcb and the 3 model and easy to search and import the components
 
@@ -360,7 +360,7 @@ Acceptance: a user finds a common part by typing its name or purpose, sees its s
 | 3.0 | Done: editors for symbols and footprints, with a library of the user's own parts |
 | 3.1 | Done: boards with 2 to 32 copper layers |
 | 3.2 | Done: rounded corners, cut-outs and an easier way to draw the board edge |
-| 3.6 | Done: a collection of parts with symbol, footprint and 3D model, and the import of downloaded parts |
+| 3.5 | Done: a collection of parts with symbol, footprint and 3D model, and the import of downloaded parts |
 | 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 

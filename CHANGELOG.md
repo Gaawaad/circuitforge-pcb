@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.6.0
+## 3.5.0
 
 Thousands of parts to search, each with its symbol, footprint and 3D model.
 
