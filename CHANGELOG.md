@@ -9,6 +9,16 @@ The board edge can follow the parts.
 - Parts, traces and cut-outs stay where they are. A connector that reaches over the edge on purpose keeps its edge, and copper zones that covered the whole board get its new shape
 - The assistant can do it too: "fit the board to the components"
 
+## 3.3.1
+
+Quicker filtering and selecting on the PCB, in the bar below the board.
+
+- **All on** and **All off** switch every kind of the selection filter at once. After **All off**, click the kinds that you want
+- **Ctrl+click** a kind or a side to choose only this one, and once more for all of them
+- On boards with inner copper, a list chooses a single layer, such as Inner copper 2
+- New buttons in the bar: **Select all**, **Unselect all** (**Ctrl+Shift+A**), **Invert**, **Similar** and **Whole net**. **Similar** adds parts of the same value and footprint, traces of the same width and layer, vias of the same size, and zones of the same net and layer
+- **Unselect all** and **Invert selection** are in the **Edit** menu too, and also work in the schematic
+
 ## 3.3.0
 
 A new look for the chat with the assistant.

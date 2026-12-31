@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import sys
 from collections import Counter
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QToolBar
 from test_ui import SHIFT, app, ui  # noqa: F401
 
 from circuitforge.core import ops
-from circuitforge.core.model import SIDES, Component, Layer, Trace, Via, Zone
-from circuitforge.ui.selection_filter import EVERYTHING, KINDS, PRESETS, SelectionFilter
+from circuitforge.core.model import SIDES, STACK_ID, Component, Layer, LayerStack, Trace, Via, Zone
+from circuitforge.ui.selection_filter import EVERYTHING, KINDS, NOTHING, PRESETS, SelectionFilter
 
 
 @pytest.fixture
@@ -169,3 +172,103 @@ def test_names():
         "Components, Traces, Zones, Outline (top and inner)"
     )
     assert SelectionFilter(*[False] * 8).name == "Nothing"
+
+
+def press(ui, key):  # noqa: F811
+    ui.w.actions_[key].trigger()
+    ui.settle()
+
+
+def ctrl_click(ui, key):  # noqa: F811
+    """On a button of the bar below the board."""
+    button = ui.w.findChild(QToolBar, "toolbar_filter").widgetForAction(ui.w.actions_[f"select_{key}"])
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier)
+    ui.settle()
+
+
+def test_all_off_then_only_what_is_wanted(pcb):
+    pcb.w.pcb.select_all()
+    everything = set(pcb.state.selection)
+    press(pcb, "filter_off")
+    assert pcb.state.filter == NOTHING and not pcb.state.selection
+    assert pcb.w.pcb.filter_combo.placeholderText() == "Nothing"
+    switch(pcb, "traces")
+    switch(pcb, "vias")
+    assert kinds(pcb) == {Trace: len(pcb.board.traces), Via: len(pcb.board.vias)}
+    press(pcb, "filter_on")
+    assert pcb.state.filter == EVERYTHING and pcb.state.selection == everything
+
+
+def test_ctrl_click_chooses_one_kind_or_side_and_all_again(pcb):
+    ctrl_click(pcb, "traces")
+    assert pcb.state.filter == PRESETS["Traces only"]
+    ctrl_click(pcb, "bottom")
+    pcb.w.pcb.select_all()
+    assert pcb.state.selection == {t.id for t in pcb.board.traces if t.layer is Layer.BOTTOM}
+    ctrl_click(pcb, "bottom")
+    ctrl_click(pcb, "traces")
+    assert pcb.state.filter == EVERYTHING
+
+
+def test_unselect_all_and_invert(pcb):
+    part = pcb.board.components[0]
+    press(pcb, "select_all")
+    everything = set(pcb.state.selection)
+    pcb.key(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier | SHIFT)
+    assert not pcb.state.selection
+    press(pcb, "filter_on")
+    assert not pcb.state.selection
+    pcb.state.select([part.id])
+    press(pcb, "invert")
+    assert pcb.state.selection == everything - {part.id}
+    choose(pcb, "Components only")
+    press(pcb, "invert")
+    assert chosen(pcb) == [part]
+    pcb.w.show_workspace("schematic")
+    press(pcb, "select_all")
+    press(pcb, "invert")
+    assert not pcb.state.sheet.selection
+    press(pcb, "invert")
+    assert pcb.state.sheet.selection
+    press(pcb, "select_none")
+    assert not pcb.state.sheet.selection
+
+
+def test_similar_objects(pcb):
+    trace = pcb.board.traces[0]
+    pcb.state.select([trace.id])
+    press(pcb, "select_similar")
+    same = {t.id for t in pcb.board.traces if (t.layer, t.width) == (trace.layer, trace.width)}
+    assert len(same) > 1 and pcb.state.selection == same
+    hole = pcb.part("H1")
+    pcb.state.select([hole.id])
+    press(pcb, "select_similar")
+    assert {c.ref for c in chosen(pcb)} == {"H1", "H2", "H3", "H4"}
+    pcb.state.select([])
+    assert not pcb.w.actions_["select_similar"].isEnabled()
+
+
+def test_one_layer_of_a_board_with_many(pcb):
+    bar = pcb.w.pcb
+    assert not bar._filter_layer_action.isVisible()
+    # Without a display, Windows has no fonts and draws every letter as a wide box.
+    if sys.platform != "win32":
+        assert pcb.w.findChild(QToolBar, "toolbar_filter").sizeHint().width() < 1366  # a small screen
+    pcb.state.run("Layers", {STACK_ID: LayerStack(("GND", ""))})
+    pcb.settle()
+    assert bar._filter_layer_action.isVisible()
+    trace = pcb.board.traces[0]
+    pcb.state.run("Move", ops.set_trace_layer(pcb.board, [trace.id], Layer.IN2))
+    pcb.settle()
+    bar.filter_layer.activated.emit(bar.filter_layer.findText(pcb.board.layer_name(Layer.IN2)))
+    press(pcb, "select_all")
+    assert chosen(pcb) == [pcb.board.objects[trace.id]]
+    assert pcb.state.filter.name == "Everything on inner copper 2"
+    switch(pcb, "traces")
+    assert not pcb.state.selection and pcb.state.filter.layer is Layer.IN2
+    switch(pcb, "top")  # a side takes the place of the single layer
+    assert pcb.state.filter.layer is None
+    pcb.state.set_filter(EVERYTHING.on_layer(Layer.IN2))
+    pcb.key(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    pcb.key(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert pcb.state.filter == EVERYTHING and not bar._filter_layer_action.isVisible()

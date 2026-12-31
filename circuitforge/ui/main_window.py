@@ -71,8 +71,8 @@ LAYOUT_KEY = "window/state-3.2"  # changes when panels or toolbars are rearrange
 Page = View3DWindow | FabPage
 #: What works on the design and rests while a tab is shown that is not part of it.
 _DESIGN_ACTIONS = (
-    *("undo", "redo", "duplicate", "delete", "rotate", "rotate_cw", "flip", "select_all", "select_net"),
-    *("zoom_selection", "highlight"),
+    *("undo", "redo", "duplicate", "delete", "rotate", "rotate_cw", "flip", "select_all", "select_none"),
+    *("select_net", "invert", "zoom_selection", "highlight"),
     *(f"nudge{many}_{name}" for many in ("", "10") for name in ("Left", "Right", "Up", "Down")),
 )
 #: Height below which the content of a panel is not squeezed any further.
@@ -446,6 +446,15 @@ class MainWindow(QMainWindow):
         edit.addAction(add("flip", "&Flip to other side", lambda: self.active.flip(), "F", "flip"))
         edit.addSeparator()
         edit.addAction(add("select_all", "Select &all", lambda: self.active.select_all(), "Ctrl+A"))
+        edit.addAction(add("select_none", "&Unselect all", lambda: self.active.canvas.deselect(), "Ctrl+Shift+A"))
+        edit.addAction(
+            add(
+                "invert",
+                "&Invert selection",
+                lambda: self.active.invert_selection(),
+                tip="Select what is not selected, and unselect the rest",
+            )
+        )
         edit.addAction(
             add(
                 "select_net",

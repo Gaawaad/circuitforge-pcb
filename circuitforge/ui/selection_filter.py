@@ -27,6 +27,7 @@ class SelectionFilter:
     top: bool = True
     inner: bool = True  # makes no difference on a board without inner layers
     bottom: bool = True
+    layer: Layer | None = None  # only this one copper layer, whatever the sides say
 
     def allows(self, obj: object) -> bool:
         if isinstance(obj, Component):
@@ -35,6 +36,8 @@ class SelectionFilter:
             return self.traces and self._side(obj.layer)
         if isinstance(obj, Zone):
             return self.zones and self._side(obj.layer)
+        if isinstance(obj, Via) and self.layer:
+            return False  # a via belongs to all layers
         if isinstance(obj, Via):
             # A via is copper of both sides: working on one side must not take it from the other.
             # The inner layers do not count, because their switch is hidden on a board with two layers.
@@ -42,10 +45,24 @@ class SelectionFilter:
         return self.outline if isinstance(obj, (Outline, Cutout)) else True
 
     def _side(self, layer: Layer) -> bool:
+        if self.layer:
+            return layer is self.layer
         return self.inner if layer.number else self.top if layer is Layer.TOP else self.bottom
 
     def switched(self, name: str, on: bool) -> SelectionFilter:
-        return replace(self, **{name: on})
+        layer = None if name in SIDES else self.layer
+        return replace(self, **{name: on}, layer=layer)
+
+    def alone(self, name: str) -> SelectionFilter:
+        """Only this kind or side, or all kinds or sides again when it is the only one already."""
+        group = KINDS if name in KINDS else SIDES
+        only = {key: key == name for key in group}
+        if all(getattr(self, key) == on for key, on in only.items()) and not (group is SIDES and self.layer):
+            only = dict.fromkeys(group, True)
+        return replace(self, **only, layer=self.layer if group is KINDS else None)
+
+    def on_layer(self, layer: Layer | None) -> SelectionFilter:
+        return replace(self, **dict.fromkeys(SIDES, True), layer=layer)
 
     @property
     def name(self) -> str:
@@ -53,6 +70,8 @@ class SelectionFilter:
         for label, preset in PRESETS.items():
             if preset == self:
                 return label
+        if self.layer:
+            return f"{replace(self, layer=None).name} on {self.layer.label.lower()}"
         kinds = [label for key, label in KINDS.items() if getattr(self, key)]
         sides = [label.lower() for key, label in SIDES.items() if getattr(self, key)]
         if not kinds or (not sides and kinds != ["Outline"]):
@@ -68,6 +87,8 @@ def _only(*kinds: str, side: str | None = None) -> SelectionFilter:
 
 
 EVERYTHING = SelectionFilter()
+#: Every kind switched off, so that one click on a kind chooses it alone.
+NOTHING = _only()
 #: Of use only on a board with inner layers.
 INNER_ONLY = "Inner copper only"
 PRESETS = {

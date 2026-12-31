@@ -16,7 +16,19 @@ from ..core.connectivity import Connectivity, analyse
 from ..core.document import Document
 from ..core.drc import reach_for, run_drc
 from ..core.library import set_project_footprints
-from ..core.model import INNER_LAYERS, SETTINGS, SIDES, Board, Changes, IntegrityError, Layer, Net, Trace, Via
+from ..core.model import (
+    INNER_LAYERS,
+    OUTLINE_ID,
+    SETTINGS,
+    SIDES,
+    Board,
+    Changes,
+    IntegrityError,
+    Layer,
+    Net,
+    Trace,
+    Via,
+)
 from ..core.project import Project
 from ..core.routing import CornerMode
 from ..core.units import MAX_COORD, Unit, format_length, mil, mm, parse_length
@@ -370,6 +382,11 @@ class AppState(QObject):
         self._picked = (frozenset(found | before), frozenset(self.selection))
         if found and not allowed:
             self.message.emit(self.left_out_text, False)
+
+    def invert_selection(self) -> None:
+        """Select what the filter lets through and is not selected, and nothing else."""
+        rest = self._selectable(self.board.objects) - self.selection - {OUTLINE_ID}
+        self.pick(rest)
 
     def _allowed(self, ids: Iterable[str]) -> set[str]:
         objects = self.board.objects
