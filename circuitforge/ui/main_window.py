@@ -26,8 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, __version__
-from ..core import importers, ops, project
-from ..core.example import build_example
+from ..core import examples, importers, ops, project
 from ..core.gerber_set import looks_like_fabrication
 from ..core.imported import REPORT
 from ..core.model import BoardInfo
@@ -40,6 +39,7 @@ from .board_link import BoardLink
 from .board_workspace import BoardWorkspace
 from .calculators_window import CalculatorsWindow
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
+from .examples_dialog import ExamplesDialog
 from .export_dialog import ExportDialog
 from .fab_view import FabPage
 from .fixing import Fixer
@@ -360,7 +360,7 @@ class MainWindow(QMainWindow):
         file.aboutToShow.connect(
             lambda: self.actions_["import_report"].setEnabled(has_report(self.state.project.editor))
         )
-        file.addAction(add("example", "Open &example board", self.open_example))
+        file.addAction(add("example", "Open an &example…", self.choose_example))
         file.addSeparator()
         file.addAction(add("save", "&Save", self.save, "Ctrl+S", "save"))
         file.addAction(add("save_as", "Save &As…", self.save_as, "Ctrl+Shift+S"))
@@ -845,11 +845,19 @@ class MainWindow(QMainWindow):
         self.show_message(f"Opened {path}", False)
         return True
 
-    def open_example(self) -> None:
+    def choose_example(self) -> None:
+        dialog = ExamplesDialog(self.colors, self)
+        if dialog.exec():
+            self.open_example(dialog.example.key)
+
+    def open_example(self, key: str = examples.BLINKER) -> None:
         if self.confirm_discard():
-            self._opened(build_example(), None, "555 blinker example")
+            example = examples.find(key)
+            self._opened(examples.open_example(key), None, f"{example.title} example")
+            hint = " Press F9 to simulate it." if example.simulated else ""
             self.show_message(
-                "This is the example. The Schematic and PCB tabs show both sides of it. Save it to keep your own copy.",
+                f"This is an example. The Schematic and PCB tabs show both sides of it.{hint} "
+                "Save it to keep your own copy.",
                 False,
             )
 
@@ -1031,7 +1039,7 @@ class MainWindow(QMainWindow):
         elif choice == "import":
             self.import_dialog()
         elif choice == "example":
-            self.open_example()
+            self.choose_example()
         elif choice == "guide":
             self.open_example()
             GuideDialog(self).show()
