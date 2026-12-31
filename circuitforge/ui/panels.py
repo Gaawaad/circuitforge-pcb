@@ -303,7 +303,11 @@ class NetsPanel(QWidget):
 
     def rebuild(self) -> None:
         nets = self.state.board.nets
+        header = self.table.horizontalHeader()
         with QSignalBlocker(self.table):
+            # Columns that fit their contents would be measured again after every single cell.
+            for column in (1, 2):
+                header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
             self.table.setRowCount(len(nets))
             for row, net in enumerate(nets):
                 status = self.state.conn.nets.get(net.id)
@@ -316,6 +320,8 @@ class NetsPanel(QWidget):
                     if column == 1:
                         item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                     self.table.setItem(row, column, item)
+            for column in (1, 2):
+                header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         self._sync()
 
     def current(self) -> str | None:
@@ -476,6 +482,8 @@ class DrcPanel(IssuePanel):
     def notes(self) -> list[str]:
         if self.state.drc_current:
             return []
+        if self.state.analysing and self.state.live_check:
+            return ["The board is being checked."]
         return ["The board has changed since it was last checked. Press F7 to check it again."]
 
     def empty_text(self) -> str:

@@ -15,6 +15,7 @@ import pyclipper as pc
 
 from .geometry import (
     BBox,
+    BoxIndex,
     Point,
     Shape,
     bbox_of,
@@ -27,6 +28,7 @@ from .geometry import (
     swept_outline,
 )
 from .model import Board, Component, Islands, Pad, PadConnection, PadKind, Zone
+from .pacing import breathe
 
 Path = Sequence[Point]
 #: How far a rounded outline may differ from the true curve.
@@ -44,6 +46,8 @@ class Piece:
         self.holes: tuple[tuple[Point, ...], ...] = tuple(tuple(h) for h in holes)
         self.bbox: BBox = bbox_of(self.outer)
         self._cells: dict[tuple[int, int], list[tuple[Point, Point]]] | None = None
+        self._rows: dict[int, list[tuple[Point, Point]]] | None = None  # outer sides by height
+        self._hole_index: BoxIndex | None = None
 
     @property
     def area(self) -> float:
@@ -53,10 +57,34 @@ class Piece:
         return (self.outer, *self.holes)
 
     def contains(self, p: Point) -> bool:
+        breathe()
         x0, y0, x1, y1 = self.bbox
-        if not (x0 <= p[0] <= x1 and y0 <= p[1] <= y1) or not point_in_polygon(p, self.outer):
+        if not (x0 <= p[0] <= x1 and y0 <= p[1] <= y1) or not self._inside_outer(p):
             return False
-        return not any(point_in_polygon(p, h) for h in self.holes)
+        if self._hole_index is None:
+            self._hole_index = BoxIndex(bbox_of(h) for h in self.holes)
+        return not any(point_in_polygon(p, self.holes[k]) for k in self._hole_index.near((*p, *p)))
+
+    def _inside_outer(self, p: Point) -> bool:
+        """The even-odd test, which only depends on the sides at the height of the point."""
+        if self._rows is None:
+            self._rows = defaultdict(list)
+            for side in edges(self.outer):
+                breathe()
+                low, high = sorted((side[0][1], side[1][1]))
+                for row in range(low // _CELL, high // _CELL + 1):
+                    self._rows[row].append(side)
+        x, y = p
+        inside = False
+        for a, b in self._rows.get(y // _CELL, ()):
+            if (a[1] < y and b[1] < y) or (a[1] > y and b[1] > y):
+                continue
+            cross = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])
+            if cross == 0 and min(a[0], b[0]) <= x <= max(a[0], b[0]):
+                return True
+            if (a[1] > y) != (b[1] > y) and (cross > 0) == (b[1] > a[1]):
+                inside = not inside
+        return inside
 
     def _near(self, box: BBox) -> Iterator[tuple[Point, Point]]:
         if self._cells is None:
@@ -226,13 +254,15 @@ def _fill(board: Board, zone: Zone, inside: list[Path] | None, earlier: list[Zon
     free = _combine(pc.CT_DIFFERENCE, area, keep_out)
     copper = _open(_combine(pc.CT_DIFFERENCE, free, gaps), zone.min_width // 2)
     base = _pieces(copper)
+    parts = BoxIndex(p.bbox for p in base)
+    obstacles = BoxIndex(bbox_of(b.shape.points, b.shape.radius + b.need) for b in blocks)
     spokes: list[Path] = []
     for pad in relieved:
         good = [
             s
             for s, tip in _spokes(board, zone, pad)
-            if any(p.contains(tip) for p in base)
-            and not any(s.distance(b.shape) < b.need for b in blocks)
+            if any(base[k].contains(tip) for k in parts.near((*tip, *tip)))
+            and not any(s.distance(blocks[k].shape) < blocks[k].need for k in obstacles.near(s.bbox))
             and not any(o.distance(s, gap) < gap for f, gap in others for o in f.pieces)
         ]
         spokes += [s.points for s in good]
@@ -244,8 +274,9 @@ def _fill(board: Board, zone: Zone, inside: list[Path] | None, earlier: list[Zon
     own = [p.shape for p in pads]
     own += [t.shape() for t in board.traces if zone.net and t.net == zone.net and t.layer is zone.layer]
     own += [v.shape() for v in board.vias if zone.net and v.net == zone.net]
+    reachable = BoxIndex(s.bbox for s in own)
     for piece in pieces:
-        if any(piece.touches(s) for s in own):
+        if any(piece.touches(own[k]) for k in reachable.near(piece.bbox)):
             result.pieces.append(piece)
         elif zone.islands is Islands.KEEP or zone.net is None:
             result.pieces.append(piece)

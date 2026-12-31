@@ -10,6 +10,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QPainter, QPen, QPixmap, QWheelEvent
 from PySide6.QtWidgets import QMessageBox, QWidget
 
+from ..core import pacing
 from ..core.checks import Issue, Severity
 from ..core.geometry import BBox, Point
 from .render import View
@@ -125,6 +126,13 @@ class BaseCanvas(QWidget):
         self._fitted = self.view.key()
         self.update()
 
+    def pan(self, dx: float, dy: float) -> None:
+        """Move the view, by whole pixels of the screen so that the picture on it can be used again."""
+        ratio = self.devicePixelRatioF()
+        self.view.x += round(dx * ratio) / ratio
+        self.view.y += round(dy * ratio) / ratio
+        self.update()
+
     def zoom(self, factor: float, at: QPointF | None = None) -> None:
         self.view.zoom_at(at or QPointF(self.width() / 2, self.height() / 2), factor)
         self.update()
@@ -137,11 +145,13 @@ class BaseCanvas(QWidget):
 
     def issue_marker(self, p: QPainter, issue: Issue, current: bool, size: float = 6.0) -> None:
         """A ring where a rule is broken; larger for the one being looked at."""
-        if issue.location is None:
-            return
+        if issue.location is not None:
+            self.draw_marker(p, self.view.to_screen(issue.location), issue.severity, current, size)
+
+    def draw_marker(self, p: QPainter, at: QPointF, severity: Severity, current: bool, size: float = 6.0) -> None:
         theme = self.palette_.theme
         colors = {Severity.ERROR: theme.error, Severity.WARNING: theme.warning, Severity.INFO: theme.muted}
-        color = QColor(colors[issue.severity])
+        color = QColor(colors[severity])
         if not current:
             color.setAlphaF(0.75)
         p.setPen(QPen(color, 3 if current else 1.4))
@@ -149,7 +159,7 @@ class BaseCanvas(QWidget):
         fill.setAlphaF(0.18)
         p.setBrush(fill)
         r = 13 if current else size
-        p.drawEllipse(self.view.to_screen(issue.location), r, r)
+        p.drawEllipse(at, r, r)
 
     def showEvent(self, _event) -> None:
         if self._fit_pending:
@@ -163,6 +173,11 @@ class BaseCanvas(QWidget):
             self.view.y += (event.size().height() - event.oldSize().height()) / 2
 
     # -- events -----------------------------------------------------------
+
+    def event(self, event: QEvent) -> bool:
+        if self.state.analysing:
+            pacing.hold()  # painting and the mouse go first, until the window is idle again
+        return super().event(event)
 
     def _event(self, event: QMouseEvent) -> ToolEvent:
         raw = self.view.to_board(event.position())
@@ -186,10 +201,8 @@ class BaseCanvas(QWidget):
                 if not self._pan_moved:
                     self._pan_moved = True
                     self.setCursor(Qt.CursorShape.ClosedHandCursor)
-                self.view.x += delta.x()
-                self.view.y += delta.y()
+                self.pan(delta.x(), delta.y())
                 self._pan_from = event.position()
-                self.update()
             return
         e = self._event(event)
         self.tool.move(e)
@@ -217,14 +230,13 @@ class BaseCanvas(QWidget):
     def wheelEvent(self, event: QWheelEvent) -> None:
         pixels, angle = event.pixelDelta(), event.angleDelta()
         if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-            self.view.x += (angle.y() or angle.x()) / 2
+            self.pan((angle.y() or angle.x()) / 2, 0)
         elif (
             not pixels.isNull()
             and event.phase() != Qt.ScrollPhase.NoScrollPhase
             and not (event.modifiers() & Qt.KeyboardModifier.ControlModifier)
         ):
-            self.view.x += pixels.x()  # two-finger scrolling pans
-            self.view.y += pixels.y()
+            self.pan(pixels.x(), pixels.y())  # two-finger scrolling
         else:
             self.view.zoom_at(event.position(), 1.0015 ** angle.y())
         self.update()

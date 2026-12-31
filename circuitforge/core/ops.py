@@ -99,39 +99,36 @@ def _follow(board: Board, changes: Changes) -> Changes:
     An end follows when it sits exactly on the anchor point of moved copper,
     on a shared layer, unless something that stays put holds it there.
     """
+    joints = board.joints()
     moved: dict[tuple[Point, Layer], Point] = {}
-    fixed: set[tuple[Point, Layer]] = set()
     trace_ends: dict[tuple[Point, Layer], Point] = {}
-    for comp in board.components:
-        new = changes.get(comp.id)
-        for i, pad in enumerate(board.pads(comp)):
-            for layer in pad.layers:
-                if isinstance(new, Component):
-                    d = new.footprint.pads[i]
-                    moved[pad.center, layer] = new.to_board((d.x, d.y))
-                else:
-                    fixed.add((pad.center, layer))
-    for via in board.vias:
-        new = changes.get(via.id)
-        for layer in Layer:
-            if isinstance(new, Via):
-                moved[via.position, layer] = new.position
-            else:
-                fixed.add((via.position, layer))
-    for trace in board.traces:
-        new = changes.get(trace.id)
-        if isinstance(new, Trace):
-            trace_ends[trace.start, trace.layer] = new.start
-            trace_ends[trace.end, trace.layer] = new.end
-    targets = {**{k: v for k, v in trace_ends.items() if k not in fixed}, **moved}
+    for key, new in changes.items():
+        old = board.objects.get(key)
+        if isinstance(new, Component) and isinstance(old, Component):
+            for pad, spec in zip(board.pads(old), new.footprint.pads, strict=True):
+                for layer in pad.layers:
+                    moved[pad.center, layer] = new.to_board((spec.x, spec.y))
+        elif isinstance(new, Via) and isinstance(old, Via):
+            for layer in Layer:
+                moved[old.position, layer] = new.position
+        elif isinstance(new, Trace) and isinstance(old, Trace):
+            trace_ends[old.start, old.layer] = new.start
+            trace_ends[old.end, old.layer] = new.end
+
+    def fixed(at: tuple[Point, Layer]) -> bool:
+        return any(not isinstance(changes.get(k), (Component, Via)) for k in joints.holders.get(at, ()))
+
+    targets = {**{k: v for k, v in trace_ends.items() if not fixed(k)}, **moved}
     result = dict(changes)
-    for trace in board.traces:
-        if trace.id in changes:
+    for key in dict.fromkeys(k for at in targets for k in joints.ends.get(at, ())):
+        if key in changes:
             continue
+        trace = board.objects[key]
+        assert isinstance(trace, Trace)
         start = targets.get((trace.start, trace.layer), trace.start)
         end = targets.get((trace.end, trace.layer), trace.end)
         if (start, end) != (trace.start, trace.end):
-            result[trace.id] = None if start == end else replace(trace, start=start, end=end)
+            result[key] = None if start == end else replace(trace, start=start, end=end)
     return result
 
 
