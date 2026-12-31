@@ -148,9 +148,10 @@ def test_zones_and_traces_are_changed(one, example):
     other = one("set_trace_layer", "OUT", value="bottom")
     assert {t.layer for t in other.after.traces if t.net == net} == {Layer.BOTTOM}
     assert {t.width for t in one("set_trace_width", "all", width=0.5).after.traces} == {500_000}
-    [drawn] = [t for t in one("add_trace", "OUT", points=("R1.1", "5,5")).board.values() if isinstance(t, Trace)]
-    assert drawn.end == (5_000_000, 5_000_000) and drawn.net == net
-    assert drawn.start == next(p.center for p in board.pads(comp(board, "R1")) if p.number == "1")
+    drawn = [t for t in one("add_trace", "OUT", points=("R1.1", "5,5")).board.values() if isinstance(t, Trace)]
+    assert len(drawn) == 2 and drawn[0].end == drawn[1].start  # with one corner of 45°
+    assert drawn[1].end == (5_000_000, 5_000_000) and {t.net for t in drawn} == {net}
+    assert drawn[0].start == next(p.center for p in board.pads(comp(board, "R1")) if p.number == "1")
 
 
 def test_vias(one, example):

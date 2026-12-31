@@ -1,4 +1,4 @@
-"""Draws existing traces again where that makes them shorter or simpler.
+"""Draws existing traces again where that makes them shorter or simpler, or their angles better.
 
 One net after another is taken off a copy of the board and routed anew. The
 new route is only kept when it is better by numbers and no rule check gets
@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from .arrange import difference, traces_length
 from .autoroute import route_again, without_copper
 from .checks import Severity
+from .corners import poor_angles
 from .effects import check_board, compare_boards
 from .model import Board, Changes, natural_key
 from .ops import OperationError
@@ -21,6 +22,7 @@ from .units import mm
 
 VIA = mm(5)  # a via counts like this much trace
 PIECE = mm(0.4)  # and a piece of trace like this, which prefers straight lines
+ANGLE = mm(1)  # an odd angle or a sharp corner
 
 
 @dataclass(slots=True)
@@ -29,6 +31,7 @@ class Tidied:
     nets: list[str] = field(default_factory=list)  # names
     length: tuple[float, float] = (0.0, 0.0)
     vias: tuple[int, int] = (0, 0)
+    angles: tuple[int, int] = (0, 0)  # odd angles and sharp corners
 
     @property
     def text(self) -> str:
@@ -37,12 +40,15 @@ class Tidied:
         text = f"Draw {names} again: {after / 1e6:.0f} mm of traces instead of {before / 1e6:.0f} mm"
         if self.vias[0] != self.vias[1]:
             text += f", {self.vias[1]} instead of {self.vias[0]} vias"
+        if self.angles[1] < self.angles[0]:
+            text += f", {self.angles[1] or 'none'} instead of {self.angles[0]} at odd angles or with sharp corners"
         return text
 
 
 def _cost(board: Board, net: str) -> float:
     pieces = [t for t in board.traces if t.net == net]
-    return traces_length(board, net) + PIECE * len(pieces) + VIA * sum(v.net == net for v in board.vias)
+    copper = traces_length(board, net) + PIECE * len(pieces) + VIA * sum(v.net == net for v in board.vias)
+    return copper + ANGLE * poor_angles(board, net)
 
 
 def tidy(
@@ -78,7 +84,9 @@ def tidy(
             if sum(routed.failed.values()) > open_before:
                 continue
             bare.apply(routed.changes)
-            if _cost(bare, net) > 0.97 * _cost(copy, net) - 1:
+            # A way in steps of 45° is up to 8 % longer than a direct one.
+            straighter = poor_angles(bare, net) < poor_angles(copy, net)
+            if _cost(bare, net) > (1.09 if straighter else 0.97) * _cost(copy, net) - 1:
                 continue
             checked = check_board(bare)
             effect = compare_boards(now, checked)
@@ -89,10 +97,11 @@ def tidy(
         if not better:
             break
     if not done:
-        raise OperationError("No shorter way was found. The traces are already tidy")
+        raise OperationError("No better way was found. The traces are already tidy")
     return Tidied(
         difference(board, copy),
         sorted((names[n] for n in done), key=natural_key),
         (traces_length(board), traces_length(copy)),
         (len(board.vias), len(copy.vias)),
+        (poor_angles(board), poor_angles(copy)),
     )

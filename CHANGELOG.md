@@ -11,6 +11,17 @@ The assistant learns from what you do with its proposals.
 - What was learned holds for all projects and all AI services. It stays on your computer until you ask something, and names no part, net or project
 - Within a conversation, the assistant also hears when you undo or correct its last changes later
 
+## 2.10.1
+
+Better widths and angles for the traces that the program draws.
+
+- **Fix**, **Fix all**, **Route missing connections** and the assistant choose a width that suits each net. A width that you set for a net or its class comes first, then the width that the net has already. Without either, supplies and ground such as GND, VCC or +5V get 0.5 mm, and signals 0.25 mm. The preview names the widths
+- A trace is narrower next to a pad that is smaller than itself. Where a wide supply trace does not fit all the way, it is wide wherever there is room
+- **Traces run at 45° steps.** Pieces at odd angles near pads are gone, and corners of 90° or sharper are cut off. Only where a connection would not fit otherwise does a piece keep another angle
+- Fixing a trace that is too thin first tries the width that suits the net, and then the least that the rules allow. A net that is routed again keeps its width
+- **Tidy traces** also replaces odd angles and sharp corners of existing traces
+- The assistant can widen thin supply traces without being told a width, and traces that it draws turn at 45°
+
 ## 2.10.0
 
 Traces that belong together get the same length.

@@ -94,7 +94,9 @@ While routing:
 
 A trace turns red where it would touch copper of another net, and it cannot be placed there. It shows a warning where it comes closer than the rules allow.
 
-**Board > Route missing connections** finds traces for what is left, and **Board > Tidy traces** looks for shorter ways.
+**Board > Route missing connections** finds traces for what is left, and **Board > Tidy traces** looks for shorter ways and replaces odd angles and sharp corners.
+
+New traces turn in 45° corners. They are as wide as the other traces of their net. For a net without traces, supplies and ground get 0.5 mm and signals 0.25 mm, unless you set a width for the net or its class in the design rules. A trace is narrower next to a pad that is smaller than itself. For a high current, find the width with **Trace width** in the calculators and set it for the net.
 
 Some signals have to arrive at the same time, such as the lines of a fast data bus. Select their traces, right-click and choose **Equal length > New group**. The **Lengths** panel shows how long each one is. **Match lengths** suggests waves for the shorter traces until all are equally long, and **Edit** sets a tolerance or a fixed length.
 
