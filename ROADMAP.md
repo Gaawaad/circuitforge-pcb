@@ -149,7 +149,7 @@ Acceptance: a user can calculate a circuit with ngspice, see curves and values a
 | Tidying of existing traces | Done | `test_tidied_traces_are_shorter_and_as_wide`, `test_tidy_traces_and_nothing_to_do` |
 | Models of real parts from manufacturers in the library | Open, because their licences seldom allow passing them on | |
 
-## Version 2.4: KiCad projects and production files (this version)
+## Version 2.4: KiCad projects and production files
 
 Acceptance: a user can open a KiCad project and get the same connections and the same copper, open the Gerber and drill files of any program, see what each layer is, and compare them with a board.
 
@@ -167,6 +167,20 @@ Acceptance: a user can open a KiCad project and get the same connections and the
 | Long holes, inner layers, keep-out areas | Planned for 3.0 | |
 | A board that can be edited, rebuilt from Gerber files | Open; it would be a guess | |
 
+## Version 2.5: Altium projects (this version)
+
+Acceptance: a user can open an Altium project and get the same connections and the same copper, with a report of what is different.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Altium schematics, with several sheets, repeated sheets, buses, harnesses and units | Done | `test_ports_join_only_the_sheet_that_uses_them`, `test_a_supply_counts_everywhere_unless_a_port_brings_it`, `test_repeated_sheets_take_their_nets_from_a_bus`, `test_harnesses_and_buses_reach_other_sheets`, `test_flat_projects_join_their_ports_by_name`, `test_parts_with_several_drawings_are_one_part`; the nets of 7 projects compared with their boards, outside this repository |
+| Altium boards, with net classes and limits | Done | `test_the_board_keeps_its_places_sides_and_copper`, `test_rules_and_classes_come_along`; 14 boards compared with what KiCad reads, outside this repository |
+| Original untouched, report of what was changed | Done | `test_any_file_opens_the_whole_project_and_stays_as_it_is`, `test_what_cannot_be_kept_is_reported` |
+| Files on other computers are never opened | Done | `test_a_project_finds_files_in_folders_but_never_on_other_computers` |
+| Damaged files do no harm | Done | `test_damaged_files_never_do_more_than_fail_politely` |
+| Boards of CircuitMaker and CircuitStudio | Open, no files to test with | |
+| Long holes, inner layers, keep-out areas, cut-outs | Planned for 3.0 | |
+
 ## Later versions
 
 | Version | Scope |
@@ -175,17 +189,17 @@ Acceptance: a user can open a KiCad project and get the same connections and the
 | 2.2 | Done: repairs of reported problems, routing of missing connections, an assistant that wires and adds parts |
 | 2.3 | Done: engineering calculators, simulation with ngspice, placement suggestions for a whole board, tidying of traces |
 | 2.4 | Done: KiCad projects, Gerber and drill files, recognising files by their content, the 3D view as a tab |
-| 2.5 (proposed, next) | Open other projects, part 3: Altium |
-| 2.6 (proposed) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
+| 2.5 | Done: Altium projects |
+| 2.6 (proposed, next) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
 | 2.7 (proposed) | Assistant as an agent: work through a task in several steps, and learn from corrections |
 | 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open. The agent can use the calculators and the simulation of 2.3 as tools.
 
-### Notes for 2.5 and later: files of other programs
+### Notes for later versions: files of other programs
 
-The user has projects in Proteus, Altium Designer and KiCad, so these come first. Proteus came with 2.1 and KiCad with 2.4. [docs/file-formats.md](docs/file-formats.md) holds the full list of formats, with what can be expected of each.
+The user has projects in Proteus, Altium Designer and KiCad, so these come first. Proteus came with 2.1, KiCad with 2.4 and Altium with 2.5. [docs/file-formats.md](docs/file-formats.md) holds the full list of formats, with what can be expected of each.
 
 - **Recognising** looks at the content, not only at the name. `.brd`, `.sch`, `.pcb`, `.prj` and `.lib` are used by many programs.
 - **Importing** creates a new CircuitForge project and a report of everything that was changed, simplified or left out. The original file is never written to.

@@ -173,6 +173,14 @@ Projects of Proteus 8.6 and 8.13 were tested. Simulation models are not taken ov
 
 KiCad 6 and newer can be opened. Open an older project in a new KiCad and save it there first.
 
+## Open an Altium project
+
+1. Choose **File > Import a project** and pick the `.PrjPcb` file. Keep the schematic (`.SchDoc`) and board (`.PcbDoc`) files where they are. If you have only one of them, pick that file.
+2. Read the report. **Please check** lists what may need your attention, for example cut-outs or inner copper layers.
+3. Compare the schematic and the PCB with Altium, then press **Ctrl+S** to save a CircuitForge project. The Altium files stay as they are.
+
+A project with several sheets opens as one large sheet. Labels join the connections that go from one to another.
+
 ## Look at Gerber and drill files
 
 1. Press **Ctrl+7** and open the files, a folder or a ZIP. Files of any program work.

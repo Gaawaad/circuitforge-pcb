@@ -12,16 +12,16 @@ from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
-from collections.abc import Hashable, Iterable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from .geometry import Point, bbox_of, polygon_area, polygon_problem
+from .geometry import BBox, Point, bbox_of, polygon_area, polygon_problem
 from .imported import Note
 from .library import builtin_library
-from .model import Board, FootprintDef, Net, natural_key, new_id
+from .model import Board, Component, FootprintDef, LabelPlace, Layer, Net, SilkShape, natural_key, new_id
 from .netlist import Netlist, build_netlist
-from .schematic import Label, Schematic, Symbol
+from .schematic import GRID, Label, Schematic, Symbol
 from .sync import Kind, plan_board_update
 from .units import mm
 
@@ -61,6 +61,96 @@ class Drawn(Protocol):
     def points(self) -> tuple[Point, ...]: ...
     @property
     def radius(self) -> int: ...
+
+
+@dataclass(slots=True)
+class Claim:
+    """A name that the other program gives to a net. The lowest ``rank`` wins."""
+
+    rank: tuple[int, int]
+    text: str
+    member: Hashable
+
+
+@dataclass(slots=True)
+class Mark:
+    """A name as it is written on a sheet, to become a label."""
+
+    member: Hashable
+    at: Point
+    text: str
+    angle: int
+    sheet: str = ""
+
+
+@dataclass(slots=True)
+class Simplified:
+    """Names of what had to be changed, for the report."""
+
+    shapes: set[str] = field(default_factory=set)
+    slots: set[str] = field(default_factory=set)
+    offsets: set[str] = field(default_factory=set)
+    copper: set[str] = field(default_factory=set)
+    paste: set[str] = field(default_factory=set)
+
+    def report(self, note: Callable[[str, Iterable[str]], None], program: str) -> None:
+        if self.shapes:
+            note(
+                "These pads have a shape that CircuitForge does not have. They became rectangles of the same size, so"
+                " check them before you order the board.",
+                sorted_names(self.shapes),
+            )
+        if self.slots:
+            note(
+                "These pads have a long hole. CircuitForge has only round holes, so they became as wide as the short side"
+                " of the long hole. The part will not fit, so do not have the board made without changing them.",
+                sorted_names(self.slots),
+            )
+        if self.offsets:
+            note(
+                f"The hole of these pads is not in the middle in {program}. The hole stayed in its place and the copper"
+                " became smaller.",
+                sorted_names(self.offsets),
+            )
+        if self.paste:
+            note(
+                "These footprints have openings for solder paste of their own. They were left out, and CircuitForge"
+                " puts paste on the whole pad.",
+                sorted_names(self.paste),
+            )
+
+
+class Shelf:
+    """The footprints of an import. Equal ones share a definition; changed copies get a name of their own."""
+
+    def __init__(self, taken: Iterable[str], program: str) -> None:
+        self.taken = set(taken)
+        self.program = program
+        self.used: dict[str, list[FootprintDef]] = defaultdict(list)
+
+    def named(self, made: FootprintDef) -> FootprintDef:
+        base = made.name if made.name not in self.taken else f"{made.name} ({self.program})"
+        for known in self.used[base]:
+            if _same(known, made):
+                return known
+        count = len(self.used[base]) + 1
+        made = replace(made, name=base if count == 1 else f"{base} ({count})")
+        self.used[base].append(made)
+        return made
+
+
+def _same(a: FootprintDef, b: FootprintDef) -> bool:
+    """Whether two footprints differ by no more than rounding."""
+
+    def flat(fp: FootprintDef) -> tuple[list[Any], list[int]]:
+        names: list[Any] = [(p.number, p.shape, p.kind, p.drill, p.corner, round(p.rotation, 1)) for p in fp.pads]
+        names += [len(s.points) for s in fp.silk]
+        sizes = [v for p in fp.pads for v in (p.x, p.y, p.width, p.height)]
+        sizes += [v for s in fp.silk for q in s.points for v in q] + [s.radius for s in fp.silk]
+        return names, sizes
+
+    (names, sizes), (others, numbers) = flat(a), flat(b)
+    return names == others and all(abs(m - n) <= 100 for m, n in zip(sizes, numbers, strict=True))
 
 
 def direction(v: Point) -> int:
@@ -209,6 +299,61 @@ class Converter:
             changes[net_id] = replace(net, name=name)
         self.board.apply(changes)
 
+    def _tie(self, changes: dict[str, Any]) -> None:
+        """Put parts that have found their symbol onto the board, and name those that have none."""
+        only_board: list[str] = []
+        for comp in self.board.components:
+            if comp.id not in changes:
+                ref = self._ref(comp.ref, comp.footprint.prefix)
+                changes[comp.id] = replace(comp, ref=ref)
+                if comp.footprint.pads and comp.footprint.prefix != "H":
+                    only_board.append(ref)
+        self.board.apply(changes)
+        # The board may hold another footprint than the schematic asks for. The board was made, so it counts.
+        for comp in self.board.components:
+            symbol = self.sheet.objects.get(comp.symbol or "")
+            if isinstance(symbol, Symbol) and symbol.footprint != comp.footprint.name:
+                self.sheet.apply({symbol.id: replace(symbol, footprint=comp.footprint.name)})
+        if self.renamed:
+            self.note(
+                "Every part in CircuitForge needs a name of its own that ends in a number, so these got a new one.",
+                [f"{old} is now {new}" for old, new in sorted(self.renamed.items())],
+            )
+        if only_board and self.sheet.parts:
+            self.note("These parts are on the PCB but not in the schematic.", sorted_names(only_board))
+
+    def _name_nets(self, claims: Iterable[Claim], marks: Iterable[Mark]) -> None:
+        """Every name goes to one net. A net whose name is taken gets the name of its sheet in front."""
+        groups, names = self.groups, self.names
+        owner: dict[str, Hashable] = {}
+        others: set[str] = set()
+        for claim in sorted(claims, key=lambda c: (*c.rank, c.text)):
+            if claim.text:
+                net = groups.find(claim.member)
+                if owner.setdefault(claim.text.casefold(), net) == net:
+                    names.setdefault(net, claim.text)
+        for mark in marks:
+            root, text = groups.find(mark.member), mark.text
+            if owner.get(text.casefold()) != root and root not in names:
+                base = f"{mark.sheet}/{text}" if mark.sheet else text or "NET"
+                name, n = base, 2
+                while name.casefold() in owner:
+                    name, n = f"{base}_{n}", n + 1
+                owner[name.casefold()] = root
+                names[root] = name
+            if names.get(root, text) != text:
+                others.add(f"{text}: {names[root]}")
+                text = names[root]
+            made = Label(new_id("lbl"), mark.at, text, mark.angle)
+            self.sheet.objects[made.id] = made
+        if others:
+            self.note(
+                "These nets had more than one name. In CircuitForge every label shows the name that counts in"
+                f" {self.program}.",
+                sorted_names(others),
+                check=False,
+            )
+
     def _bring_in_step(self, library: dict[str, FootprintDef] | None = None) -> None:
         """Give the PCB the nets of the schematic, and say where the two disagreed."""
         netlist = build_netlist(self.sheet)
@@ -228,6 +373,51 @@ class Converter:
 
 
 # -- helpers -------------------------------------------------------------------------------------------
+
+
+#: Middle of the page, which is A4 on its side.
+_MIDDLE = (mm(148.5), mm(105))
+
+
+def side_by_side(boxes: Sequence[BBox]) -> list[Point]:
+    """How far to move each sheet, so that all are beside and below each other, on the grid."""
+    offsets: list[Point] = []
+    columns = math.ceil(math.sqrt(len(boxes)))
+    gap, top = mm(20), 0
+    for start in range(0, len(boxes), columns):
+        left, lowest = 0, 0
+        for box in boxes[start : start + columns]:
+            offsets.append(
+                (math.ceil((left - box[0]) / GRID) * GRID, math.floor((top - box[3]) / GRID) * GRID)
+                if len(boxes) > 1
+                else (0, 0)
+            )
+            left += box[2] - box[0] + gap
+            lowest = max(lowest, box[3] - box[1])
+        top -= lowest + gap
+    # Around the middle of the page, like a drawing that was made here.
+    x0, y0, x1, y1 = bbox_of(
+        (x + dx, y + dy) for (dx, dy), box in zip(offsets, boxes, strict=True) for x, y in (box[:2], box[2:])
+    )
+    mx, my = ((c - (a + b) // 2) // GRID * GRID for a, b, c in ((x0, x1, _MIDDLE[0]), (y0, y1, _MIDDLE[1])))
+    return [(x + mx, y + my) for x, y in offsets]
+
+
+def board_drawing(shapes: list[SilkShape], side: Layer, category: str) -> Component:
+    """Lines and texts on the silkscreen that belong to no part."""
+    if side is Layer.BOTTOM:  # a part on the bottom is mirrored when it is placed
+        shapes = [SilkShape(tuple((-x, y) for x, y in s.points), s.radius) for s in shapes]
+    x, y = shapes[0].points[0]
+    definition = FootprintDef(
+        f"Board drawing ({side.value})",
+        category,
+        "Lines and texts on the silkscreen of the board",
+        "DRAWING",
+        (),
+        tuple(shapes),
+        (x - 1_000, y - 1_000, x + 1_000, y + 1_000),
+    )
+    return Component(new_id("cmp"), "", "", definition, (0, 0), side=side, label=LabelPlace.HIDDEN)
 
 
 def corners(points: tuple[Point, ...], radius: int) -> Iterator[Point]:

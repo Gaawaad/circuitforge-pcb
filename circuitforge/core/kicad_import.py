@@ -81,7 +81,6 @@ class _Converter(Converter):
         by_ref = {s.ref.casefold(): s for s in self.sheet.parts}
         taken: set[str] = set()
         changes: dict[str, Any] = {}
-        only_board: list[str] = []
         paths = reader.paths if reader else {}
         symbols = sheets.symbols if sheets else {}
         for comp in self.board.components:
@@ -91,25 +90,7 @@ class _Converter(Converter):
             if isinstance(symbol, Symbol) and symbol.id not in taken:
                 taken.add(symbol.id)
                 changes[comp.id] = replace(comp, symbol=symbol.id, ref=symbol.ref)
-        for comp in self.board.components:
-            if comp.id not in changes:
-                ref = self._ref(comp.ref, comp.footprint.prefix)
-                changes[comp.id] = replace(comp, ref=ref)
-                if comp.footprint.pads and comp.footprint.prefix != "H":
-                    only_board.append(ref)
-        self.board.apply(changes)
-        # The board may hold another footprint than the schematic asks for. The board was made, so it counts.
-        for comp in self.board.components:
-            symbol = self.sheet.objects.get(comp.symbol or "")
-            if isinstance(symbol, Symbol) and symbol.footprint != comp.footprint.name:
-                self.sheet.apply({symbol.id: replace(symbol, footprint=comp.footprint.name)})
-        if self.renamed:
-            self.note(
-                "Every part in CircuitForge needs a name of its own that ends in a number, so these got a new one.",
-                [f"{old} is now {new}" for old, new in sorted(self.renamed.items())],
-            )
-        if only_board and self.sheet.parts:
-            self.note("These parts are on the PCB but not in the schematic.", sorted_names(only_board))
+        self._tie(changes)
         if sheets:
             library = {**self.library, **self._missing_footprints(sheets, reader)}
             if self.board.components:

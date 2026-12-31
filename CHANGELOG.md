@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.0
+
+Opens projects of Altium Designer.
+
+- **Altium projects** open with **File > Import a project**: schematic with all its sheets, symbols and connections, and the board with footprints, pads, traces, vias, copper areas, silkscreen, net classes and limits. Pick the project (`.PrjPcb`), a schematic (`.SchDoc`) or a board (`.PcbDoc`). The Altium files are only read, never changed, and a report lists what was changed, simplified or left out
+- Buses, signal harnesses, sheets that are used several times and parts with several drawings are followed, so the connections are the same as in Altium
+- **Update PCB** no longer fails when the net of a copper zone is gone from the schematic. The zone stays and follows its copper, like traces and vias do
+
 ## 2.4.0
 
 Opens KiCad projects, and Gerber and drill files of any program.

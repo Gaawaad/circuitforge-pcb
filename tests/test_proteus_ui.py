@@ -60,7 +60,7 @@ def test_files_of_programs_that_are_not_supported_yet_are_named(ui, tmp_path, mo
     monkeypatch.setattr(ui.w, "_error", lambda *text: told.append(text[1]))
     for name, start, program in (
         ("a.sch", b"EESchema Schematic File Version 4", "KiCad 5"),
-        ("b.PcbDoc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "Altium Designer"),
+        ("b.cpa", b"(CADSTARPCB (HEADER", "CADSTAR"),
         ("c.brd", b'<?xml version="1.0"?><!DOCTYPE eagle SYSTEM "eagle.dtd"><eagle version="9">', "EAGLE"),
     ):
         path = tmp_path / name
