@@ -529,6 +529,15 @@ class MainWindow(QMainWindow):
         ):
             ai_menu.addAction(add(key, text, lambda s=slot: self._ask_assistant(s)))
         ai_menu.addSeparator()
+        ai_menu.addAction(
+            add(
+                "ai_draft",
+                "&Circuit from a document or picture…",
+                lambda: self._ask_assistant(self.assistant.drafter.open),
+                "Ctrl+Shift+I",
+            )
+        )
+        ai_menu.addSeparator()
         ai_menu.addAction(add("ai_settings", "AI se&ttings…", self.assistant.edit_settings))
 
         help_ = bar.addMenu("&Help")
@@ -1044,8 +1053,8 @@ class MainWindow(QMainWindow):
             self,
             f"About {APP_NAME}",
             f"<b>{APP_NAME} {__version__}</b><p>A schematic and PCB editor that keeps your work on your own computer.</p>"
-            "<p>Uses Qt for Python (LGPL v3), pyclipper (MIT), cascadio (MIT) and "
-            "Open CASCADE Technology (LGPL v2.1).</p>",
+            "<p>Uses Qt for Python (LGPL v3), pyclipper (MIT), cascadio (MIT), "
+            "Open CASCADE Technology (LGPL v2.1), pypdfium2 and PDFium (Apache 2.0 and BSD).</p>",
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:

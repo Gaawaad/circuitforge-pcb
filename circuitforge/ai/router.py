@@ -10,13 +10,26 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from .context import Context
 from .http import HttpRequest, HttpResponse, Transport, send
 from .limits import Gauge, Records, Working
 from .prompts import LONGEST_WAIT, Exchange, Result, Review, Task, converse
-from .providers import NEURONS, PROVIDERS, QUICK, STRONG, AIError, Connection, Provider, Trouble, connect, duration
+from .providers import (
+    NEURONS,
+    PROVIDERS,
+    QUICK,
+    SEEING,
+    STRONG,
+    AIError,
+    Connection,
+    Provider,
+    Trouble,
+    Usage,
+    connect,
+    duration,
+)
 
 T = TypeVar("T")
 
@@ -28,6 +41,7 @@ class Kind(StrEnum):
     EXPLAIN = "explain"
     REVIEW = "review"
     FIX = "fix"
+    READ = "read"
 
 
 KINDS = {
@@ -35,6 +49,10 @@ KINDS = {
     Kind.EXPLAIN: ("Explain a problem", "Short answers about one reported problem"),
     Kind.REVIEW: ("Reviews", "Whole schematics and boards, so room for much data comes first"),
     Kind.FIX: ("Fixes", "Proposals for problems that the program cannot repair by itself"),
+    Kind.READ: (
+        "Documents and pictures",
+        "Circuits from datasheets, pictures and notes. Pictures only go to models that can see them",
+    ),
 }
 KIND_OF = {
     Task.CHAT: Kind.CHAT,
@@ -43,7 +61,7 @@ KIND_OF = {
     Task.LAYOUT: Kind.REVIEW,
     Task.FIX: Kind.FIX,
 }
-GRADES = {STRONG: "Best", QUICK: "Fast"}
+GRADES = {STRONG: "Best", QUICK: "Fast", SEEING: "Pictures"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +105,10 @@ DEFAULT_ROUTES: dict[Kind, tuple[Step, ...]] = {
     Kind.FIX: _steps(
         "groq:strong zai:strong cloudflare:strong gemini:strong mistral:strong nvidia:strong gemini:quick "
         "openrouter:strong ollama:strong"
+    ),
+    Kind.READ: _steps(
+        "groq:strong groq:seeing zai:strong zai:seeing cloudflare:strong cloudflare:seeing gemini:seeing "
+        "mistral:seeing nvidia:strong nvidia:seeing openrouter:seeing ollama:strong ollama:seeing"
     ),
 }
 
@@ -148,7 +170,7 @@ class Skipped:
 
 @dataclass(frozen=True, slots=True)
 class Routed:
-    result: Result
+    result: Any  # with .usage
     candidate: Candidate
     skipped: tuple[Skipped, ...] = ()
 
@@ -181,6 +203,7 @@ _SHORT = {
     Trouble.TIMEOUT: "it took too long",
     Trouble.ANSWER: "its answer could not be used",
     Trouble.SETTINGS: "its settings are not complete",
+    Trouble.BLIND: "its model cannot see pictures",
 }
 #: Seconds before a service is asked again after a failure. A limit usually brings its own time.
 _REST = {
@@ -243,8 +266,8 @@ class Measured:
                 return
             self.records.told(self.candidate.provider, self.candidate.model, found)
 
-    def spent(self, result: Result) -> None:
-        usage, c = result.usage, self.candidate
+    def spent(self, usage: Usage) -> None:
+        c = self.candidate
         if c.model in NEURONS and PROVIDERS[c.provider].info.daily_units:
             into, out = NEURONS[c.model]
             units = ((usage.sent or 0) * into + (usage.received or 0) * out) / 1e6
@@ -275,6 +298,22 @@ class Router:
 
         ``context`` fits the service that takes the most. The others get a part of it.
         """
+        most = max((c.data_limit for c in self.candidates), default=0)
+
+        def work(provider: Provider, c: Candidate, shrink: bool) -> Result:
+            mine = context
+            if c.data_limit < most and len(context.text) > c.data_limit:
+                mine = context.shorter(c.data_limit)
+            return converse(provider, task, question, mine, history, review, shrink=shrink)
+
+        return self.run(work)
+
+    def run(self, work: Callable[[Provider, Candidate, bool], Any]) -> Routed:
+        """Let one service after the other do some ``work``, until one of them can.
+
+        The last argument of ``work`` says whether to send less when the request is too large. Until the
+        service with the most room has been asked, it is better to pass such a request on.
+        """
         if not self.candidates:
             raise AIError(Trouble.SETTINGS, "No AI service is switched on for this. Open the AI settings.")
         order = line_up(self.candidates, self.records, self.healthiest)
@@ -296,8 +335,8 @@ class Router:
                     for o in waiting
                 )
                 try:
-                    result, service = self._ask_one(now, task, question, context, history, review, shrink=not bigger)
-                    service.spent(result)
+                    result, service = self._ask_one(now, work, shrink=not bigger)
+                    service.spent(result.usage)
                     failures = {t.candidate.name: _SHORT[t.error.trouble] for t in tried if t.error}
                     failures = {n: w for n, w in (passed | failures).items() if n != now.candidate.name}
                     return Routed(result, now.candidate, tuple(Skipped(n, w) for n, w in failures.items()))
@@ -318,25 +357,12 @@ class Router:
             waiting = [again[0]]
 
     def _ask_one(
-        self,
-        now: _Try,
-        task: Task,
-        question: str,
-        context: Context,
-        history: Sequence[Exchange],
-        review: Review | None,
-        shrink: bool,
-    ) -> tuple[Result, Measured]:
+        self, now: _Try, work: Callable[[Provider, Candidate, bool], Any], shrink: bool
+    ) -> tuple[Any, Measured]:
         c = now.candidate
         self.say(f"Waiting for an answer from {c.name}…")
-        if c.data_limit < max(o.data_limit for o in self.candidates) and len(context.text) > c.data_limit:
-            context = context.shorter(c.data_limit)
         service = Measured(c, self.records, self._send)
-
-        def work(provider: Provider) -> Result:
-            return converse(provider, task, question, context, history, review, shrink=shrink)
-
-        return service.run(work), service
+        return service.run(lambda provider: work(provider, c, shrink)), service
 
     def _send(self, request: HttpRequest) -> HttpResponse:
         if not self.wanted():

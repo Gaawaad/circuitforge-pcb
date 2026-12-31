@@ -87,6 +87,8 @@ circuitforge/
     gerber_set.py     which layer each file is, and the comparison with a board
     proteus.py        reads Proteus 8 files (docs/proteus-format.md)
     proteus_import.py turns them into a project
+    papers.py         pages, text and pictures of PDF files, Word files and pictures
+    drafting.py       draws a schematic from a list of parts and connections
   ai/                 no Qt imports, and core does not import it (enforced by a test)
     http.py           a small HTTP client that tests can replace
     providers.py      eight services behind one interface
@@ -98,6 +100,7 @@ circuitforge/
     answers.py        the form of an answer, and its check
     proposals.py      tries proposed changes on a copy
     edits.py          the edits by hand that can be proposed: copper, board, rules, names, drawing
+    drafts.py         asks for the circuit in documents, and checks the list that comes back
     commands.py       plain orders that need no model, and telling orders from questions
   sim/                no Qt imports (enforced by a test)
     models.py         which model each part gets, and the generic models
@@ -130,6 +133,7 @@ circuitforge/
                       the OpenGL view and its tab
     fab_view.py       the tab for Gerber and drill files
     assistant.py      the conversation
+    drafter.py        picking pages, and checking a draft before it is added
     ai_settings.py    settings and background requests
     ai_settings_dialog.py  services and routing
     ai_meter.py       limits in the assistant panel and the status bar
@@ -201,6 +205,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **The assistant only talks.** An answer is text that must match a fixed schema. Names in it are looked up in the data that was sent; unknown ones are shown as such. Text is escaped before it is shown, and links are only made by the application, so an answer cannot open anything. An answer in the wrong form is sent back once and then refused.
 
 **Proposals are judged by the rule checks.** `plan` accepts a fixed list of edits, checks what it is given, and applies them to a copy with the same operations the tools use. The preview compares both rule checks before and after. A plan with errors is described to the model once, which may answer with a better one. Approval submits ordinary changes, which can be undone.
+
+**A model lists, the program draws.** For a circuit from a document, the model only names parts, pins and nets, and where it saw them. `drafts.py` checks the list against the symbols, forgives slips in its form, and sends mistakes back once. `drafting.py` places the parts, finds ways for the wires, and then compares the connections of its drawing with the list; where they differ, it uses labels instead of wires. Text in a document is data, so orders in it are not followed, and the worst that they can do is a wrong draft, which the user checks. PDFium is not safe to use from two threads at once, so all calls share a lock.
 
 **Orders are carried out.** A message that tells the program to do something opens the preview by itself. An answer to it that proposes nothing is sent back once with the list of actions, because small models tend to describe an edit instead of proposing it. Orders to remove copper that leave nothing to guess are read by `commands.py` without a model; a single word that it does not know leaves the order to the model. Zones have no names, so the data calls them "zone1" and so on, and an answer is tied to their ids when it is read.
 

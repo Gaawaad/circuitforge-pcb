@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import re
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtCore import QMimeData, Qt, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeyEvent
 from PySide6.QtWidgets import (
     QDialog,
     QGridLayout,
@@ -41,6 +41,7 @@ from .ai_dialogs import DataDialog, Receiver
 from .ai_meter import LimitsPanel
 from .ai_settings import AISettings, Job
 from .ai_settings_dialog import AISettingsDialog
+from .drafter import Drafter, about_papers
 from .fixing import SIDES, Outcome, describe
 from .widgets import ChoiceCombo, plural
 
@@ -89,9 +90,20 @@ class _Input(QPlainTextEdit):
     def __init__(self, panel: AssistantPanel) -> None:
         super().__init__()
         self.panel = panel
-        self.setPlaceholderText("Ask about your design")
+        self.setPlaceholderText("Ask about your design, or drop a document or a picture of a circuit here")
         self.setTabChangesFocus(True)
         self.setFixedHeight(64)
+
+    # Files and pictures open the window for documents, with what is typed so far as the notes.
+
+    def canInsertFromMimeData(self, source: QMimeData) -> bool:
+        return self.panel.drafter.takes(source) or super().canInsertFromMimeData(source)
+
+    def insertFromMimeData(self, source: QMimeData) -> None:
+        if self.panel.drafter.takes(source):
+            self.panel.drafter.open_later(source)
+        else:
+            super().insertFromMimeData(source)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
@@ -115,6 +127,8 @@ class AssistantPanel(QWidget):
         self._stop = threading.Event()
         self._waiting = WAITING
         self._design: object = self.state.sheet.design
+        self.drafter = Drafter(self)
+        self.setAcceptDrops(True)
 
         self.service = QLabel()
         self.service.setProperty("role", "muted")
@@ -145,11 +159,17 @@ class AssistantPanel(QWidget):
             ("explain", "Explain problem", "Explain the problem selected in the Messages panel", self.explain_selected),
             ("schematic", "Review schematic", "Look for likely mistakes in the circuit", self.review_schematic),
             ("layout", "Review PCB", "Suggest improvements to placement and traces", self.review_layout),
+            (
+                "draft",
+                "Circuit from a document or picture…",
+                "Draft a schematic from a PDF, a picture, a Word file or your notes. You check it before it is added",
+                self.drafter.open,
+            ),
         ):
             button = QPushButton(text)
             button.setToolTip(tip)
             button.clicked.connect(lambda _c=False, s=slot: s())
-            quick.addWidget(button, len(self.quick) // 2, len(self.quick) % 2)
+            quick.addWidget(button, len(self.quick) // 2, len(self.quick) % 2, 1, 2 if key == "draft" else 1)
             self.quick[key] = button
         self.scope = ChoiceCombo(SCOPES, Scope.AUTO)
         self.scope.setToolTip(
@@ -194,6 +214,8 @@ class AssistantPanel(QWidget):
         elif text and not self._job and not self.window_.fixer.busy and (order := read_order(text, self.state.board)):
             self.input.clear()
             self._carry_out(text, order)
+        elif text and not self._job and about_papers(text):
+            self.drafter.open()
         elif text and not self._job and self._ask(Task.CHAT, text, self._scope()):
             self.input.clear()
 
@@ -360,43 +382,97 @@ class AssistantPanel(QWidget):
             pause=pause,
             wanted=lambda: not stop.is_set(),
         )
-        self._job = job = Job(lambda: router.ask(task, request.said, request.context, history, review), self)
-        self.meter.work_on(request.candidates)
+        job = Job(lambda: router.ask(task, request.said, request.context, history, review), self)
+        self._start(job, request.candidates, lambda result: self._answered(job, request, result))
+        return True
+
+    def _start(self, job: Job, candidates: list[Candidate], done: Callable[[Routed], None]) -> None:
+        self._job = job
+        self.meter.work_on(candidates)
         job.said.connect(lambda text: self._wait_text(job, text))
-        job.done.connect(lambda result: self._answered(job, request, result))
+        job.done.connect(done)
         job.failed.connect(lambda error: self._failed(job, error))
         self._busy(True)
         job.start()
-        return True
+
+    def work(
+        self, candidates: list[Candidate], what: Callable[[Router], Routed], done: Callable[[Routed], None]
+    ) -> None:
+        """Ask services for something else than an answer in the conversation."""
+        stop = threading.Event()
+
+        def pause(seconds: float) -> bool:
+            if not stop.is_set():
+                job.said.emit(f"The service allows no more for the moment. Asking again in {seconds:.0f} seconds…")
+            return not stop.wait(seconds)
+
+        def finished(routed: Routed) -> None:
+            if job is self._job:
+                self._drop_job()
+                self.ai.count(routed.candidate.provider, routed.result.usage)
+                self._look_up_limits(routed.candidate)
+                done(routed)
+
+        self._stop, self._waiting = stop, WAITING
+        router = Router(
+            candidates,
+            self.ai.records,
+            self.ai.transport,
+            self.ai.healthiest,
+            say=lambda text: job.said.emit(text),
+            pause=pause,
+            wanted=lambda: not stop.is_set(),
+        )
+        job = Job(lambda: what(router), self)
+        self._start(job, candidates, finished)
+
+    @property
+    def busy(self) -> bool:
+        return self._job is not None
 
     def _permitted(
         self, task: Task, question: str, scope: Scope, focus: Sequence[Issue], candidates: list[Candidate]
     ) -> _Request | None:
         """The request with the services that may have the data, or None when it is not to be sent."""
-        candidates = [c for c in candidates if c.connection.local or self._decided.get(_place(c), True)]
+        made: list[_Request] = []
+
+        def show(allowed: list[Candidate], receivers: list[Receiver], local_first: bool) -> DataDialog:
+            request = self._request(task, question, scope, focus, allowed)
+            made.append(request)
+            return DataDialog(request.context, request.messages, receivers, True, self.window_, local_first=local_first)
+
+        allowed = self.allow(candidates, self._decided, show)
+        if allowed is None:
+            return None
+        if made and made[0].candidates == allowed:
+            return made[0]
+        return self._request(task, question, scope, focus, allowed)
+
+    def allow(
+        self,
+        candidates: list[Candidate],
+        decided: dict[tuple[str, str], bool],
+        show: Callable[[list[Candidate], list[Receiver], bool], DataDialog],
+    ) -> list[Candidate] | None:
+        """The services that the user lets have the data. ``show`` makes the window with it, when it is needed."""
+        candidates = [c for c in candidates if c.connection.local or decided.get(_place(c), True)]
         if not candidates:
             self._note(
                 "You allowed none of the services for this project. They are offered again after you choose OK in the "
                 "AI settings."
             )
             return None
-        request = self._request(task, question, scope, focus, candidates)
         receivers = self._receivers(candidates)
-        if all(r.key in self._decided for r in receivers):
-            return request
+        if all(r.key in decided for r in receivers):
+            return candidates
         order = line_up(candidates, self.ai.records, self.ai.healthiest)
-        dialog = DataDialog(
-            request.context, request.messages, receivers, True, self.window_, local_first=order[0].connection.local
-        )
+        dialog = show(candidates, receivers, order[0].connection.local)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             self._note("Nothing was sent.")
             return None
         if dialog.remember.isChecked():
-            self._decided |= {r.key: r.key in dialog.chosen for r in receivers}
-        allowed = [c for c in candidates if c.connection.local or _place(c) in dialog.chosen]
-        if len(allowed) == len(candidates):
-            return request
-        return self._request(task, question, scope, focus, allowed)
+            decided.update({r.key: r.key in dialog.chosen for r in receivers})
+        return [c for c in candidates if c.connection.local or _place(c) in dialog.chosen]
 
     def _receivers(self, candidates: Sequence[Candidate]) -> list[Receiver]:
         """The services on other computers, in the order in which they would be asked now."""
@@ -446,7 +522,14 @@ class AssistantPanel(QWidget):
         if job is not self._job:
             return
         self._drop_job()
-        links = error.trouble in (Trouble.KEY, Trouble.MODEL, Trouble.SETTINGS, Trouble.TOO_LARGE, Trouble.TIMEOUT)
+        links = error.trouble in (
+            Trouble.BLIND,
+            Trouble.KEY,
+            Trouble.MODEL,
+            Trouble.SETTINGS,
+            Trouble.TOO_LARGE,
+            Trouble.TIMEOUT,
+        )
         more = ' <a href="cf:settings">AI settings</a>' if links else ""
         self._add(f'<p style="color:{self._theme.error}">{escape(str(error))}{more}</p>')
 
@@ -462,6 +545,14 @@ class AssistantPanel(QWidget):
         ordered = request.task is Task.CHAT and _is_order(request.question)
         if (request.task is Task.FIX or ordered) and result.answer.changes:
             self.preview(result.answer.changes, ordered)
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        if self.drafter.takes(event.mimeData()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        event.acceptProposedAction()
+        self.drafter.open_later(event.mimeData())
 
     # -- the conversation -------------------------------------------------
 
@@ -496,6 +587,7 @@ class AssistantPanel(QWidget):
     def clear(self) -> None:
         self._drop_job()
         self._blocks, self.history, self._targets, self._proposals = [], [], [], []
+        self.drafter.readings.clear()
         self.rebuild()
 
     def _project_changed(self) -> None:
@@ -503,6 +595,7 @@ class AssistantPanel(QWidget):
         if self._design is not self.state.sheet.design:
             self._design = self.state.sheet.design
             self._decided.clear()
+            self.drafter.forget()
             self.clear()
 
     def _facts(self, issue: Issue) -> str:
@@ -595,6 +688,8 @@ class AssistantPanel(QWidget):
                 self.edit_settings()
             case ["cf", "show", number] if number.isdecimal() and int(number) < len(self._targets):
                 self.show_target(self._targets[int(number)])
+            case ["cf", "draft", number] if number.isdecimal():
+                self.drafter.review(int(number))
             case ["cf", "changes", number] if number.isdecimal() and int(number) < len(self._proposals):
                 self.preview(self._proposals[int(number)])
 
@@ -674,6 +769,7 @@ class AssistantPanel(QWidget):
 
     def _settings_changed(self) -> None:
         self._decided = {k: yes for k, yes in self._decided.items() if yes}  # refusals are asked about again
+        self.drafter.decided = {k: yes for k, yes in self.drafter.decided.items() if yes}
         self._show_service()
 
     def edit_settings(self) -> None:

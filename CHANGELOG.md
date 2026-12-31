@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 2.6.0
+
+Drafts circuits from documents.
+
+- **Circuit from a document or picture** in the **Assistant** menu (Ctrl+Shift+I) and in the assistant panel. Give it a PDF, a picture, a photo, a Word file, a text, or only your own words, and it drafts a schematic. You can also drop a file on the chat or paste a picture there
+- For a long PDF the program suggests the pages that are likely to show the circuit. You choose the pages, and drag over a drawing to send only that part, which is then sharper
+- **You check the draft beside its source** before anything is added. It lists every part and connection with the place where it was found, what could not be read, what the assistant chose by itself, and what the rule checks say. Entries that it is not sure about are marked. Values and connections can be changed, parts left out, and the assistant can be told what to correct
+- The program draws the schematic itself from the list of connections and compares the drawing with the list. The draft goes beside what is on the sheet already, and Ctrl+Z takes it back
+- Parts that are not in the library get a symbol with the pins from the document
+- Before documents go to a service on the internet, a window shows the pictures and the text exactly as they are sent. This is asked apart from design data, and nothing of the design goes along
+- AI settings has a third model for each service, **Pictures**. When a model cannot see pictures, the assistant says so, and goes on with another one or with the text of the pages
 
 - **Selection filter for the PCB**, in a bar below the board and in the **Board** and right-click menus: select only components, traces, vias, zones, the top copper or the bottom copper, or switch each kind and side by itself. It applies to clicks, selection boxes, **Select all** and **Select whole net**, and narrows what is selected already. With **Everything** the whole selection comes back
 - Panels and toolbars start in their default places once, because there is a new bar
@@ -10,6 +20,7 @@
 - "Delete this" and similar requests mean what is selected
 - The connections of a board without a schematic can be changed from the chat too
 - Words such as "zones" in an answer are no longer reported as things that are not in the design
+
 ## 2.5.0
 
 Opens projects of Altium Designer.

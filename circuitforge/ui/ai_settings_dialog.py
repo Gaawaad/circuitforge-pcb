@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..ai.providers import PROVIDERS, QUICK, STRONG, Connection, Message, automatic_model
+from ..ai.providers import PROVIDERS, QUICK, SEEING, STRONG, Connection, Message, automatic_model, seeing_model
 from ..ai.router import DEFAULT_ROUTES, GRADES, KINDS, Candidate, Kind, Measured, Step
 from .ai_meter import GOOD, limits_text, state_text
 from .ai_settings import LEAST_DATA, MOST_DATA, AISettings, Job
@@ -164,10 +164,13 @@ class ServiceCard(QFrame):
         body = QVBoxLayout(self.body)
         body.setContentsMargins(0, 0, 0, 0)
         self.models: dict[str, QComboBox] = {}
-        models = QHBoxLayout()
-        for grade, tip in (
-            (STRONG, "For questions, reviews and fixes"),
-            (QUICK, "For short answers, and as a reserve with a limit of its own"),
+        models = QGridLayout()
+        for number, (grade, tip) in enumerate(
+            (
+                (STRONG, "For questions, reviews and fixes"),
+                (QUICK, "For short answers, and as a reserve with a limit of its own"),
+                (SEEING, "For circuits in pictures and drawings. It has to be a model that can see"),
+            )
         ):
             combo = QComboBox(editable=True)
             combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
@@ -175,13 +178,15 @@ class ServiceCard(QFrame):
             combo.setToolTip(f"{tip}. “{AUTOMATIC}” uses a model that suits the assistant.")
             combo.wheelEvent = lambda event: event.ignore()  # type: ignore[method-assign]
             self.models[grade] = combo
-            models.addWidget(QLabel(GRADES[grade]))
-            models.addWidget(combo, 1)
+            models.addWidget(QLabel(GRADES[grade]), number // 2, number % 2 * 2)
+            models.addWidget(combo, number // 2, number % 2 * 2 + 1)
+        models.setColumnStretch(1, 1)
+        models.setColumnStretch(3, 1)
         self._list_models({g: ai.chosen_model(provider, g) for g in GRADES})
         self.load = QPushButton("Load list")
         self.load.setToolTip("Ask the service which models you can use")
         self.load.clicked.connect(self.load_models)
-        models.addWidget(self.load)
+        models.addWidget(self.load, 1, 2, 1, 2, Qt.AlignmentFlag.AlignRight)
         body.addLayout(models)
         self.left = QLabel(wordWrap=True)
         self.left.setProperty("role", "muted")
@@ -249,13 +254,19 @@ class ServiceCard(QFrame):
         text = self.models[grade].currentText().strip()
         return "" if text.startswith(AUTOMATIC) else text
 
+    def _automatic(self, grade: str) -> str:
+        if grade == SEEING:
+            best = self.model(STRONG) or automatic_model(self.info, STRONG, self.offered)
+            return seeing_model(self.info, best, self.offered)
+        return automatic_model(self.info, grade, self.offered)
+
     def draft(self, grade: str = STRONG) -> Connection:
         """The connection as it is entered here, with an automatic model filled in."""
         typed = self.new_key if self.new_key is not None else self.ai.keys.get(self.provider)
         url = self.url.text().strip() if self.info.url_editable else ""
         return Connection(
             self.provider,
-            self.model(grade) or automatic_model(self.info, grade, self.offered),
+            self.model(grade) or self._automatic(grade),
             "" if url.rstrip("/") == self.info.url else url,
             self.account.text().strip(),
             float(self.timeout.value()),
@@ -278,7 +289,14 @@ class ServiceCard(QFrame):
         )
         if self.new_key is not None or connection != old:
             self.ai.records.forgive(self.provider)
-        self.ai.store(connection, self.model(QUICK), self.limit.value(), self.own.value(), self.paid.isChecked())
+        self.ai.store(
+            connection,
+            self.model(QUICK),
+            self.limit.value(),
+            self.own.value(),
+            self.paid.isChecked(),
+            self.model(SEEING),
+        )
         self.ai.set_offered(self.provider, self.offered)
         self.ai.switch(self.provider, self.switch.isChecked())
         return self.new_key is None or self.ai.keys.set(self.provider, self.new_key)
@@ -327,7 +345,7 @@ class ServiceCard(QFrame):
 
     def _list_models(self, chosen: dict[str, str]) -> None:
         for grade, combo in self.models.items():
-            automatic = automatic_model(self.info, grade, self.offered)
+            automatic = self._automatic(grade)
             combo.clear()
             combo.addItems([f"{AUTOMATIC}: {automatic}" if automatic else AUTOMATIC, *self.offered])
             combo.setEditText(chosen[grade] or combo.itemText(0))

@@ -6,6 +6,8 @@ named after a real device (NE555, LM358) use its published pinout.
 
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Sequence
 from dataclasses import replace
 from functools import cache
@@ -407,3 +409,65 @@ def search_symbols(text: str) -> list[SymbolDef]:
         for s in symbol_library().values()
         if all(w in f"{s.name} {s.category} {s.description}".casefold() for w in words)
     ]
+
+
+_IN = re.compile(
+    r"^(?:[A-Z]*IN\d*|I\d+|EN\w*|N?RST\w*|N?RESET\w*|SHDN|SDA\d*|SCL\d*|SCK|CLK\w*|MOSI|N?CS\d*|RXD?\d*|FB|ADJ|XTAL\d|OSC\w*|IN[+-].*)$"
+)
+_OUT = re.compile(r"^(?:[A-Z]*OUT\w*|O\d+|SW\d*|LX|PH|TXD?\d*|MISO|Q\d*|BST|BOOT|PG|DO)$")
+_SUPPLY_PIN = re.compile(
+    r"^(?:[ADPV]?V(?:CC|DD|EE|SS|IN|S|M|BAT|BUS|REF|IO)\w*|V[+-]|[ADPS]?GND\d*|VSS\w*|\+?\d+V\d*)$"
+)
+_GROUND_PIN = re.compile(r"^(?:[ADPS]?GND\d*|[ADP]?VSS\w*|V-|VEE)$")
+
+
+def block_symbol(name: str, pins: Sequence[tuple[str, str]], prefix: str = "U", text: str = "") -> SymbolDef:
+    """A rectangle for a part that the library does not have, with its ``pins`` as (number, name).
+
+    Supplies go to the top left and grounds to the bottom left, inputs to the left and outputs to the right.
+    """
+    left: list[tuple[str, str, P] | None] = []
+    right: list[tuple[str, str, P] | None] = []
+    top, bottom, free = [], [], []
+    for number, called in pins:
+        plain = called.strip().upper().lstrip("/~!")
+        entry = (number, called, P.POWER_IN if _SUPPLY_PIN.match(plain) else P.UNSPECIFIED)
+        if _GROUND_PIN.match(plain):
+            bottom.append(entry)
+        elif entry[2] is P.POWER_IN:
+            top.append(entry)
+        elif _OUT.match(plain):
+            right.append(entry)
+        elif _IN.match(plain):
+            left.append(entry)
+        else:
+            free.append(entry)
+    fixed = len(top) + len(bottom)
+    for entry in free:
+        (left if len(left) + fixed <= len(right) else right).append(entry)
+    left = [*top, *([None] if top and left else []), *left, *([None] if bottom and (left or top) else []), *bottom]
+
+    def longest(side: Sequence[tuple[str, str, P] | None]) -> int:
+        return max((len(e[1]) for e in side if e), default=0)
+
+    width = max(4, math.ceil((0.75 * (longest(left) + longest(right)) + 3) / 2))
+    footprints = tuple(n for n, f in builtin_library().items() if set(f.pad_numbers) == {p for p, _ in pins})
+    drawn = _block(name, "Integrated circuits", text or f"{name}, {len(pins)} pins", prefix, left, right, width)
+    return replace(drawn, footprints=footprints)
+
+
+def supply_symbol(name: str) -> SymbolDef:
+    """The symbol of a supply or ground, also for names that the library does not have."""
+    known = next((s for s in symbol_library().values() if s.power and s.value.casefold() == name.casefold()), None)
+    return known or _power(name, ground=is_ground(name))
+
+
+def is_ground(name: str) -> bool:
+    return bool(re.fullmatch(r"[ADPS]?GND\w*|[ADP]?VSS\w*|0V|EARTH|CHASSIS", name.strip().upper()))
+
+
+def is_supply(name: str) -> bool:
+    """Whether a net name is one that people draw with a supply or ground symbol."""
+    text = name.strip().upper()
+    supply = r"[+-]?\d+(?:[.V]\d*)?V?\w{0,4}|[ADPV]?V(?:CC|DD|EE|IN|BAT|BUS|SYS|PP|M|S|MOT|SUPPLY)[\w+-]*|\+?BATT?\+?|V[+-]|\+V\w*"
+    return is_ground(name) or bool(re.fullmatch(supply, text) and re.search(r"[VB]", text))
