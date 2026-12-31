@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import Enum
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QBrush, QColor
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -31,6 +32,26 @@ class _Row:
     accepted: bool
 
 
+class Mark(Enum):
+    """How far the search for repairs is with an issue."""
+
+    WAITING = "Waiting"
+    WORKING = "Working on it…"
+    FOUND = "Repair found"
+    LEFT = "Not repaired"
+    SKIPPED = "Not tried"
+    CORRECTED = "Corrected"
+
+
+@dataclass(slots=True)
+class Marks:
+    """What the Messages panel shows about a search for repairs."""
+
+    of: dict[str, Mark] = field(default_factory=dict)  # key of an issue -> how far it is
+    why: Mapping[str, str] = field(default_factory=dict)  # key -> why there is no repair
+    corrected: list[Issue] = field(default_factory=list)  # no longer reported, but still listed for now
+
+
 class IssuePanel(QWidget):
     """Lists violations. What to list, and in which columns, is up to the subclass."""
 
@@ -51,8 +72,11 @@ class IssuePanel(QWidget):
         self.rules = rules
         self.events: list[str] = []  # recent application errors
         self._rows: list[_Row | None] = []
+        self.marks: Marks | None = None
+        self.repairing = False  # one search at a time
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Type", "Message", "Rule", *self.extra_columns])
+        self.tree.setHeaderLabels(["Type", "Message", "Rule", *self.extra_columns, "Repair"])
+        self._mark_column = self.tree.columnCount() - 1
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         header = self.tree.header()
@@ -60,6 +84,13 @@ class IssuePanel(QWidget):
         for column in range(self.tree.columnCount()):
             mode = QHeaderView.ResizeMode.Stretch if column == 1 else QHeaderView.ResizeMode.ResizeToContents
             header.setSectionResizeMode(column, mode)
+        header.moveSection(self._mark_column, 1)
+        header.setSectionResizeMode(self._mark_column, QHeaderView.ResizeMode.Interactive)
+        bold = QFont(self.tree.font())
+        bold.setBold(True)
+        width = max(QFontMetrics(bold).horizontalAdvance(m.value) for m in Mark)
+        self.tree.setColumnWidth(self._mark_column, width + 24)
+        self.tree.setColumnHidden(self._mark_column, True)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.advice = QLabel(wordWrap=True)
         self.advice.setProperty("role", "muted")
@@ -127,6 +158,62 @@ class IssuePanel(QWidget):
     def extra(self, _issue: Issue) -> tuple[str, ...]:
         return ()
 
+    # -- the search for repairs -------------------------------------------
+
+    def set_marks(self, marks: Marks | None) -> None:
+        """Show how far the search for repairs is with every issue."""
+        old, self.marks = self.marks, marks
+        listed = (old.corrected if old else []), (marks.corrected if marks else [])
+        if listed[0] != listed[1]:
+            self.rebuild()
+            return
+        self._show_marks(old)
+
+    def set_repairing(self, on: bool) -> None:
+        self.repairing = on
+        self._sync()
+
+    def _show_marks(self, old: Marks | None = None) -> None:
+        self.tree.setColumnHidden(self._mark_column, self.marks is None)
+        # Told about single cells, the view would measure its columns again for every one of them.
+        with QSignalBlocker(self.tree.model()):
+            first = self._mark_rows(old)
+        self.tree.viewport().update()
+        if first and not self.tree.underMouse():  # do not pull the list away from under the pointer
+            self.tree.scrollToItem(first)
+        self._advise()
+
+    def _mark_rows(self, old: Marks | None) -> QTreeWidgetItem | None:
+        """Returns the first one that is worked on."""
+        first: QTreeWidgetItem | None = None
+        for index, row in enumerate(self._rows):
+            mark = self.marks.of.get(row.key) if row and self.marks else None
+            item = self.tree.topLevelItem(index)
+            if row is None or item is None:
+                continue
+            if mark is Mark.WORKING and first is None:
+                first = item
+            if old and mark is old.of.get(row.key) and item.text(self._mark_column) == (mark.value if mark else ""):
+                continue
+            self._mark(item, row.key, mark)
+        return first
+
+    def _mark(self, item: QTreeWidgetItem, key: str, mark: Mark | None) -> None:
+        theme, column = self.palette_.theme, self._mark_column
+        colors = {
+            Mark.WORKING: theme.accent,
+            Mark.FOUND: theme.success,
+            Mark.CORRECTED: theme.success,
+            Mark.LEFT: theme.warning,
+        }
+        item.setText(column, mark.value if mark else "")
+        item.setToolTip(column, self.marks.why.get(key, "") if self.marks and mark is Mark.LEFT else "")
+        item.setForeground(column, QBrush(QColor(colors.get(mark, theme.muted) if mark else theme.muted)))
+        font = item.font(column)
+        font.setBold(mark is Mark.WORKING)
+        for each in (1, column):
+            item.setFont(each, font)
+
     # -- contents ---------------------------------------------------------
 
     def log_error(self, text: str) -> None:
@@ -160,6 +247,11 @@ class IssuePanel(QWidget):
         for issue in result.issues:
             texts = [issue.severity.value, issue.text, self.rules[issue.code].title, *self.extra(issue)]
             add(texts, colors[issue.severity], _Row(issue.key, issue, issue.key in self.accepted_keys()))
+        reported = {i.key for i in result.issues}
+        for issue in self.marks.corrected if self.marks else []:
+            if issue.code in self.rules and issue.key not in reported:
+                add(["", issue.text, self.rules[issue.code].title], theme.muted, _Row(issue.key, None, False))
+                items[-1].setForeground(1, muted)
         for issue, entry in result.excluded:
             texts = ["Accepted", f"{issue.text}. Reason: {entry.reason}", self.rules[issue.code].title]
             add([*texts, *self.extra(issue)], theme.muted, _Row(issue.key, issue, True))
@@ -173,6 +265,7 @@ class IssuePanel(QWidget):
             self.tree.addTopLevelItems(items)
             if chosen:
                 self.tree.setCurrentItem(chosen)
+        self._show_marks()
         self._sync()
 
     def current(self) -> _Row | None:
@@ -188,9 +281,16 @@ class IssuePanel(QWidget):
         self.accept_button.setEnabled(bool(now and now.issue and self._reported(now)))
         self.restore_button.setEnabled(bool(now and now.accepted))
         self.explain_button.setEnabled(bool(now and now.issue))
-        self.fix_button.setEnabled(bool(now and now.issue and self._reported(now)))
-        self.fix_all_button.setEnabled(any(i.severity is not Severity.INFO for i in self.result().issues))
+        free = not self.repairing
+        self.fix_button.setEnabled(bool(free and now and now.issue and self._reported(now)))
+        self.fix_all_button.setEnabled(free and any(i.severity is not Severity.INFO for i in self.result().issues))
+        self._advise()
+
+    def _advise(self) -> None:
+        now = self.current()
         advice = self.rules[now.issue.code].explanation if now and now.issue else ""
+        if now and self.marks and self.marks.of.get(now.key) is Mark.LEFT and (why := self.marks.why.get(now.key)):
+            advice = f"{why} {advice}"
         self.advice.setText(advice)
         self.advice.setVisible(bool(advice))
 
@@ -234,5 +334,5 @@ class IssuePanel(QWidget):
 
     def _copy(self) -> None:
         rows = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
-        columns = range(self.tree.columnCount())
+        columns = [c for c in range(self.tree.columnCount()) if not self.tree.isColumnHidden(c)]
         QApplication.clipboard().setText("\n".join("\t".join(r.text(c) for c in columns) for r in rows if r))

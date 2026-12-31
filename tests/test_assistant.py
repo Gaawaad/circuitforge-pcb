@@ -5,18 +5,19 @@ from __future__ import annotations
 import json
 import threading
 import time
+from dataclasses import replace
 
 import pytest
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QPushButton
+from PySide6.QtWidgets import QDialog
 from test_ai import KEY, change, finding, reply, said
 from test_ui import app, ui  # noqa: F401
 
 from circuitforge.ai import keys, providers
 from circuitforge.ai.answers import Change
 from circuitforge.ai.http import NetworkError
-from circuitforge.core import project
+from circuitforge.core import pacing, project
 from circuitforge.core.checks import Severity
 from circuitforge.core.model import Trace
 from circuitforge.core.sheet_edits import disconnect_pin
@@ -309,39 +310,54 @@ def test_the_messages_panel_repairs_one_or_all(bench, monkeypatch):
 
 def test_a_repair_can_be_stopped(bench, monkeypatch):
     unroute(bench)
-    before, go = dict(bench.w.state.board.objects), threading.Event()
-    monkeypatch.setattr(fixing, "repair_all", lambda *_a: go.wait(5))
+    before = dict(bench.w.state.board.objects)
+
+    def endless(*_a, **_k):
+        while True:
+            pacing.breathe()
+
+    monkeypatch.setattr(fixing, "repair_all", endless)
     bench.panel.fix_problems()
-    assert bench.w.fixer.busy
-    progress = bench.w.fixer.progress
-    progress.show()
-    QTest.mouseClick(progress.findChild(QPushButton), Qt.MouseButton.LeftButton)
-    go.set()
-    QTest.qWait(50)
-    assert not bench.w.fixer.busy and "Stopped" in bench.text and bench.w.state.board.objects == before
+    bar = bench.w.fixer.bar
+    assert bench.w.fixer.busy and bar.isVisible() and bar.buttons[0].text() == "Stop"
+    QTest.mouseClick(bar.buttons[0], Qt.MouseButton.LeftButton)
+    bench.wait()
+    assert "Stopped" in bench.text and bench.w.state.board.objects == before and not bar.isVisible()
 
 
-def test_running_out_of_time_is_said(bench, monkeypatch):
+def test_what_was_not_tried_is_said(bench, monkeypatch):
     unroute(bench)
     unroute(bench, "OUT")
     real = fixing.repair_all
 
-    def slow(board, sheet, _seconds, *more):
-        result = real(board, sheet, 45, *more)
-        result.left, result.unfinished = list(bench.w.state.issues), True
+    def stopped(*args, **more):
+        result = real(*args, **more)
+        result.left = list(bench.w.state.issues)
+        bench.w.fixer._task.stopped = True
         return result
 
-    monkeypatch.setattr(fixing, "repair_all", slow)
+    monkeypatch.setattr(fixing, "repair_all", stopped)
     monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: YES)
     bench.use()
     bench.ask("fix all problems")
-    assert "time for one run was up" in bench.text and not bench.requests
+    assert "Not everything was tried" in bench.text and not bench.requests
 
 
-def test_a_change_meanwhile_is_not_overwritten(bench, monkeypatch):
+def test_a_change_meanwhile_is_kept(bench, monkeypatch):
+    """The user moves a part while a route for something else is looked for. Both are there in the end."""
     unroute(bench)
-    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: pytest.fail("out of date"))
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: YES)
     bench.panel.fix_problems()
+    hole = next(c for c in bench.w.state.board.components if c.ref == "H1")
+    assert bench.w.state.run("Name", {hole.id: replace(hole, value="M3 screw")})
+    bench.wait()
+    assert bench.w.state.board.objects[hole.id].value == "M3 screw"
+    assert not bench.w.state.conn.rats and not errors(bench)
+
+
+def test_a_suggestion_for_an_older_design_is_not_used(bench, monkeypatch):
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: pytest.fail("out of date"))
+    bench.panel.preview([Change("move_part", "C3", x=10, y=10)])
     trace = bench.w.state.board.traces[0]
     bench.w.state.run("Delete", {trace.id: None})
     bench.wait()

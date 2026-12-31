@@ -10,10 +10,11 @@ copper is therefore resolved first, then treated as part of the net it touches.
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from .geometry import BoxIndex, Point, Shape, dist, near_pairs
+from .geometry import BoxIndex, Point, Shape, near_pairs
 from .model import Board, Layer, PadKind, Zone
 from .pacing import breathe
 from .zones import Piece, ZoneFill, fill_board
@@ -253,4 +254,11 @@ _Anchor = tuple[Point, str]
 
 
 def _nearest(a: list[_Anchor], b: list[_Anchor]) -> tuple[float, _Anchor, _Anchor]:
-    return min(((dist(p[0], q[0]), p, q) for p in a for q in b), key=lambda t: t[0])
+    least, found = math.inf, (a[0], b[0])
+    for p in a:
+        x, y = p[0]
+        for q in b:
+            at = q[0]
+            if (away := math.hypot(x - at[0], y - at[1])) < least:
+                least, found = away, (p, q)
+    return least, *found
