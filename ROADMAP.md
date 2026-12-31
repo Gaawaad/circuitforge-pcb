@@ -189,7 +189,7 @@ Acceptance: a user can open an Altium project and get the same connections and t
 | Selecting by kind of object and board side, also within what is selected | Done | `test_select_all_takes_what_the_filter_allows`, `test_a_selection_is_narrowed_and_can_be_changed_again`, `test_a_selection_box_and_clicks_obey_the_filter` |
 | Boards of CircuitMaker and CircuitStudio | Open, no files to test with | |
 | Inner layers | Done in 3.1 | `test_altium_layers_come_in_the_order_of_the_board` |
-| Long holes, keep-out areas, cut-outs | Planned for 3.x | |
+| Long holes, keep-out areas | Planned for 3.x | |
 
 ## Version 2.6: circuits from documents
 
@@ -274,6 +274,22 @@ Acceptance: a user can give a board inner layers, route on them, use them as pla
 | Older projects open | Done | `test_older_files_have_two_layers_and_odd_ones_are_refused` |
 | Blind and buried vias | Open; they become normal vias | |
 | Thickness and material of each layer, impedance | Open | |
+## Version 3.2: board edge and cut-outs
+
+Asked for by the user on 2026-12-31: "we need easy to create the board edge and the rounded edges and the empty parts in the boards".
+
+Acceptance: a user can make a board of any size with rounded corners and cut-outs, by dragging or by typing, and every check, copper zone and production file respects them.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Sides, corners and radii changed by dragging, typing and right-clicking | Done | `test_dragging_sides_and_rounding_corners`, `test_the_dialog`, `test_the_right_click_menu` |
+| Cut-outs as rectangles, circles, slots and free shapes | Done | `test_drawing_cutouts`, `test_moving_and_changing_a_cutout` |
+| Copper, traces and parts keep away from them | Done | `test_copper_keeps_away_from_cutouts_and_round_corners`, `test_traces_go_around_a_cutout`, `test_parts_are_not_placed_over_a_cutout` |
+| Mistakes are reported | Done | `test_cutouts_that_cannot_be_made`, `test_copper_and_markings_in_a_cutout_are_reported` |
+| In the production files, pictures and 3D view | Done | `test_production_files_hold_every_edge`, `test_pictures_show_no_board_in_a_cutout` |
+| Cut-outs and curves of Altium, KiCad and Proteus projects | Done | `test_curves_of_other_programs_become_round_corners`, `test_cutouts_come_along` |
+| Edits asked for in the chat | Done with simulated answers | `test_corners_and_cutouts` |
+| Slots with copper on their wall | Open | |
 
 ## Later versions
 
@@ -290,6 +306,7 @@ Acceptance: a user can give a board inner layers, route on them, use them as pla
 | 2.9 | Done: suitable widths and clean 45° angles for the traces that repairs and routing draw |
 | 2.10 | Done: groups of nets whose traces get the same length |
 | 3.1 | Done: boards with 2 to 32 copper layers |
+| 3.2 | Done: rounded corners, cut-outs and an easier way to draw the board edge |
 | 3.x | Long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 

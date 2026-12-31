@@ -7,7 +7,7 @@ progress lives in the tool, and :attr:`Tool.preview` shows it on the canvas.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -15,13 +15,15 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 
 from ..core import ops
-from ..core.geometry import Point, Shape, dist, normalize_angle, point_segment_distance
-from ..core.model import Changes, Component, FootprintDef, Layer, Outline, Trace, Via, Zone, new_id
+from ..core.edge import circle, fitted, slot
+from ..core.geometry import Point, Shape, bbox_of, dist, normalize_angle, point_segment_distance
+from ..core.model import OUTLINE_ID, Changes, Component, Cutout, FootprintDef, Layer, Outline, Trace, Via, Zone, new_id
 from ..core.routing import Crowding, ObstacleMap, corner_path, path_shapes
 
 if TYPE_CHECKING:
     from .base_canvas import ToolEvent
     from .canvas import BoardCanvas
+    from .render import Handle
     from .state import AppState
 
 CLOSE_PIXELS = 10
@@ -106,24 +108,24 @@ class SelectTool(Tool):
 
     def __init__(self, canvas: BoardCanvas) -> None:
         super().__init__(canvas)
-        self.mode = ""  # "", "pressed", "drag", "window", "corner"
+        self.mode = ""  # "", "pressed", "drag", "window", "handle"
         self.start: ToolEvent | None = None
         self.now: ToolEvent | None = None
         self.was_selected = False
         self.anchor: Point = (0, 0)
-        self.corner = 0
-        self.shape: Outline | Zone | None = None  # whose corner is being moved
+        self.handle: Handle | None = None
+        self.shape: Outline | Cutout | Zone | None = None  # whose handle is being moved
         self.valid = True
 
     @property
     def busy(self) -> bool:
-        return self.mode in ("drag", "window", "corner")
+        return self.mode in ("drag", "window", "handle")
 
     def press(self, e: ToolEvent) -> None:
         self.start = self.now = e
-        corner = self.canvas.corner_at(e.screen)
-        if corner is not None and not e.extend:
-            (self.shape, self.corner), self.mode = corner, "corner"
+        grabbed = self.canvas.handle_at(e.screen)
+        if grabbed is not None and (not e.extend or grabbed[1].kind == "round"):
+            (self.shape, self.handle), self.mode = grabbed, "handle"
             return
         under = self.canvas.hits(e.raw)
         hits = self.canvas.pickable(under)
@@ -182,14 +184,59 @@ class SelectTool(Tool):
             self.mode = "drag"
         if self.mode == "drag":
             self.preview = self._moved(*self._delta())
-        elif self.mode == "corner":
-            self.preview = self._corner_changes(e)
+        elif self.mode == "handle":
+            changed = self._pulled(e)
+            self.preview = {changed.id: changed}
 
-    def _corner_changes(self, e: ToolEvent) -> Changes:
-        assert self.shape
-        points = list(self.shape.points)
-        points[self.corner] = self.canvas.to_grid(e.raw)
-        return {self.shape.id: replace(self.shape, points=tuple(points))}
+    def _pulled(self, e: ToolEvent) -> Outline | Cutout | Zone:
+        """The shape with its handle where the mouse is."""
+        shape, handle, at = self.shape, self.handle, self.canvas.to_grid(e.raw)
+        assert shape and handle and self.start
+        i = handle.index
+        if isinstance(shape, Zone):
+            return replace(shape, points=(*shape.points[:i], at, *shape.points[i + 1 :]))
+        if shape.is_circle:
+            x0, y0, x1, y1 = bbox_of(shape.corners)
+            middle = ((x0 + x1) // 2, (y0 + y1) // 2)
+            radius = max(abs(at[0] - middle[0]), abs(at[1] - middle[1]))
+            corners, radii = circle(middle, max(radius, 1))
+            return replace(shape, corners=corners, radii=radii)
+        if handle.kind == "round":
+            return replace(shape, radii=self._radii(shape, i, e))
+        corners = list(shape.corners)
+        if handle.kind == "corner":
+            corners[i] = at
+        else:
+            k = (i + 1) % len(corners)
+            (ax, ay), (bx, by) = corners[i], corners[k]
+            size = dist(corners[i], corners[k])
+            nx, ny = (ay - by) / size, (bx - ax) / size  # straight away from the side
+            far = (at[0] - ax) * nx + (at[1] - ay) * ny
+            corners[i] = (ax + round(far * nx), ay + round(far * ny))
+            corners[k] = (bx + round(far * nx), by + round(far * ny))
+        return replace(shape, corners=tuple(corners))
+
+    def _radii(self, shape: Outline | Cutout, i: int, e: ToolEvent) -> tuple[int, ...]:
+        """The radius that belongs to this place of the mouse: for all corners, or with Shift for one."""
+        assert self.handle and self.start
+        corner = self.canvas.view.to_screen(shape.corners[i])
+        way = self.handle.at - corner
+        size = math.hypot(way.x(), way.y())
+        moved = e.screen - self.start.screen
+        far = (moved.x() * way.x() + moved.y() * way.y()) / size
+        n = len(shape.corners)
+        a, b = (dist(shape.corners[i], shape.corners[k % n]) for k in (i - 1, i + 1))
+        (px, py), (cx, cy), (qx, qy) = shape.corners[i - 1], shape.corners[i], shape.corners[(i + 1) % n]
+        cosine = ((px - cx) * (qx - cx) + (py - cy) * (qy - cy)) / (a * b)
+        half = math.sqrt(max(1e-6, (1 - cosine) / 2))
+        old = fitted(shape.corners, shape.radius_list)[i]
+        step = min(self.state.grid, 500_000)
+        # The handle follows the curve, which moves away from the corner by this much.
+        wanted = max(0, round((old + self.canvas.view.nm(far) / max(0.2, 1 / half - 1)) / step) * step)
+        one = bool(e.modifiers & Qt.KeyboardModifier.ShiftModifier)
+        radii = tuple(wanted if k == i or not one else r for k, r in enumerate(shape.radius_list))
+        most = int(max(fitted(shape.corners, radii)))
+        return tuple(min(r, most) if r == wanted else r for r in radii)
 
     def release(self, e: ToolEvent) -> None:
         self.now = e
@@ -202,11 +249,14 @@ class SelectTool(Tool):
             delta = self._delta()
             count = len(state.selection)
             self._run_move("Move" if count == 1 else f"Move {count} objects", *delta)
-        elif mode == "corner" and moved:
-            ((key, changed),) = self._corner_changes(e).items()
-            assert isinstance(changed, (Outline, Zone))
-            what = "outline" if isinstance(changed, Outline) else "zone"
-            self.state.run(f"Move {what} corner", lambda: ops.set_corners(self.state.board, key, changed.points))
+        elif mode == "handle" and moved:
+            changed = self._pulled(e)
+            assert self.handle
+            what = {Outline: "outline", Cutout: "cut-out", Zone: "zone"}[type(changed)]
+            label = f"Round {what} corners" if self.handle.kind == "round" else f"Move {what} {self.handle.kind}"
+            points = changed.points if isinstance(changed, Zone) else changed.corners
+            radii = None if isinstance(changed, Zone) else changed.radii
+            self.state.run(label, lambda: ops.set_corners(self.state.board, changed.id, points, radii))
         elif mode == "window":
             if moved:
                 self.canvas.pick(self.canvas.selection_in(self.start.raw, e.raw), e.extend)
@@ -265,6 +315,14 @@ class SelectTool(Tool):
         elif self.mode == "drag" and self.now:
             dx, dy = self._delta()
             self.canvas.label(p, self.now.screen, f"ΔX {self.state.fmt(dx)}\nΔY {self.state.fmt(dy)}")
+        elif self.mode == "handle" and self.now and self.handle and self.preview:
+            (changed,) = self.preview.values()
+            if isinstance(changed, (Outline, Cutout)):
+                if self.handle.kind == "round":
+                    text = f"R {self.state.fmt(changed.radius_list[self.handle.index])}"
+                else:
+                    text = size_text(changed, self.state)
+                self.canvas.label(p, self.now.screen, text)
 
 
 class PlaceTool(Tool):
@@ -775,9 +833,28 @@ class ConnectTool(Tool):
             )
 
 
-class OutlineRectTool(Tool):
-    name = "outline_rect"
-    hint = "Click or drag from one corner of the board to the opposite corner."
+def size_text(shape: Outline | Cutout, state: AppState) -> str:
+    """Such as "40 × 30 mm" or "Ø 5 mm"."""
+    x0, y0, x1, y1 = bbox_of(shape.points)
+    if shape.is_circle:
+        return f"Ø {state.fmt(x1 - x0)}"
+    return f"{state.fmt(x1 - x0)} × {state.fmt(y1 - y0)}"
+
+
+def add_cutout(state: AppState, points: Iterable[Point], radii: Iterable[int] = ()) -> str:
+    """Add a cut-out. Returns its id, or nothing when it cannot be made."""
+    key = ""
+
+    def action() -> Changes:
+        nonlocal key
+        key, changes = ops.add_cutout(points, radii)
+        return changes
+
+    return key if state.run("Draw cut-out", action) else ""
+
+
+class RectTool(Tool):
+    """Draws a shape from two points."""
 
     def __init__(self, canvas: BoardCanvas) -> None:
         super().__init__(canvas)
@@ -806,8 +883,17 @@ class OutlineRectTool(Tool):
     def _finish(self, corner: Point) -> None:
         first, self.first = self.first, None
         assert first
-        if self.state.run("Draw board outline", lambda: ops.set_outline(ops.rectangle(first, corner))):
+        if key := self.complete(first, corner):
             self.canvas.escape()
+            self.state.select({key})  # with the handles to change it
+
+    def complete(self, first: Point, second: Point) -> str:
+        """Make the change, and return the id of what was drawn."""
+        raise NotImplementedError
+
+    def shape(self, first: Point, second: Point) -> Outline:
+        """What the two points stand for, as it will be drawn."""
+        return Outline(ops.rectangle(first, second))
 
     def double_click(self, e: ToolEvent) -> None:
         pass
@@ -824,12 +910,114 @@ class OutlineRectTool(Tool):
 
     def paint(self, p: QPainter) -> None:
         if self.first and self.now:
-            corner = self.canvas.to_grid(self.now.raw)
-            self._path(
-                p, list(ops.rectangle(self.first, corner)), self.canvas.renderer.palette.layer("outline"), 2, True
-            )
-            w, h = abs(corner[0] - self.first[0]), abs(corner[1] - self.first[1])
-            self.canvas.label(p, self.now.screen, f"{self.state.fmt(w)} × {self.state.fmt(h)}")
+            shape = self.shape(self.first, self.canvas.to_grid(self.now.raw))
+            self._path(p, list(shape.points), self.canvas.renderer.palette.layer("outline"), 2, True)
+            self.canvas.label(p, self.now.screen, size_text(shape, self.state))
+
+
+class OutlineRectTool(RectTool):
+    name = "outline_rect"
+    hint = "Click or drag from one corner of the board to the opposite corner."
+
+    def complete(self, first: Point, second: Point) -> str:
+        done = self.state.run("Draw board outline", lambda: ops.set_outline(ops.rectangle(first, second)))
+        return OUTLINE_ID if done else ""
+
+
+class CutoutRectTool(RectTool):
+    name = "cutout_rect"
+    hint = "Click or drag from one corner of the cut-out to the opposite corner."
+
+    def complete(self, first: Point, second: Point) -> str:
+        return add_cutout(self.state, ops.rectangle(first, second))
+
+
+class _CircleTool(RectTool):
+    def shape(self, first: Point, second: Point) -> Outline:
+        return Outline(*circle(first, round(dist(first, second))))
+
+
+class OutlineCircleTool(_CircleTool):
+    name = "outline_circle"
+    hint = "Click the middle of the round board, then its edge."
+
+    def complete(self, first: Point, second: Point) -> str:
+        shape = self.shape(first, second)
+        done = self.state.run("Draw board outline", lambda: ops.set_outline(shape.corners, shape.radii))
+        return OUTLINE_ID if done else ""
+
+
+class CutoutCircleTool(_CircleTool):
+    name = "cutout_circle"
+    hint = "Click the middle of the round cut-out, then its edge."
+
+    def complete(self, first: Point, second: Point) -> str:
+        shape = self.shape(first, second)
+        return add_cutout(self.state, shape.corners, shape.radii)
+
+
+class CutoutSlotTool(Tool):
+    """Two clicks for the middle line, one for the width."""
+
+    name = "cutout_slot"
+    hint = "Click where the slot begins and where it ends, then move away from the line and click to set its width."
+
+    def __init__(self, canvas: BoardCanvas) -> None:
+        super().__init__(canvas)
+        self.ends: list[Point] = []
+        self.now: ToolEvent | None = None
+
+    @property
+    def busy(self) -> bool:
+        return bool(self.ends)
+
+    def move(self, e: ToolEvent) -> None:
+        self.now = e
+
+    def _width(self, e: ToolEvent) -> int:
+        step = min(self.state.grid, 500_000)
+        return max(step, round(2 * point_segment_distance(e.raw, *self.ends) / step) * step)
+
+    def press(self, e: ToolEvent) -> None:
+        self.now = e
+        at = self.canvas.to_grid(e.raw)
+        if len(self.ends) < 2:
+            if at not in self.ends:
+                self.ends.append(at)
+            return
+        points, radii = slot(self.ends[0], self.ends[1], self._width(e))
+        if key := add_cutout(self.state, points, radii):
+            self.ends = []
+            self.canvas.escape()
+            self.state.select({key})
+
+    def double_click(self, e: ToolEvent) -> None:
+        pass
+
+    def cancel(self) -> bool:
+        busy, self.ends = self.busy, []
+        return busy
+
+    def cursor_point(self, e: ToolEvent) -> Point:
+        return self.canvas.to_grid(e.raw)
+
+    def reference_point(self) -> Point | None:
+        return self.ends[0] if len(self.ends) == 1 else None
+
+    def paint(self, p: QPainter) -> None:
+        if not self.ends or not self.now:
+            return
+        color = self.canvas.renderer.palette.layer("outline")
+        if len(self.ends) == 1:
+            end = self.canvas.to_grid(self.now.raw)
+            self._path(p, [self.ends[0], end], color, 2)
+            text = self.state.fmt(dist(self.ends[0], end))
+        else:
+            width = self._width(self.now)
+            shape = Outline(*slot(self.ends[0], self.ends[1], width))
+            self._path(p, list(shape.points), color, 2, True)
+            text = f"{self.state.fmt(width)} wide"
+        self.canvas.label(p, self.now.screen, text)
 
 
 class PolygonTool(Tool):
@@ -842,6 +1030,7 @@ class PolygonTool(Tool):
         super().__init__(canvas)
         self.points: list[Point] = []
         self.now: ToolEvent | None = None
+        self.made = ""  # what to select afterwards
 
     @property
     def busy(self) -> bool:
@@ -869,6 +1058,8 @@ class PolygonTool(Tool):
         if self.complete(points):
             self.points = []
             self.canvas.escape()
+            if self.made:
+                self.state.select({self.made})
 
     def complete(self, points: list[Point]) -> bool:
         raise NotImplementedError
@@ -919,7 +1110,17 @@ class OutlinePolygonTool(PolygonTool):
     name = "outline_polygon"
 
     def complete(self, points: list[Point]) -> bool:
+        self.made = OUTLINE_ID
         return self.state.run("Draw board outline", lambda: ops.set_outline(points))
+
+
+class CutoutPolygonTool(PolygonTool):
+    name = "cutout_polygon"
+    hint = "Click each corner of the cut-out. Click the first corner or press Enter to close."
+
+    def complete(self, points: list[Point]) -> bool:
+        self.made = add_cutout(self.state, points)
+        return bool(self.made)
 
 
 class ZoneTool(PolygonTool):
@@ -1013,8 +1214,10 @@ class MeasureTool(Tool):
             self._marker(p, end, color)
 
 
-def insert_corner(outline: Outline | Zone, at: Point) -> tuple[Point, ...]:
-    """Outline points with a new corner on the side nearest to ``at``."""
-    n = len(outline.points)
-    side = min(range(n), key=lambda i: point_segment_distance(at, outline.points[i], outline.points[(i + 1) % n]))
-    return (*outline.points[: side + 1], at, *outline.points[side + 1 :])
+def insert_corner(shape: Outline | Cutout | Zone, at: Point) -> tuple[tuple[Point, ...], tuple[int, ...]]:
+    """Corners and radii with a new, sharp corner on the side nearest to ``at``."""
+    corners = shape.points if isinstance(shape, Zone) else shape.corners
+    radii = (0,) * len(corners) if isinstance(shape, Zone) else shape.radius_list
+    n = len(corners)
+    side = min(range(n), key=lambda i: point_segment_distance(at, corners[i], corners[(i + 1) % n])) + 1
+    return (*corners[:side], at, *corners[side:]), (*radii[:side], 0, *radii[side:])

@@ -20,8 +20,9 @@ from .checks import Issue, Severity
 from .connectivity import copper_items
 from .drc import trace_ends
 from .drc_rules import RULES as BOARD_RULES
+from .edge import problem_of
 from .effects import Checked, Effect, check_board, check_sheet, compare_boards, compare_sheets
-from .geometry import Point, Shape, bbox_of, dist, point_in_polygon, polygon_problem
+from .geometry import Point, Shape, bbox_of, dist
 from .library import builtin_library
 from .matching import match_net
 from .model import (
@@ -1011,8 +1012,8 @@ def _moved(board: Board, now: Checked, parts: list[Component], stop: float) -> I
     for part in sorted(parts, key=lambda c: (len(c.footprint.pads), c.ref))[:3]:
         near = _touching(board, now, part)
         at = part.position
-        if board.outline and not point_in_polygon(at, board.outline.points):
-            x0, y0, x1, y1 = bbox_of(board.outline.points)
+        if (rim := board.rim) and not rim.contains(at):
+            x0, y0, x1, y1 = rim.box
             # Back to what it connects to, or else to the closest edge.
             at = neighbourhood(board, part) or (min(max(at[0], x0), x1), min(max(at[1], y0), y1))
         for turn in (0, 90):
@@ -1074,17 +1075,14 @@ def _zone_nets(board: Board, zones: list[Zone]) -> Iterator[Way]:
 
 def _outline(board: Board) -> Iterator[Way]:
     old = board.outline
-    if old and polygon_problem(old.points):
+    if old and problem_of(old.points):
         x0, y0, x1, y1 = bbox_of(old.points)
         text = "Replace the board outline with a rectangle of the same size"
     else:
-        ids = [o.id for o in board.objects.values() if isinstance(o, (Component, Trace, Via))]
-        box = board.bbox(ids) if ids else None
-        if box is None:
+        try:
+            x0, y0, x1, y1 = bbox_of(ops.outline_around(board, MARGIN, mm(0.5)))
+        except OperationError:
             return
-        grid = mm(0.5)
-        x0, y0 = ((v - MARGIN) // grid * grid for v in box[:2])
-        x1, y1 = (-(-(v + MARGIN) // grid) * grid for v in box[2:])
         text = "Draw a rectangular board outline around everything"
     outline = Outline(((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
     yield text, lambda: ({outline.id: outline}, {})

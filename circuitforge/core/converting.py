@@ -16,10 +16,23 @@ from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from .geometry import BBox, Point, bbox_of, polygon_area, polygon_problem
+from .edge import with_curves
+from .geometry import BBox, Point, bbox_of, point_in_polygon, polygon_area, polygon_problem
 from .imported import Note
 from .library import builtin_library
-from .model import Board, Component, FootprintDef, LabelPlace, Layer, Net, SilkShape, natural_key, new_id
+from .model import (
+    Board,
+    Component,
+    Cutout,
+    FootprintDef,
+    LabelPlace,
+    Layer,
+    Net,
+    Outline,
+    SilkShape,
+    natural_key,
+    new_id,
+)
 from .netlist import Netlist, build_netlist
 from .schematic import GRID, Label, Schematic, Symbol
 from .sync import Kind, plan_board_update
@@ -448,6 +461,27 @@ def without_repeats(points: tuple[Point, ...]) -> tuple[Point, ...]:
 def middle(points: Iterable[Point]) -> Point:
     x0, y0, x1, y1 = bbox_of(points)
     return ((x0 + x1) // 2, (y0 + y1) // 2)
+
+
+def board_edges(shapes: Sequence[tuple[Point, ...]], note: Callable[[str], None]) -> list[Outline | Cutout]:
+    """The outline, which is the first shape, and the other shapes as cut-outs. Curves become round corners again."""
+    outer, *others = shapes
+    made: list[Outline | Cutout] = [Outline(*with_curves(outer))]
+    rings: list[tuple[Point, ...]] = []
+    odd = 0
+    for shape in others:
+        inside = all(point_in_polygon(p, outer) for p in shape)
+        if not inside or any(point_in_polygon(shape[0], ring) or point_in_polygon(ring[0], shape) for ring in rings):
+            odd += 1
+            continue
+        rings.append(shape)
+        made.append(Cutout(new_id("cut"), *with_curves(shape)))
+    if odd:
+        note(
+            f"{odd} closed shapes on the board edge layer were left out, because they lie outside the board or in a"
+            " cut-out."
+        )
+    return made
 
 
 def outlines(lines: Sequence[Drawn]) -> list[tuple[Point, ...]]:

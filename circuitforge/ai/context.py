@@ -35,7 +35,7 @@ from ..core.zones import zone_names
 #: Words for kinds of things, which are not names of anything in a design.
 _GENERAL = re.compile(
     r"(?:the |all |some |copper |ground |power |supply |board |unconnected |floating )*"
-    r"(?:zones?|planes?|pours?|copper|traces?|tracks?|vias?|pads?|pins?|nets?|parts?|components?|board|pcb|outline|"
+    r"(?:zones?|planes?|pours?|copper|traces?|tracks?|vias?|pads?|pins?|nets?|parts?|components?|board|pcb|outline|corners?|cut-?outs?|slots?|"
     r"schematic|circuit|layout|silkscreen|(?:top|bottom|inner)(?: copper)?(?: layer)?)"
 )
 
@@ -338,8 +338,13 @@ class _View:
         if board.outline:
             x0, y0, x1, y1 = bbox_of(board.outline.points)
             facts["from"], facts["to"] = _at((x0, y0)), _at((x1, y1))
-            if not board.outline.is_rectangle and len(board.outline.points) <= 60:
-                facts["corners"] = [_at(p) for p in board.outline.points]
+            if not board.outline.is_rectangle and len(board.outline.corners) <= 60:
+                facts["corners"] = [_at(p) for p in board.outline.corners]
+            if board.outline.radii:
+                facts["corner_radius"] = _mm(max(board.outline.radii))
+            if board.cutouts:
+                boxes = [bbox_of(c.points) for c in board.cutouts[:40]]
+                facts["cutouts"] = [{"from": _at(b[:2]), "to": _at(b[2:])} for b in boxes]
         else:
             facts["outline"] = "not drawn yet"
         if zones := board.zones:

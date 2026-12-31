@@ -323,7 +323,7 @@ def test_polygon_outline_and_corner_editing(ui):
     ui.click(45, 10)
     assert ui.state.selection == {"outline"}
     ui.drag((60, 40), (55, 45))
-    assert ui.board.outline.points[2] == (mm(55), mm(45))
+    assert ui.board.outline.corners[2] == (mm(55), mm(45))
     before = ui.board.outline
     ui.drag((55, 45), (5, 5))  # would make the sides cross
     assert ui.board.outline == before and "not a usable" in ui.w.hint.text()
@@ -561,6 +561,7 @@ def test_every_tool_and_menu_action_runs(ui, monkeypatch):
     monkeypatch.setattr("circuitforge.ui.sheet_workspace.UpdateDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.DesignRulesDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.CopperLayersDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.board_workspace.BoardShapeDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.fab_view.QFileDialog.getOpenFileNames", lambda *_a: ([], ""))
     monkeypatch.setattr("circuitforge.ui.fixing.ProposalDialog.exec", lambda _d: 0)

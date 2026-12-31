@@ -17,6 +17,7 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Any
 
+from .edge import Radii, Rim, rim_of, rounded
 from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points, rotate_about
 from .lettering import text_strokes, text_width
 from .output_settings import OUTPUT_ID, OutputSettings
@@ -215,15 +216,50 @@ class Net:
     length_group: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class Outline:
-    points: tuple[Point, ...]
-    id: str = OUTLINE_ID
+class _Edge:
+    """A closed line of corners that can be round."""
+
+    __slots__ = ()
+    corners: tuple[Point, ...]
+    radii: Radii
+
+    @property
+    def points(self) -> tuple[Point, ...]:
+        """The edge as it is made, with its curves as short lines."""
+        return rounded(self.corners, self.radii)
 
     @property
     def is_rectangle(self) -> bool:
-        x0, y0, x1, y1 = bbox_of(self.points)
-        return len(self.points) == 4 and set(self.points) == {(x0, y0), (x1, y0), (x1, y1), (x0, y1)}
+        """Whether it has the corners of a rectangle, round or not."""
+        x0, y0, x1, y1 = bbox_of(self.corners)
+        return len(self.corners) == 4 and set(self.corners) == {(x0, y0), (x1, y0), (x1, y1), (x0, y1)}
+
+    @property
+    def is_circle(self) -> bool:
+        x0, y0, x1, y1 = bbox_of(self.corners)
+        return self.is_rectangle and x1 - x0 == y1 - y0 and len(self.radii) == 4 and 2 * min(self.radii) >= x1 - x0 - 1
+
+    @property
+    def radius_list(self) -> Radii:
+        """One radius for every corner."""
+        return self.radii or (0,) * len(self.corners)
+
+
+@dataclass(frozen=True, slots=True)
+class Outline(_Edge):
+    corners: tuple[Point, ...]
+    #: One for every corner, or nothing when all of them are sharp.
+    radii: Radii = ()
+    id: str = OUTLINE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class Cutout(_Edge):
+    """A hole or slot of any shape through the board, without copper on its wall."""
+
+    id: str
+    corners: tuple[Point, ...]
+    radii: Radii = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,7 +346,9 @@ class Zone:
     priority: int = 0
 
 
-BoardObject = BoardInfo | LayerStack | DesignRules | OutputSettings | Net | Outline | Component | Trace | Via | Zone
+BoardObject = (
+    BoardInfo | LayerStack | DesignRules | OutputSettings | Net | Outline | Cutout | Component | Trace | Via | Zone
+)
 #: Objects that describe the project rather than something on the board.
 SETTINGS = (BoardInfo, LayerStack, DesignRules, OutputSettings)
 #: Object id -> new value, or None to delete it.
@@ -536,6 +574,16 @@ class Board(ObjectStore):
         return outline if isinstance(outline, Outline) else None
 
     @property
+    def cutouts(self) -> list[Cutout]:
+        return [o for o in self.objects.values() if isinstance(o, Cutout)]
+
+    @property
+    def rim(self) -> Rim | None:
+        """The edges of the board and its cut-outs. None without a usable outline."""
+        outline = self.outline
+        return rim_of(outline.points, tuple(c.points for c in self.cutouts)) if outline else None
+
+    @property
     def components(self) -> list[Component]:
         return [o for o in self.objects.values() if isinstance(o, Component)]
 
@@ -632,7 +680,7 @@ class Board(ObjectStore):
             return bbox_union(boxes)
         if isinstance(obj, (Trace, Via)):
             return obj.shape().bbox
-        if isinstance(obj, (Outline, Zone)):
+        if isinstance(obj, (Outline, Cutout, Zone)):
             return bbox_of(obj.points)
         return None
 

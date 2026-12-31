@@ -6,7 +6,7 @@ import math
 from collections.abc import Collection
 from dataclasses import replace
 
-from .geometry import Point, bbox_of, bbox_overlap, convex_overlap, dist, edges, point_in_polygon, polygon_problem
+from .geometry import Point, bbox_of, bbox_overlap, convex_overlap, dist, point_in_polygon
 from .geometry import Shape as _Shape
 from .model import Board, Component, PadKind, place_pads
 from .units import mm
@@ -20,8 +20,7 @@ def find_spot(
 ) -> Point | None:
     """The free position closest to ``near``. Copper in ``ignore`` does not count as being in the way."""
     limits = board.rules.limits
-    outline = board.outline
-    edge = outline.points if outline and not polygon_problem(outline.points) else None
+    rim = board.rim
     others = [c for c in board.components if c.id != comp.id]
     yards = [(bbox_of(y), y) for c in others if c.side is comp.side for y in (c.courtyard(),)]
     pads = [(p.shape, p.layers, p.net, p.kind) for c in others for p in board.pads(c)]
@@ -35,14 +34,14 @@ def find_spot(
     def free(at: Point) -> bool:
         yard = tuple((x + at[0], y + at[1]) for x, y in own_yard)
         box = bbox_of(yard)
-        if edge and not all(point_in_polygon(p, edge) for p in yard):
+        if rim and (not all(point_in_polygon(p, rim.outer) for p in yard) or rim.over_cutout(yard)):
             return False
         if any(bbox_overlap(box, b) and convex_overlap(yard, y) > 0 for b, y in yards):
             return False
         for pad in own_pads:
             shape = _Shape(tuple((x + at[0], y + at[1]) for x, y in pad.shape.points), pad.shape.radius)
             x0, y0, x1, y1 = shape.bbox
-            if edge and any(shape.distance(_Shape(side)) < limits.edge_clearance for side in edges(edge)):
+            if rim and rim.gap(shape, limits.edge_clearance)[1] is not None:
                 return False
             wide = (x0 - gap, y0 - gap, x1 + gap, y1 + gap)
             for b, other, layers, net, kind in things:
@@ -57,8 +56,8 @@ def find_spot(
 
     start = (round(near[0] / STEP) * STEP, round(near[1] / STEP) * STEP)
     rings = farthest // STEP
-    if edge:
-        x0, y0, x1, y1 = bbox_of(edge)
+    if rim:
+        x0, y0, x1, y1 = rim.box
         rings = min(rings, math.ceil(max(dist(start, p) for p in ((x0, y0), (x0, y1), (x1, y0), (x1, y1))) / STEP))
     for ring in range(rings + 1):
         around = [

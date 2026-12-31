@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.2.0
+
+Board edges that are easy to draw, with rounded corners and cut-outs.
+
+- **Drag the board into shape.** Select the board edge and drag a square handle to move a corner or a whole side, or a round handle to round all corners at once. Hold **Shift** to round only one. The Properties panel takes the same as numbers: width, height, corner radius, and X, Y and radius of every corner
+- **Board > Board edge and cut-outs > Board size and corners** makes the board from typed numbers, as a rectangle or a circle. **Fit around the parts** finds the size by itself. New projects ask for a corner radius too
+- **Cut-outs**: rectangles (**Shift+B**), circles, slots with round ends and any other shape. They can be moved, turned, copied, resized and rounded like everything else
+- Copper zones, **Route missing connections**, **Arrange parts** and the repairs keep away from cut-outs and rounded corners. The design rules check reports copper, parts and print that reach into a cut-out, and cut-outs that cannot be made
+- The Gerber board outline, the drawings, the board pictures and the 3D view show every cut-out and curve
+- **Altium, KiCad and Proteus projects bring their cut-outs along.** Until now these were left out. Rounded corners, circles and slots of these programs become shapes whose size and radius can be changed
+- The assistant can round the corners of the board, and add and remove cut-outs
+- A right-click on a corner offers to round it, also where the curve is far from the corner
+- Projects are saved in a new format (9). Older projects open as before; older versions of CircuitForge cannot open new ones
+
 ## 3.1.0
 
 Boards with 4 and more copper layers.
