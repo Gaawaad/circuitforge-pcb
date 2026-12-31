@@ -49,7 +49,7 @@ def test_the_window_never_outgrows_a_small_screen(w):
 
 
 def test_low_panels_scroll_instead_of_hiding_buttons(w):
-    w.resize(*SMALL)
+    w.resize(SMALL[0], 100)  # as low as it can be
     settle(w)
     button = w.pcb.messages.rules_button  # the lowest one
     area = button.parentWidget().parentWidget().parentWidget()
