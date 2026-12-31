@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Quicker filtering and selecting on the PCB, in the bar below the board.
+
+- **All on** and **All off** switch every kind of the selection filter at once. After **All off**, click the kinds that you want
+- **Ctrl+click** a kind or a side to choose only this one, and once more for all of them
+- On boards with inner copper, a list chooses a single layer, such as Inner copper 2
+- New buttons in the bar: **Select all**, **Unselect all** (**Ctrl+Shift+A**), **Invert**, **Similar** and **Whole net**. **Similar** adds parts of the same value and footprint, traces of the same width and layer, vias of the same size, and zones of the same net and layer
+- **Unselect all** and **Invert selection** are in the **Edit** menu too, and also work in the schematic
+
 ## 3.2.2
 
 The window fits the screen again when you go from the schematic to the PCB and back.
