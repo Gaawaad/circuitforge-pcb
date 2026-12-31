@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QImage, QWheelEvent
+from PySide6.QtGui import QColor, QImage, QPainter, QWheelEvent
 from PySide6.QtWidgets import QApplication
 from test_ui import Driver, app  # noqa: F401  (a fixture)
 
@@ -168,6 +168,47 @@ def test_the_wheel_ends_with_the_exact_picture(ui):
     sharp = picture(canvas)
     canvas.restyle()
     assert unlike(sharp, picture(canvas)) == 0
+
+
+@pytest.mark.parametrize("size", [(829, 507), (958, 475), (640, 600)])
+def test_zooming_out_fast_leaves_nothing_empty(ui, size):
+    canvas = ui.canvas
+    canvas.setFixedSize(*size)
+    QApplication.processEvents()
+    canvas.zoom_fit()
+    canvas.zoom(8)
+    picture(canvas)
+    exact = canvas._static.cacheKey()
+    width, height = canvas.width(), canvas.height()
+    middle = QPointF(width / 2, height / 2)
+    empty = QColor(canvas.renderer.palette.theme.canvas).name()
+    checked = 0
+    for _ in range(12):
+        canvas._cost, canvas._painted = 10.0, time.perf_counter()  # as if painting took very long
+        canvas.wheelEvent(
+            QWheelEvent(
+                middle, middle, QPoint(), QPoint(0, -120), Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False,
+            )
+        )  # fmt: skip
+        quick = picture(canvas)
+        assert canvas._static.cacheKey() == exact, "this must be the stretched picture"
+        exact_picture = QImage(width, height, QImage.Format.Format_RGB32)
+        p = QPainter(exact_picture)
+        canvas._paint_area(p, canvas.rect(), {})
+        p.end()
+        ratio = quick.width() / width
+        edge = [(x, y) for x in range(5, width - 5, 20) for y in (5, height - 6)]
+        edge += [(x, y) for y in range(5, height - 5, 20) for x in (5, width - 6)]
+        for x, y in edge:
+            if not point_in_polygon(canvas.view.to_board(QPointF(x, y)), ui.board.outline.points):
+                continue
+            # Drilled holes have the colour of the empty area, so they do not count.
+            around = [(x + dx, y + dy) for dx in (-4, 0, 4) for dy in (-4, 0, 4)]
+            if all(exact_picture.pixelColor(*at).name() != empty for at in around):
+                assert quick.pixelColor(round(x * ratio), round(y * ratio)).name() != empty
+                checked += 1
+    assert checked >= 100
 
 
 def test_dragging_a_part_takes_its_connections_along(ui):
