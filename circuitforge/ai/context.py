@@ -29,6 +29,7 @@ from ..core.netlist import Netlist, build_netlist
 from ..core.rules import LIMIT_LABELS, NET_LIMITS
 from ..core.schematic import Schematic, Symbol
 from ..core.symbols import symbol_library
+from ..core.widths import best_width, is_supply
 from ..core.zones import zone_names
 
 #: Words for kinds of things, which are not names of anything in a design.
@@ -435,6 +436,8 @@ class _View:
         if traces:
             widths = sorted({_mm(t.width) for t in traces})
             found["trace_widths"] = widths
+            if (best := best_width(self.board, net.id)) > max(t.width for t in traces) and is_supply(name):
+                found["suggested_trace_width"] = _mm(best)
             found["length"] = _mm(sum(dist(t.start, t.end) for t in traces))
             found["layers"] = sorted({t.layer.value for t in traces})
         if vias := sum(isinstance(o, Via) for o in copper):

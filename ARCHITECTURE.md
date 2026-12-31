@@ -55,11 +55,13 @@ circuitforge/
     erc.py            electrical rules, severities and accepted exceptions
     sync.py           differences between schematic and board
     autoroute.py      finds traces for missing connections
+    widths.py         how wide new traces should be
+    corners.py        angles of traces, and cutting of sharp corners
     placing.py        finds free room for a part
     sheet_edits.py    schematic edits by name, such as "connect U1.4 to VCC"
     repairs.py        repairs for reported problems, each tried and checked on a copy
     arrange.py        places for all parts, found by simulated annealing
-    tidy.py           shorter ways for existing traces
+    tidy.py           shorter ways and better angles for existing traces
     calculators.py    engineering formulas with their assumptions
     quantity.py       values such as 4k7 or 100n
     decoupling.py     which capacitors serve which supply pin

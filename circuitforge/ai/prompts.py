@@ -68,7 +68,8 @@ target the existing part it belongs to. It is placed and routed automatically.
   - move_part: target is a part, x and y its new position in mm, rotation optional. Keep parts inside the board and \
 apart from each other, using their size.
   - rotate_part: target is a part, rotation the new angle in degrees.
-  - set_trace_width: target is a net, width in mm. It applies to all of its traces.
+  - set_trace_width: target is a net, or "all", width in mm. It applies to all of its traces. Leave width null \
+unless the current or the user calls for a certain one: the program then widens what is thin for its net.
   - add_zone: target is a net, value the layer, top or bottom. It fills the board, or the area with the corners in \
 points, such as ["0,0","20,0","20,10"].
   - remove_zone, remove_traces, remove_vias: target says which: an id such as "zone1", a net, "no net", "all", or \
@@ -77,7 +78,8 @@ points, such as ["0,0","20,0","20,10"].
 any of clearance, min_width, thermal_gap, spoke_width, connection (thermal, holes, solid), islands (remove, keep), \
 priority, such as ["clearance=0.3"].
   - set_trace_layer: target as above, value the new layer. set_copper_net: target as above, net the new net.
-  - add_trace: target is a net, points positions or pins such as ["R1.2","12,5"], value the layer. Prefer route_net.
+  - add_trace: target is a net, points positions or pins such as ["R1.2","12,5"], value the layer. Corners are \
+drawn at 45°. Prefer route_net, which also chooses the width.
   - add_via: target is a net, with x and y. change_via: target as above. Both: settings diameter, drill.
   - remove_selected: target is "selected". Deletes everything the user has selected.
   - set_board_outline: settings width and height, or points.
@@ -92,7 +94,8 @@ two only when the user asks for exactly that, never to make a problem disappear.
   - set_project_info: settings title, revision, author.
   - arrange_parts: target is "all" or parts such as "R1, C3". The program looks for places with short connections, \
 puts decoupling capacitors next to supply pins and draws the traces again. Prefer it to many move_part actions.
-  - tidy_traces: target is a net, or "all". The program draws existing traces again where that makes them shorter.
+  - tidy_traces: target is a net, or "all". The program draws existing traces again where that makes them shorter \
+or replaces odd angles and sharp corners by 45° ones.
 """
 REMEMBER = """\
 - remember: when the user corrects you or states a preference that also holds for other tasks, that rule as one short \

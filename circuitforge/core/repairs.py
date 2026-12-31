@@ -46,6 +46,7 @@ from .sheet_edits import GROUNDS, connect_pin, is_connected, mark_unused, suppli
 from .sheet_ops import SheetChanges
 from .sync import plan_board_update
 from .units import mm
+from .widths import usual_width
 
 MARGIN = mm(5)
 REROUTE = "Route a piece of "
@@ -422,6 +423,13 @@ def _wishes(kind: str, group: list[Issue], board: Board) -> Iterator[tuple[str, 
         return
     copper = [o for k in dict.fromkeys(k for i in group for k in i.objects) if (o := board.objects.get(k))]
     if kind == "traces":
+        traces = [o for o in copper if isinstance(o, Trace)]
+        best = {n: usual_width(board, n) for n in {t.net for t in traces} if n}
+        wide = [t for t in traces if t.net and best[t.net] > (board.net_limits(t.net).trace_width or 0)]
+        yield (
+            "Make {count} pieces of trace as wide as suits their nets",
+            {t.id: replace(t, width=best[t.net or ""]) for t in wide},
+        )
         yield (
             "Make {count} pieces of trace as wide as the rules ask",
             {o.id: replace(o, width=board.net_limits(o.net).trace_width or 0) for o in copper if isinstance(o, Trace)},
@@ -688,8 +696,15 @@ def _by_routed_net(changes: Changes, now: Checked, after: Checked) -> list[Piece
 def _routed_text(board: Board, changes: Changes, count: int) -> str:
     traces = [o for o in changes.values() if isinstance(o, Trace)]
     vias = sum(isinstance(o, Via) for o in changes.values())
-    names = sorted({board.net_name(t.net) for t in traces})
+    widths: dict[str, Counter[int]] = defaultdict(Counter)
+    for t in traces:
+        widths[board.net_name(t.net)][t.width] += round(dist(t.start, t.end))
+    main = {name: widths[name].most_common(1)[0][0] / 1e6 for name in sorted(widths)}
+    same = len(set(main.values())) == 1
+    names = [name if same else f"{name} ({width:g} mm)" for name, width in main.items()]
     shown = ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+    if same:
+        shown += f", {next(iter(main.values())):g} mm wide"
     what = "1 missing connection" if count == 1 else f"{count} missing connections"
     return f"Route {what} on {shown}" + (f", with {vias} via{'s' if vias > 1 else ''}" if vias else "")
 
@@ -897,7 +912,8 @@ def _replaced(
     also: Changes | None = None,
 ) -> Changes:
     changes = _pruned(board, now, {**(also or {}), **{o.id: None for o in gone}}, nets)
-    found = route_missing(_applied(board, changes), nets, _left(stop))
+    widths = {n: usual_width(board, n) for n in nets}  # as they were
+    found = route_missing(_applied(board, changes), nets, _left(stop), widths=widths)
     return changes | found.changes
 
 
@@ -952,8 +968,10 @@ def _wider(board: Board, now: Checked, copper: list[Trace | Via], stop: float) -
         need = board.net_limits(net).trace_width or 0
         name = board.net_name(net)
         thin = [t for t in board.traces if t.net == net and t.width < need]
-        text = f"Make the traces of {name} {need / 1e6:g} mm wide"
-        yield text, lambda: ({t.id: replace(t, width=need) for t in thin}, {})
+        # First in the width that suits the net, such as a wide one for a supply, then as the rules ask.
+        for width in dict.fromkeys((usual_width(board, net) if net else need, need)):
+            text = f"Make the traces of {name} {width / 1e6:g} mm wide"
+            yield text, lambda: ({t.id: replace(t, width=width) for t in thin}, {})
         own = [t for t in traces if t.net == net]
         yield f"Widen a trace of {name}", lambda: ({t.id: replace(t, width=need) for t in own}, {})
         if net:

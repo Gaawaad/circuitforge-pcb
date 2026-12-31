@@ -157,7 +157,7 @@ class BoardWorkspace(Workspace):
                 "tidy",
                 "&Tidy traces…",
                 self.tidy,
-                tip="Suggest shorter ways for existing traces, of the selected net or of all",
+                tip="Suggest shorter ways and cleaner angles for existing traces, of the selected net or of all",
             )
         )
         board.addSeparator()
@@ -404,7 +404,7 @@ class BoardWorkspace(Workspace):
         nets = {o.net for o in self.state.selected_copper() if o.net}
         target = self.state.board.net_name(nets.pop()) if len(nets) == 1 else "all"
         self.canvas.tool.cancel()
-        self.window.fixer.ask("tidy_traces", target, TIDIED, "Looking for shorter ways…")
+        self.window.fixer.ask("tidy_traces", target, TIDIED, "Looking for better ways…")
 
     def set_layer(self, layer: Layer) -> None:
         if layer is self.state.active_layer:

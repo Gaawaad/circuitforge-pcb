@@ -218,7 +218,7 @@ Acceptance: a user can give the assistant a goal, watch it plan, calculate, simu
 | Corrections remembered, readable, changeable and deletable, and only kept when the user agrees | Done | `test_rules_are_kept_changed_and_deleted`, `test_preferences_go_along`, `test_a_preview_that_was_refused_is_known` |
 | How well real models work through tasks | Open; needs accounts | |
 
-## Version 2.8: example circuits (this version)
+## Version 2.8: example circuits
 
 Acceptance: a user can look at common circuits before opening one, and every example passes both rule checks and does what its text says.
 
@@ -228,6 +228,20 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | Simulations that agree with the expected voltages, frequencies and gains | Done, except for the Arduino-compatible board, which has none | `test_the_supply_gives_its_voltages`, `test_the_flasher_changes_sides`, `test_the_night_light_waits_for_the_dark`, `test_the_motor_gets_pulses`, `test_the_chaser_goes_on_one_by_one`, `test_gains_and_corner_frequencies`, `test_the_shifter_reaches_both_levels` |
 | A window that shows each example before it is opened | Done | `test_an_example_is_chosen_in_the_window` |
 | The boards built and measured | Open | |
+
+## Version 2.9: widths and angles of traces (this version)
+
+Acceptance: what repairs, routing and the assistant draw has a width that suits its net and clean 45° angles, without leaving more connections open than before.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| The width follows the rules, then the traces of the net, then the kind of net | Done | `test_the_width_comes_from_the_rules_then_the_traces_then_the_kind_of_net`, `test_a_new_connection_has_a_suitable_width_and_clean_angles` |
+| Narrower at small pads, and supplies wider where there is room | Done | `test_traces_are_narrower_at_small_pads_and_wider_where_there_is_room`, `test_a_supply_reaches_a_fine_pitch_part` |
+| No odd angles and no sharp corners | Done | `test_a_whole_board_has_clean_angles`, `test_sharp_corners_are_cut_where_there_is_room` |
+| Repairs keep or improve the width | Done | `test_a_thin_supply_becomes_as_wide_as_suits_it`, `test_a_net_that_is_routed_again_keeps_its_width` |
+| Existing traces can be cleaned up | Done | `test_tidying_replaces_odd_angles` |
+| The assistant can leave both to the program | Done | `test_the_assistant_can_leave_width_and_corners_to_the_program` |
+| Widths from the current of each net | Open; needs currents from the user or the simulation | |
 
 ## Later versions
 
