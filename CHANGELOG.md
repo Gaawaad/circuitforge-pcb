@@ -13,6 +13,13 @@ A new look for the chat with the assistant.
 - **Speak instead of typing.** Groq, Mistral or Google Gemini writes down what you say, and the text waits in the message until you send it. You are asked before the first recording goes out
 - Reading aloud uses a voice of your computer and sends nothing
 
+## 3.2.2
+
+The window fits the screen again when you go from the schematic to the PCB and back.
+
+- With many panels open, the PCB asked for more height than many screens have. The window then became larger than the screen, and its lowest rows were hidden behind the taskbar. Panels now become as low as the screen needs, and scroll when their buttons have no room
+- Every panel has the size again that you gave it when you come back from the other view, the 3D view or the production files. Before, some became a little lower or higher with every change
+
 ## 3.2.0
 
 Board edges that are easy to draw, with rounded corners and cut-outs.

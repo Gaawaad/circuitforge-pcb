@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from ..core.checks import CheckResult, Issue, Rule, Severity
 from .theme import Palette
+from .widgets import Shrinkable
 
 
 @dataclass(slots=True)
@@ -113,7 +114,9 @@ class IssuePanel(QWidget):
             "Look for repairs of all errors and warnings and show them before anything changes"
         )
         self.fix_all_button.clicked.connect(self.fixAllRequested)
-        self.column = QVBoxLayout()
+        buttons = QWidget()
+        self.column = QVBoxLayout(buttons)
+        self.column.setContentsMargins(0, 0, 0, 0)
         for button in (
             self.fix_button,
             self.fix_all_button,
@@ -131,7 +134,7 @@ class IssuePanel(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 8, 0)
         layout.addLayout(left, 1)
-        layout.addLayout(self.column)
+        layout.addWidget(Shrinkable(buttons, 64))
         self.tree.itemClicked.connect(self._activated)
         self.tree.itemActivated.connect(self._activated)
         self.tree.currentItemChanged.connect(lambda *_: self._sync())

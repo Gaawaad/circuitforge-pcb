@@ -53,6 +53,7 @@ from .sim_panel import SimPanel
 from .state import AppState
 from .theme import Palette, apply_style, icon
 from .view3d_window import View3DWindow
+from .widgets import Shrinkable
 from .workspace import Workspace
 
 log = logging.getLogger(__name__)
@@ -74,6 +75,8 @@ _DESIGN_ACTIONS = (
     *("zoom_selection", "highlight"),
     *(f"nudge{many}_{name}" for many in ("", "10") for name in ("Left", "Right", "Up", "Down")),
 )
+#: Height below which the content of a panel is not squeezed any further.
+_LEAST_HEIGHT = 110
 _DESIGN_DOCKS = ("explorer", "library", "properties", "messages")
 
 
@@ -97,6 +100,9 @@ class MainWindow(QMainWindow):
         self._fab: FabPage | None = None
         self.page: Page | None = None  # the one that is shown, if any
         self._hidden_docks: list[QDockWidget] = []
+        # Sizes of the panels, because Qt shares the room out anew whenever some of them come or go.
+        self._widths: dict[str, int] = {}  # the same in both workspaces
+        self._heights: dict[str, dict[str, int]] = {}  # of each workspace, which have different panels
         self.sheet = SheetWorkspace(self)
         self.pcb = BoardWorkspace(self)
         self.workspaces: dict[str, Workspace] = {w.key: w for w in (self.sheet, self.pcb)}
@@ -139,6 +145,8 @@ class MainWindow(QMainWindow):
         """Switch between the schematic and the PCB, keeping the same parts selected."""
         new = self.workspaces[key]
         page = self.page
+        if new is not self.active:
+            self._remember_sizes()
         self._leave_page()
         if new is self.active:
             if page:
@@ -167,9 +175,43 @@ class MainWindow(QMainWindow):
         self.actions_["flip"].setToolTip(f"{new.flip_label} (F)")
         self.state.project.editor["workspace"] = new.key
         self._refresh()
+        self._restore_sizes(new.key)
         self.counts.setText(new.counts())
         self.show_message(new.canvas.tool.hint, False)
         new.canvas.setFocus()
+
+    def _remember_sizes(self, key: str = "") -> None:
+        if self.page is not None:
+            return  # some panels are hidden, and the sizes were noted before
+        # Qt keeps panels behind others of the same group outside the window.
+        docks = {k: d for k, d in self.docks.items() if self._placed(d) and d.geometry().right() > 0}
+        below = self._docks_below()
+        self._widths = {k: d.width() for k, d in docks.items() if d not in below}
+        self._heights[key or self.active.key] = {k: d.height() + self._tabs_height(d) for k, d in docks.items()}
+
+    @staticmethod
+    def _placed(dock: QDockWidget) -> bool:
+        return not dock.isHidden() and not dock.isFloating()
+
+    def _docks_below(self) -> list[QDockWidget]:
+        return [d for d in self.docks.values() if self.dockWidgetArea(d) == Qt.DockWidgetArea.BottomDockWidgetArea]
+
+    def _tabs_height(self, dock: QDockWidget) -> int:
+        """Height of the tabs below a panel that shares its place with others. It counts as part of the panel."""
+        if not any(self._placed(d) for d in self.tabifiedDockWidgets(dock)):
+            return 0
+        bars = self.findChildren(QTabBar, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        return max((bar.sizeHint().height() for bar in bars), default=0)
+
+    def _restore_sizes(self, key: str) -> None:
+        self.layout().activate()  # with the toolbars and panels of now, or what follows would be fitted once more
+        for sizes, way in (
+            (self._widths, Qt.Orientation.Horizontal),
+            (self._heights.get(key, {}), Qt.Orientation.Vertical),
+        ):
+            sizes = {k: size for k, size in sizes.items() if self._placed(self.docks[k])}
+            if sizes:
+                self.resizeDocks([self.docks[k] for k in sizes], list(sizes.values()), way)
 
     def _show_tab(self, index: int) -> None:
         widget = self.tabs.widget(index)
@@ -185,6 +227,7 @@ class MainWindow(QMainWindow):
         if self.page is page:
             return
         if self.page is None:
+            self._remember_sizes()
             self.active.remember_bars()
             self.active.canvas.tool.cancel()
         self._leave_page()
@@ -233,20 +276,25 @@ class MainWindow(QMainWindow):
     def _restore_layout(self, layout, start: bool = False) -> None:
         """Toolbars and panels of the inactive workspace are hidden, but not forgotten."""
         self._leave_page()
+        self._heights = {}
         for workspace in self.workspaces.values():
             workspace.show_bars()
         if layout:
             self.restoreState(layout)
+        self.layout().activate()
+        self._remember_sizes(self.pcb.key)  # some of its panels are hidden when the program starts with the schematic
         for workspace in self.workspaces.values():
             workspace.remember_bars()
         self.chat.layout_restored(start)
         self._activate(self.active)
 
     def _layout(self):
+        self._remember_sizes()
         self._leave_page()
         self.active.remember_bars()
         for workspace in self.workspaces.values():
             workspace.show_bars()
+        self._restore_sizes(self.pcb.key)  # it has the most panels
         layout = self.saveState()
         self._activate(self.active)
         return layout
@@ -276,10 +324,10 @@ class MainWindow(QMainWindow):
             dock = QDockWidget(title, self)
             dock.setObjectName(f"dock_{key}")
             if key in ("nets", "lengths", "layers"):  # only of use for the PCB
-                dock.setWidget(getattr(self.pcb, key))
+                dock.setWidget(Shrinkable(getattr(self.pcb, key), _LEAST_HEIGHT))
                 self.pcb.bars.append(dock)
             elif key == "simulation":
-                dock.setWidget(self.simulation)
+                dock.setWidget(Shrinkable(self.simulation, _LEAST_HEIGHT))
                 self.sheet.bars.append(dock)
             elif key == "assistant":
                 pass  # filled by the ChatWindow, when the chat is pinned to the side
@@ -288,7 +336,7 @@ class MainWindow(QMainWindow):
                 for workspace in self.workspaces.values():
                     stack.addWidget(getattr(workspace, key))
                 self._stacks.append((stack, key))
-                dock.setWidget(self._below_fix_bar(stack) if key == "messages" else stack)
+                dock.setWidget(self._below_fix_bar(stack) if key == "messages" else Shrinkable(stack, _LEAST_HEIGHT))
             self.addDockWidget(area, dock)
             self.docks[key] = dock
         self.tabifyDockWidget(self.docks["explorer"], self.docks["nets"])
@@ -303,7 +351,7 @@ class MainWindow(QMainWindow):
         self.resizeDocks([self.docks["explorer"], self.docks["library"]], [210, 470], Qt.Orientation.Vertical)
         self.resizeDocks([self.docks["explorer"], self.docks["properties"]], [270, 290], Qt.Orientation.Horizontal)
         self.resizeDocks([self.docks["properties"], self.docks["layers"]], [440, 320], Qt.Orientation.Vertical)
-        self.resizeDocks([self.docks["messages"]], [130], Qt.Orientation.Vertical)
+        self.resizeDocks([self.docks["messages"]], [240], Qt.Orientation.Vertical)
 
     def _below_fix_bar(self, stack: QWidget) -> QWidget:
         box = QWidget()
