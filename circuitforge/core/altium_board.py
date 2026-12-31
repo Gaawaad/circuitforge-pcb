@@ -16,18 +16,28 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .altium import Record, board_length, bow, outline, parse_record, readable, records
-from .converting import Converter, Shelf, Simplified, board_drawing, corners, sorted_names, without_repeats
-from .geometry import Point, bbox_of, normalize_angle, polygon_problem, rotate
+from .converting import Converter, Shelf, Simplified, board_drawing, board_edges, corners, sorted_names, without_repeats
+from .geometry import (
+    Point,
+    bbox_of,
+    edges,
+    normalize_angle,
+    point_segment_distance,
+    polygon_problem,
+    rotate,
+)
 from .lettering import text_strokes
 from .model import (
+    INNER_LAYERS,
+    SIDES,
     BoardInfo,
     Component,
     FootprintDef,
     Islands,
     LabelPlace,
     Layer,
+    LayerStack,
     Net,
-    Outline,
     PadConnection,
     PadDef,
     PadKind,
@@ -48,10 +58,12 @@ from .units import mm
 CATEGORY = "Altium"
 _NOTHING = 0xFFFF
 _COPPER = {1: Layer.TOP, 32: Layer.BOTTOM}
-_NAMED = {"TOP": Layer.TOP, "BOTTOM": Layer.BOTTOM}
 _SILK = {33: Layer.TOP, 34: Layer.BOTTOM}
 _EVERY = 74
-_INNER = frozenset((*range(2, 32), *range(39, 55)))
+#: Internal planes are copper everywhere, and what is drawn on them takes copper away.
+_PLANES = range(39, 55)
+_INNER = frozenset((*range(2, 32), *_PLANES))
+_NAMED = {"TOP": 1, "BOTTOM": 32} | {f"MID{n - 1}": n for n in range(2, 32)} | {f"PLANE{n - 38}": n for n in _PLANES}
 _ARC, _PAD, _VIA, _TRACK, _TEXT, _FILL, _REGION = 1, 2, 3, 4, 5, 6, 11
 #: The capitals of a TrueType font are lower than the height that Altium gives for it.
 _TRUETYPE = 0.63
@@ -118,9 +130,19 @@ class BoardReader:
         for record in info:
             self.info.update(record)
         self.origin = (self.info.length("ORIGINX"), self.info.length("ORIGINY"))
+        inner = self._inner_layers()[: len(INNER_LAYERS)]
+        #: Altium's numbers of the copper layers that the board has
+        self.copper = {1: Layer.TOP, **dict(zip(inner, INNER_LAYERS, strict=False)), 32: Layer.BOTTOM}
+        names = (re.sub(r"(?i)^(mid-?layer|internal plane) ?\d+$", "", self.info.text(f"LAYER{n}NAME")) for n in inner)
+        self.stack = LayerStack(tuple(readable(name) for name in names))
+        self.edge = without_repeats(tuple(self._moved(outline(self.info))))
+        #: what is drawn on the planes: the layer, a line and its width
+        self.cuts: list[tuple[int, list[Point], int]] = []
         self.nets: list[Net] = []
         self.used: set[str] = set()
         self.left: dict[str, int] = defaultdict(int)
+        #: cut-outs in the board
+        self.holes: list[tuple[Point, ...]] = []
 
     # -- reading ------------------------------------------------------------------------------
 
@@ -186,21 +208,14 @@ class BoardReader:
             loose.pads += owner.pads
         for pad in loose.pads:
             objects += self._free_pad(*pad)
-        for side in Layer:
+        for side in SIDES:
             shapes = loose.silk[side] + self._lettering([t for t in loose.texts if _SILK[t.item.layer] is side])
             if shapes:
                 objects.append(board_drawing(shapes, side, CATEGORY))
-        edge = without_repeats(tuple(self._moved(outline(self.info))))
-        if len(edge) > 2 and not polygon_problem(edge):
-            objects.append(Outline(edge))
+        if self._closed():
+            objects += board_edges([self.edge, *self.holes], note)
         elif objects:
             note("The PCB has no closed board edge. Draw one before you make production files.")
-        inner = self._inner_layers()
-        if inner:
-            note(
-                f"This board has {inner + 2} copper layers, but CircuitForge has only two. What is on the inner"
-                " layers was left out, so connections are missing. Use the board to look at it, not to have it made."
-            )
         self.simplified.report(note, "Altium")
         for text, places in (
             (
@@ -220,25 +235,37 @@ class BoardReader:
         changes: dict[str, Any] = {n.id: n for n in self.nets if n.id in self.used}
         changes |= {o.id: o for o in objects}
         changes[self.target.board.info.id] = BoardInfo(self.target.title)
+        changes[self.stack.id] = self.stack
         self.target.board.apply(changes)
         self._limits()
 
-    def _inner_layers(self) -> int:
-        """How many copper layers are between top and bottom, by the chain that the board keeps."""
-        at, seen = self.info.whole("LAYER1NEXT"), set[int]()
+    def _closed(self) -> bool:
+        return len(self.edge) > 2 and not polygon_problem(self.edge)
+
+    def _inner_layers(self) -> list[int]:
+        """The copper layers between top and bottom in their order, by the chain that the board keeps."""
+        at, seen = self.info.whole("LAYER1NEXT"), list[int]()
         while at not in (0, 32) and at not in seen and at < 64:
-            seen.add(at)
+            seen.append(at)
             at = self.info.whole(f"LAYER{at}NEXT")
-        return len(seen & _INNER)
+        return [n for n in seen if n in _INNER]
 
     def _left_out(self) -> None:
         note, left = self.target.note, self.left
         if n := left["inner"]:
-            note(f"{n} traces, areas and texts on inner copper layers were left out.")
+            note(
+                f"{n} traces, pads and areas on inner copper layers were left out, because CircuitForge has no place for them."
+            )
+        if n := left["planes"]:
+            note(
+                f"{n} lines and areas that cut copper out of internal planes were left out, so CircuitForge fills copper"
+                " there. Check these places."
+            )
         if n := left["vias"]:
             note(
-                f"{n} vias do not go through the whole board in Altium. CircuitForge has only vias that do, so those"
-                " that reach the top or the bottom became normal vias, and the others were left out."
+                f"{n} vias do not go through the whole board in Altium. CircuitForge has only vias that do, so"
+                " these became normal vias. They can touch copper on layers that they did not reach before, so check the"
+                " design rules."
             )
         if n := left["keepout"]:
             note(f"{n} keep-out lines and areas were left out. CircuitForge does not have them, so mind them yourself.")
@@ -246,8 +273,8 @@ class BoardReader:
             note(f"{n} cut-outs in copper areas were left out, so CircuitForge fills copper there. Check these places.")
         if n := left["holes"]:
             note(
-                f"The board has {n} cut-outs. CircuitForge uses only the outer edge, so they were left out. Tell the"
-                " manufacturer about them, or drill them as holes."
+                f"{n} cut-outs in the board were left out because of their shape. Draw them again with the cut-out"
+                " tools."
             )
         if n := left["odd"]:
             note(f"{n} copper areas were left out because of their shape.")
@@ -279,10 +306,14 @@ class BoardReader:
             self.left["keepout"] += 1
         elif item.teardrop:
             self.left["teardrops"] += 1
-        elif item.layer in _COPPER:
+        elif item.layer in _PLANES and item.layer in self.copper:
+            self.cuts.append((item.layer, points, width))
+        elif item.layer in self.copper:
             net = self._net(item.net)
             ends = zip(points, points[1:], strict=False)
-            return [Trace(new_id("trc"), _COPPER[item.layer], a, b, max(width, 1_000), net) for a, b in ends if a != b]
+            return [
+                Trace(new_id("trc"), self.copper[item.layer], a, b, max(width, 1_000), net) for a, b in ends if a != b
+            ]
         elif item.layer in _SILK:
             self.own[item.part].silk[_SILK[item.layer]].append(SilkShape(tuple(points)))
         elif item.layer in _INNER:
@@ -314,8 +345,6 @@ class BoardReader:
             x, y, size, hole, start, end = item.numbers("4i2B", 13)
             if {start, end} != {1, 32}:
                 self.left["vias"] += 1
-                if not {start, end} & {1, 32}:
-                    continue
             diameter, drill = board_length(size), board_length(hole)
             if 0 < drill < diameter:
                 made.append(Via(new_id("via"), self._point(x, y), diameter, drill, self._net(item.net)))
@@ -333,10 +362,8 @@ class BoardReader:
             wide[key] = data[at + 8 : at + 8 + size].decode("utf-16-le", "replace").rstrip("\0")
             at += 8 + size
         for item, pieces in self._items("TEXTS6", _TEXT, 2):
-            if item.layer in _COPPER:
+            if item.layer in self.copper:
                 self.left["texts"] += 1
-            elif item.layer in _INNER:
-                self.left["inner"] += 1
             if item.layer not in _SILK:
                 continue
             x, y, height, _, turn, mirrored = item.numbers("iiiHdB", 13)
@@ -399,27 +426,31 @@ class BoardReader:
             about = parse_record(item.data[22 : 22 + size])
             kind = about.whole("KIND")
             if about.flag("ISBOARDCUTOUT"):
-                self.left["holes"] += 1
+                ring = without_repeats(tuple(self._region(item, 22 + size, bool(shaped))))
+                if polygon_problem(ring):
+                    self.left["holes"] += 1
+                else:
+                    self.holes.append(ring)
                 continue
             if kind == 1:
-                self.left["cutouts"] += item.layer in (*_COPPER, _EVERY)
+                self.left["cutouts"] += item.layer in (*self.copper, _EVERY)
                 continue
             if kind != 0:
                 continue
-            if holes and item.polygon == _NOTHING and item.layer in _COPPER:
+            if holes and item.polygon == _NOTHING and item.layer in self.copper:
                 self.left["cutouts"] += holes
             made += self._solid(item, self._region(item, 22 + size, bool(shaped)))
-        connect = self._rule("PolygonConnect")
-        style = connect.text("CONNECTSTYLE").casefold() if connect else ""
-        clearance = self._area_clearance()
+        clearance, joins = self._area_clearance(), self._joins("PolygonConnect", "CONNECTSTYLE", "AIRGAPWIDTH")
+        around, plane_joins = self._plane_rules()
         polygons = records(self.file.read("POLYGONS6/DATA"))
         empty: list[str] = []
         most = max((p.whole("POURINDEX") for p in polygons), default=0)
         for record in polygons:
-            layer = record.text("LAYER").upper()
-            if layer not in _NAMED:
+            number = _NAMED.get(record.text("LAYER").upper(), 0)
+            if number not in self.copper:
                 self.left["inner"] += 1
                 continue
+            plane = number in _PLANES
             points = without_repeats(tuple(self._moved(outline(record))))
             if polygon_problem(points):
                 self.left["odd"] += 1
@@ -434,25 +465,76 @@ class BoardReader:
             made.append(
                 Zone(
                     new_id("zon"),
-                    _NAMED[layer],
+                    self.copper[number],
                     points,
                     net,
-                    clearance=clearance,
+                    clearance=around if plane else clearance,
                     min_width=min(mm(2), max(width, mm(0.1))),
-                    connection=PadConnection.SOLID if style == "direct" else PadConnection.THERMAL,
-                    thermal_gap=connect.length("AIRGAPWIDTH", mm(0.25)) if connect else mm(0.25),
-                    spoke_width=max(1_000, connect.length("RELIEFCONDUCTORWIDTH", mm(0.25))) if connect else mm(0.25),
+                    **(plane_joins if plane else joins),
                     islands=Islands.REMOVE if record.flag("REMOVEDEAD") or net else Islands.KEEP,
-                    # Altium fills the lowest number first.
-                    priority=min(1000, max(0, most - record.whole("POURINDEX"))),
+                    # Altium fills the lowest number first. In a plane the smaller parts are cut out of the larger
+                    # ones, which is also what equal numbers mean here.
+                    priority=0 if plane else min(1000, max(0, most - record.whole("POURINDEX"))),
                 )
             )
             self.left["areas"] += 1
+        made += self._whole_planes({z.layer for z in made}, around, plane_joins)
+        self._count_cuts(made)
         if empty:
             self.target.note(
                 "These copper areas are not filled in Altium, but CircuitForge fills every area.", sorted_names(empty)
             )
         return made
+
+    def _joins(self, kind: str, style: str, gap: str) -> dict[str, Any]:
+        """How a rule wants pads to be joined to copper areas."""
+        rule = self._rule(kind) or Record()
+        return {
+            "connection": PadConnection.SOLID if rule.text(style).casefold() == "direct" else PadConnection.THERMAL,
+            "thermal_gap": rule.length(gap, mm(0.25)),
+            "spoke_width": max(1_000, rule.length("RELIEFCONDUCTORWIDTH", mm(0.25))),
+        }
+
+    def _plane_rules(self) -> tuple[int, dict[str, Any]]:
+        """The clearance and the pad connections in internal planes."""
+        rule = self._rule("PlaneClearance") or Record()
+        joins = self._joins("PlaneConnect", "PLANECONNECTSTYLE", "RELIEFAIRGAP")
+        # Altium measures it from the hole, because pins that pass through have no copper in a plane. Here they keep
+        # their rings, so the usual distance between copper is enough around them.
+        return min(self._area_clearance(), rule.length("CLEARANCE", mm(0.25))), joins
+
+    def _whole_planes(self, divided: set[Layer], clearance: int, joins: dict[str, Any]) -> list[Zone]:
+        """Planes that the file does not draw are copper over the whole board, on the net that the board names."""
+        made: list[Zone] = []
+        unknown: list[str] = []
+        for number, layer in self.copper.items():
+            if number not in _PLANES or layer in divided:
+                continue
+            name = readable(self.info.text(f"PLANE{number - 38}NETNAME")).casefold()
+            index = next((i for i, n in enumerate(self.nets) if n.name.casefold() == name), None)
+            if index is None or not self._closed():
+                unknown.append(self.stack.inner[layer.number - 1] or layer.label)
+                continue
+            self.left["areas"] += 1
+            made.append(Zone(new_id("zon"), layer, self.edge, self._net(index), clearance, **joins))
+        if unknown:
+            self.target.note(
+                "These internal planes have no net, so they are empty in CircuitForge.", sorted_names(unknown)
+            )
+        return made
+
+    def _count_cuts(self, zones: list[Zone]) -> None:
+        """Lines on a plane take copper away. Those along the edge of a part of it only divide it, which the zones do."""
+        borders: dict[Layer, list[tuple[Point, Point]]] = defaultdict(list)
+        for layer in {self.copper[number] for number, _, _ in self.cuts}:
+            borders[layer] = list(edges(self.edge)) if self._closed() else []
+            borders[layer] += [side for z in zones if z.layer is layer for side in edges(z.points)]
+        for number, points, width in self.cuts:
+            near = width + mm(0.6)
+            for a, b in zip(points, points[1:], strict=False):
+                middle = ((a[0] + b[0]) // 2, (a[1] + b[1]) // 2)
+                sides = borders[self.copper[number]]
+                self.left["planes"] += all(point_segment_distance(middle, *side) > near for side in sides)
 
     def _net_name(self, key: str | None) -> str:
         return next((n.name for n in self.nets if n.id == key), "(no net)")
@@ -485,11 +567,13 @@ class BoardReader:
             self.left["teardrops"] += 1
         elif item.keepout:
             self.left["keepout"] += 1
-        elif item.layer in _INNER:
+        elif item.layer in _PLANES and item.layer in self.copper:
+            self.left["planes"] += 1
+        elif item.layer in _INNER and item.layer not in self.copper:
             self.left["inner"] += 1
         elif item.layer in _SILK and points:
             self.own[item.part].silk[_SILK[item.layer]].append(SilkShape((*points, points[0])))
-        elif item.layer in _COPPER:
+        elif item.layer in self.copper:
             corner = without_repeats(tuple(points))
             if polygon_problem(corner):
                 self.left["odd"] += 1
@@ -498,7 +582,7 @@ class BoardReader:
             return [
                 Zone(
                     new_id("zon"),
-                    _COPPER[item.layer],
+                    self.copper[item.layer],
                     corner,
                     self._net(item.net),
                     clearance,

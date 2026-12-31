@@ -1,6 +1,7 @@
 """Opening Altium projects, checked with files that the tests make themselves."""
 
 import json
+import math
 import random
 
 import altium_file as af
@@ -304,13 +305,30 @@ def test_what_cannot_be_kept_is_reported(tmp_path):
     found = altium_import.load(path)
     told = notes(found)
     for words in (
-        "ODD pad 1", "octagons", "square in Altium", "not in the middle", "4 copper layers", "2 vias", "1 cut-outs. C",
+        "ODD pad 1", "octagons", "square in Altium", "not in the middle", "2 vias", "1 closed shapes",
         "1 texts in copper", "1 cut-outs in copper",
     ):  # fmt: skip
         assert words in told, words
-    assert len(found.project.board.vias) == 1
+    assert "1 traces, pads and areas on inner copper layers" in told  # a pad of a part inside the board
+    assert len(found.project.board.layers) == 4 and len(found.project.board.vias) == 2
     (odd,) = [c for c in found.project.board.components if c.footprint.name == "ODD"]
     assert [p.width for p in odd.footprint.pads if p.number == "4"] == [60 * MIL]
+
+
+def test_cutouts_come_along(tmp_path):
+    turns = [math.radians(5 * k) for k in range(72)]
+    ring = [(1700 + 80 * math.cos(t), 1500 + 80 * math.sin(t)) for t in turns]
+    square = [(1200, 1200), (1400, 1200), (1400, 1300), (1200, 1300)]
+    shapes = b"".join(af.region(af.EVERY, s, "KIND=0|ISBOARDCUTOUT=TRUE") for s in (square, ring))
+    path = tmp_path / "holes.PcbDoc"
+    edge = af.corners((1000, 1000), (2000, 1000), (2000, 2000), (1000, 2000))
+    path.write_bytes(af.board({"Regions6": shapes}, edge))
+    found = altium_import.load(path)
+    window, hole = found.project.board.cutouts
+    assert window.is_rectangle and not window.radii and hole.is_circle
+    x0, y0, x1, y1 = bbox_of(window.points)
+    assert (x1 - x0, y1 - y0) == (200 * MIL, 100 * MIL)
+    assert "cut-outs" not in notes(found)
 
 
 def test_a_newer_region_with_arcs_and_a_moved_origin(tmp_path):

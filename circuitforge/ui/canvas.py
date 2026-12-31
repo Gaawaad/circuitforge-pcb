@@ -22,9 +22,9 @@ from ..core.geometry import (
     point_segment_distance,
     polygon_area,
 )
-from ..core.model import BoardObject, Changes, Component, Layer, Outline, Pad, PadKind, Trace, Via, Zone
+from ..core.model import BoardObject, Changes, Component, Cutout, Layer, Outline, Pad, PadKind, Trace, Via, Zone
 from .base_canvas import BaseCanvas
-from .render import Renderer, View, qpoint
+from .render import Handle, Renderer, View, handles, qpoint
 from .scene import Scene
 from .state import AppState
 
@@ -122,11 +122,11 @@ class BoardCanvas(BaseCanvas):
         """Points that attract the cursor."""
         board = self.state.board
         if self._anchors is None or self._anchors.source != (id(board), board.revision):
-            both = frozenset(Layer)
+            every = board.copper
             found: list[tuple[Point, frozenset[Layer]]] = [
                 (p.center, p.layers) for p in board.all_pads() if p.kind is not PadKind.HOLE
             ]
-            found += [(v.position, both) for v in board.vias]
+            found += [(v.position, every) for v in board.vias]
             for t in board.traces:
                 found += [(t.start, frozenset((t.layer,))), (t.end, frozenset((t.layer,)))]
             self._anchors = _Anchors((id(board), board.revision), found, BoxIndex((*q, *q) for q, _ in found))
@@ -172,7 +172,7 @@ class BoardCanvas(BaseCanvas):
         result: list[tuple[float, Hit]] = []
         near = self.nearby(p, margin)
         for via in (o for o in near if isinstance(o, Via)):
-            if self._layers_visible(frozenset(Layer)) and via.shape().contains(p, margin / 2):
+            if self._layers_visible(board.copper) and via.shape().contains(p, margin / 2):
                 result.append((0, Hit(via.id)))
         for trace in (o for o in near if isinstance(o, Trace)):
             if state.visible[trace.layer.value] and trace.shape().contains(p, margin):
@@ -192,13 +192,11 @@ class BoardCanvas(BaseCanvas):
             elif point_in_polygon(p, comp.courtyard()):
                 # Small parts first, so that they stay reachable on top of large ones.
                 result.append((4 + abs(polygon_area(comp.courtyard())) * 1e-20, Hit(comp.id)))
-        outline = board.outline
-        if (
-            outline
-            and state.visible["outline"]
-            and any(point_segment_distance(p, a, b) <= margin * 1.5 for a, b in edges(outline.points))
-        ):
-            result.append((9, Hit(outline.id)))
+        for shape in (*board.cutouts, board.outline) if state.visible["outline"] else ():
+            if shape and self.on_edge(shape, p):
+                result.append((8.5 if isinstance(shape, Cutout) else 9, Hit(shape.id)))
+            elif isinstance(shape, Cutout) and point_in_polygon(p, shape.points):
+                result.append((9.5, Hit(shape.id)))
         for zone in board.zones:
             if not state.visible["zones"] or not state.visible[zone.layer.value]:
                 continue
@@ -221,13 +219,13 @@ class BoardCanvas(BaseCanvas):
         """(net, owner id, layers) of copper at a point; assigned copper is preferred."""
         board = self.state.board
         found: list[tuple[str | None, str, frozenset[Layer]]] = []
-        both = frozenset(Layer)
+        every = board.copper
         near = self.nearby(p)
         for comp in (o for o in near if isinstance(o, Component)):
             for pad in board.pads(comp):
                 if pad.kind is not PadKind.HOLE and pad.shape.contains(p):
                     found.append((pad.net, pad.component_id, pad.layers))
-        found += [(v.net, v.id, both) for v in near if isinstance(v, Via) and v.shape().contains(p)]
+        found += [(v.net, v.id, every) for v in near if isinstance(v, Via) and v.shape().contains(p)]
         found += [(t.net, t.id, frozenset((t.layer,))) for t in near if isinstance(t, Trace) and t.shape().contains(p)]
         found = [f for f in found if layer is None or layer in f[2]]
         found.sort(key=lambda f: f[0] is None)
@@ -395,7 +393,8 @@ class BoardCanvas(BaseCanvas):
             p.fillRect(area, QColor(self.renderer.palette.theme.canvas))
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         outline = state.board.outline
-        self.renderer.draw_board_area(p, view, None if outline and outline.id in hidden else outline)
+        cutouts = [c for c in state.board.cutouts if c.id not in hidden]
+        self.renderer.draw_board_area(p, view, None if outline and outline.id in hidden else outline, cutouts)
         if background and state.visible["grid"]:
             self.renderer.draw_grid(p, view, state.grid, self.width(), self.height())
         clip = self._clip(area, 2)
@@ -417,6 +416,7 @@ class BoardCanvas(BaseCanvas):
             self.scene.names,
             state.fills,
             text_clip,
+            state.board.layers,
         )
         self._paint_rats(p, hidden)
         if state.visible["markers"] and not hidden:
@@ -436,7 +436,9 @@ class BoardCanvas(BaseCanvas):
         moving = [o for o in preview.values() if o is not None]
         if moving:
             clip = self.view.visible_box(self.width(), self.height())
-            self.renderer.draw_objects(p, self.view, moving, state.visible, state.active_layer, clip)
+            self.renderer.draw_objects(
+                p, self.view, moving, state.visible, state.active_layer, clip, layers=state.board.layers
+            )
             self._paint_moving_rats(p, preview)
         objects = state.board.objects
         chosen = [preview.get(k) or objects.get(k) for k in state.selection]
@@ -562,10 +564,14 @@ class BoardCanvas(BaseCanvas):
             elif isinstance(obj, Trace):
                 shapes, state_visible = [obj.shape()], self.state.visible[obj.layer.value]
             elif isinstance(obj, Via):
-                shapes, state_visible = [obj.shape()], self._layers_visible(frozenset(Layer))
+                shapes, state_visible = [obj.shape()], self._layers_visible(board.copper)
             elif isinstance(obj, Zone):
                 shown = self.state.visible["zones"] and self.state.visible[obj.layer.value]
                 if enclosed and shown and bbox_contains(area.bbox, bbox_of(obj.points)):
+                    found.add(key)
+                continue
+            elif isinstance(obj, Cutout):
+                if enclosed and self.state.visible["outline"] and bbox_contains(area.bbox, bbox_of(obj.points)):
                     found.add(key)
                 continue
             else:
@@ -579,15 +585,22 @@ class BoardCanvas(BaseCanvas):
                 found.add(key)
         return found
 
-    def on_edge(self, shape: Outline | Zone, p: Point) -> bool:
+    def on_edge(self, shape: Outline | Cutout | Zone, p: Point) -> bool:
         return any(point_segment_distance(p, a, b) <= self.view.nm(PICK_PIXELS) * 1.5 for a, b in edges(shape.points))
 
-    def corner_at(self, screen: QPointF) -> tuple[Outline | Zone, int] | None:
-        """The corner of a selected outline or zone under the cursor."""
+    def handle_at(self, screen: QPointF) -> tuple[Outline | Cutout | Zone, Handle] | None:
+        """The handle of a selected outline, cut-out or zone under the cursor."""
+        best = None
         for key in self.state.selection:
             obj = self.state.board.objects.get(key)
-            if isinstance(obj, (Outline, Zone)):
-                for i, corner in enumerate(obj.points):
-                    if (self.view.to_screen(corner) - screen).manhattanLength() <= 9:
-                        return obj, i
-        return None
+            if isinstance(obj, (Outline, Cutout, Zone)):
+                for handle in handles(obj, self.view):
+                    far = (handle.at - screen).manhattanLength()
+                    if far <= 9 and (best is None or far < best[0]):
+                        best = far, obj, handle
+        return best[1:] if best else None
+
+    def corner_at(self, screen: QPointF) -> tuple[Outline | Cutout | Zone, int] | None:
+        """The corner of a selected outline, cut-out or zone under the cursor."""
+        found = self.handle_at(screen)
+        return (found[0], found[1].index) if found and found[1].kind != "side" else None

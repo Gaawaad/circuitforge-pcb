@@ -342,3 +342,23 @@ def test_a_second_net_of_the_same_name_as_a_filler_does_no_harm(example):
     net = board.net_by_name("OUT")
     board.apply({net.id: replace(net, name="IN")})
     assert read_order("delete the traces of in", board) is None  # "in" is read as a word, so the model decides
+
+
+def test_corners_and_cutouts(one, example):
+    rounded = one("set_board_outline", settings=("radius=3",))
+    assert rounded.after.outline.radii == (3_000_000,) * 4 and "radius 3 mm" in rounded.steps[0].text
+    x0, _y0, x1, y1 = (v / 1e6 for v in example[0].bbox(["outline"]))
+    x, y = (x0 + x1) / 2, y1 - 3
+    more = [
+        Change("set_board_outline", "", settings=("radius=3",)),
+        Change("set_board_outline", "", settings=("width=90",)),
+        Change("add_cutout", "", x=x, y=y, settings=("diameter=2",)),
+        Change("add_cutout", "", x=x + 5, y=y, settings=("width=4", "height=2", "radius=1")),
+    ]
+    after = plan(more, *example).after
+    assert after.outline.radii == (3_000_000,) * 4 and [c.is_circle for c in after.cutouts] == [True, False]
+    left = plan([*more, Change("remove_cutouts", "", x=x, y=y)], *example).after.cutouts
+    assert [c.is_circle for c in left] == [False]
+    assert not plan([*more, Change("remove_cutouts", "all")], *example).after.cutouts
+    assert "inside the board" in one("add_cutout", x=x1 + 9, y=y, settings=("diameter=2",))
+    assert "middle" in one("add_cutout", settings=("diameter=2",)) and "no such" in one("remove_cutouts", "all")

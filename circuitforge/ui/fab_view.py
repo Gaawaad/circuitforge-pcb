@@ -28,7 +28,7 @@ from ..core.drill_read import Hit
 from ..core.geometry import BBox, Point, bbox_overlap, bbox_union
 from ..core.gerber_read import FileProblem, Mark
 from ..core.gerber_set import DRAWING, OUTLINE, Comparison, Difference, FabLayer, FabSet, Role, compare, read_set
-from ..core.model import Board
+from ..core.model import INNER_LAYERS, Board
 from ..core.zones import Piece
 from .ai_settings import Job
 from .render import NM, View
@@ -47,6 +47,7 @@ CHOICES = [
     *(Role(kind, side) for kind in ("copper", "mask", "paste", "silk") for side in ("top", "bottom")),
     OUTLINE,
     DRAWING,
+    *(Role("copper", "inner", layer.number + 1) for layer in INNER_LAYERS),
 ]
 
 
@@ -95,18 +96,16 @@ class FabCanvas(QWidget):
         self._kept: tuple[object, QPixmap] | None = None
 
     def color(self, role: Role) -> QColor:
+        inner = INNER_LAYERS[min(max(role.number - 2, 0), len(INNER_LAYERS) - 1)].value
         name = {
-            "copper": {"top": "top", "bottom": "bottom", "inner": "zones"}.get(role.side, "zones"),
+            "copper": {"top": "top", "bottom": "bottom", "inner": inner}.get(role.side, "zones"),
             "mask": "courtyard",
             "paste": "text",
             "silk": "silk_bottom" if role.side == "bottom" else "silk_top",
             "outline": "outline",
             "drill": "rats",
         }.get(role.kind, "text")
-        color = self.colors.layer(name)
-        if role.kind == "copper" and role.side == "inner":
-            color = QColor.fromHsv((color.hsvHue() + 47 * max(0, role.number - 2)) % 360, 150, color.value())
-        return color
+        return self.colors.layer(name)
 
     def changed(self) -> None:
         self._kept = None

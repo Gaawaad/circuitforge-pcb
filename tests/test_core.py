@@ -27,6 +27,7 @@ from circuitforge.core.geometry import (
 )
 from circuitforge.core.library import builtin_library, search
 from circuitforge.core.model import (
+    SIDES,
     Board,
     BoardInfo,
     Component,
@@ -224,7 +225,7 @@ def test_undo_redo_restores_exact_state():
     steps = 0
     while doc.undo():
         steps += 1
-    assert steps == 4 and doc.design.objects.keys() == {"info", "rules", "output"}
+    assert steps == 4 and doc.design.objects.keys() == {"info", "layers", "rules", "output"}
     while doc.redo():
         pass
     assert doc.design.objects == after
@@ -492,7 +493,7 @@ def test_example_is_complete():
     conn = analyse(board)
     assert not conn.rats and not conn.shorts and not conn.unassigned
     assert run_drc(board).issues == []
-    assert board.vias and {t.layer for t in board.traces} == set(Layer)
+    assert board.vias and {t.layer for t in board.traces} == set(SIDES)
     items = copper_items(board)
     gap = min(a.shape.distance(b.shape) for a in items for b in items if a.net != b.net and a.layers & b.layers)
     assert gap >= mm(0.3)

@@ -20,12 +20,15 @@ from PySide6.QtGui import (
     QTransform,
 )
 
+from ..core.edge import fitted
 from ..core.geometry import BBox, BoxIndex, Point, Shape, bbox_of, bbox_overlap, bbox_union
 from ..core.model import (
+    SIDES,
     SILK_WIDTH,
     Board,
     BoardObject,
     Component,
+    Cutout,
     LabelPlace,
     Layer,
     Outline,
@@ -97,8 +100,61 @@ def qpoint(p: Point) -> QPointF:
     return QPointF(p[0] * NM, p[1] * NM)
 
 
+@dataclass(frozen=True, slots=True)
+class Handle:
+    """Something on a selected outline, cut-out or zone that can be dragged."""
+
+    kind: str  # "corner", "side" or "round"
+    index: int  # of the corner, or of the corner where the side begins
+    at: QPointF
+
+
+#: Shapes with more corners, and sides shorter than this on the screen, only have handles at their corners.
+MOST_HANDLES = 40
+ROOM = 44
+#: Where the handle for the radius of a sharp corner is, in pixels from the corner.
+INWARD = 20
+
+
+def handles(shape: Outline | Cutout | Zone, view: View) -> list[Handle]:
+    if isinstance(shape, Zone):
+        return [Handle("corner", i, view.to_screen(p)) for i, p in enumerate(shape.points)]
+    spots = [view.to_screen(p) for p in shape.corners]
+    n = len(spots)
+    if shape.is_circle:  # it only has a size
+        return [Handle("side", i, (p + spots[(i + 1) % n]) / 2) for i, p in enumerate(spots)]
+    found = [Handle("corner", i, p) for i, p in enumerate(spots)]
+    if n > MOST_HANDLES:
+        return found
+    lengths = [math.hypot(b.x() - a.x(), b.y() - a.y()) for a, b in zip(spots, spots[1:] + spots[:1], strict=True)]
+    fits = fitted(shape.corners, shape.radius_list)
+    for i, at in enumerate(spots):
+        after = spots[(i + 1) % n]
+        if lengths[i] >= ROOM:
+            found.append(Handle("side", i, (at + after) / 2))
+        if min(lengths[i], lengths[i - 1]) < ROOM:
+            continue
+        a, b = (spots[i - 1] - at) / lengths[i - 1], (after - at) / lengths[i]
+        way = a + b
+        size = math.hypot(way.x(), way.y())
+        if size < 0.1:
+            continue
+        # In the middle of the curve, or a little inside a corner that is not very round.
+        half = math.sqrt(max(1e-6, 1 - (size / 2) ** 2))  # sine of half the angle
+        far = max(INWARD, view.pixels(fits[i]) * (1 / half - 1) + 12)
+        found.append(Handle("round", i, at + way / size * far))
+    return found
+
+
 def polygon(points: Iterable[Point]) -> QPolygonF:
     return QPolygonF([qpoint(p) for p in points])
+
+
+def edge_path(edge: Outline | Cutout) -> QPainterPath:
+    path = QPainterPath()
+    path.addPolygon(polygon(edge.points))
+    path.closeSubpath()
+    return path
 
 
 def shape_path(shape: Shape) -> QPainterPath:
@@ -290,13 +346,16 @@ class Renderer:
 
     # -- painting ---------------------------------------------------------
 
-    def draw_board_area(self, p: QPainter, view: View, outline: Outline | None) -> None:
+    def draw_board_area(self, p: QPainter, view: View, outline: Outline | None, cutouts: Iterable[Cutout] = ()) -> None:
         if outline:
+            area = edge_path(outline)
+            for cutout in cutouts:
+                area = area.subtracted(edge_path(cutout))
             p.save()
             p.setTransform(view.transform(), True)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(self.palette.theme.board))
-            p.drawPolygon(polygon(outline.points))
+            p.drawPath(area)
             p.restore()
 
     def draw_grid(self, p: QPainter, view: View, grid: int, width: int, height: int) -> int:
@@ -344,13 +403,14 @@ class Renderer:
         net_names: dict[str, str] | None = None,
         fills: dict[str, ZoneFill] | None = None,
         text_clip: BBox | None = None,
+        layers: Sequence[Layer] = SIDES,
     ) -> None:
-        """Draw objects in layer order: far copper, active copper, holes, silkscreen, outline.
+        """Draw objects in layer order: other copper from the bottom up, active copper, holes, silkscreen, outline.
 
         Values reach far out of their parts. Those of parts in ``text_clip`` are drawn as well.
         """
         valued = []
-        parts, traces, vias, outline = [], [], [], None
+        parts, traces, vias, board_edges = [], [], [], []
         zones: list[Zone] = []
         for obj in objects:
             if isinstance(obj, Component):
@@ -376,8 +436,8 @@ class Renderer:
             elif isinstance(obj, Zone):
                 if visible["zones"]:
                     zones.append(obj)
-            elif isinstance(obj, Outline):
-                outline = obj
+            elif isinstance(obj, (Outline, Cutout)):
+                board_edges.append(obj)
 
         def tint(color: QColor, net: str | None) -> QColor:
             if highlight is None:
@@ -390,7 +450,7 @@ class Renderer:
 
         p.save()
         p.setTransform(view.transform(), True)
-        for layer in (active.other, active):
+        for layer in (*(x for x in reversed(layers) if x is not active), active):
             if not visible[layer.value]:
                 continue
             base = self.palette.layer(layer.value)
@@ -419,7 +479,7 @@ class Renderer:
                 for pad, path in g.pads:
                     if pad.kind is PadKind.SMD:
                         p.fillPath(path, tint(base, pad.net))
-        if visible["top"] or visible["bottom"]:
+        if holes_show := any(visible[layer.value] for layer in layers):
             plated = self.palette.layer("through")
             for g in parts:
                 if highlight is None:
@@ -467,15 +527,16 @@ class Renderer:
                 line = tint(self.palette.layer("zones"), zone.net)
                 p.setPen(self._cosmetic(line, 1.4, Qt.PenStyle.DashLine))
                 p.drawPolygon(polygon(zone.points))
-        if outline and visible["outline"]:
+        if visible["outline"]:
             p.setPen(self._cosmetic(self.palette.layer("outline"), 2))
-            p.drawPolygon(polygon(outline.points))
+            for edge in board_edges:
+                p.drawPolygon(polygon(edge.points))
         p.restore()
 
         if visible["text"]:
             self._draw_values(p, view, valued)
         if net_names is not None:
-            self._draw_pad_labels(p, view, parts, net_names, visible)
+            self._draw_pad_labels(p, view, parts, net_names, visible, holes_show)
 
     @staticmethod
     def _draw_discs(p: QPainter, centers: list[QPointF], diameter: int, color: QColor) -> None:
@@ -516,7 +577,13 @@ class Renderer:
         p.restore()
 
     def _draw_pad_labels(
-        self, p: QPainter, view: View, parts: list[_PartGraphics], names: dict[str, str], visible: dict[str, bool]
+        self,
+        p: QPainter,
+        view: View,
+        parts: list[_PartGraphics],
+        names: dict[str, str],
+        visible: dict[str, bool],
+        holes_show: bool,
     ) -> None:
         p.save()
         font = QFont(p.font())
@@ -524,7 +591,8 @@ class Renderer:
             if view.pixels(g.widest) < 7:
                 continue
             for pad, _ in g.pads:
-                if pad.kind is PadKind.HOLE or not any(visible[layer.value] for layer in pad.layers):
+                shown = visible[g.source.side.value] if pad.kind is PadKind.SMD else holes_show
+                if pad.kind is PadKind.HOLE or not shown:
                     continue
                 x0, y0, x1, y1 = pad.shape.bbox
                 a, b = view.to_screen((x0, y1)), view.to_screen((x1, y0))
@@ -573,15 +641,20 @@ class Renderer:
             p.drawPath(self._selection_path(shapes))
         p.setPen(self._cosmetic(line, 3))
         for obj in objects:
-            if isinstance(obj, (Outline, Zone)):
+            if isinstance(obj, (Outline, Cutout, Zone)):
                 p.drawPolygon(polygon(obj.points))
         p.restore()
         for obj in objects:
-            if isinstance(obj, (Outline, Zone)):
+            if isinstance(obj, (Outline, Cutout, Zone)):
                 p.save()
                 p.setPen(QPen(line, 1.5))
                 p.setBrush(QColor(self.palette.theme.accent))
-                for corner in obj.points:
-                    c = view.to_screen(corner)
-                    p.drawRect(QRectF(c.x() - 4, c.y() - 4, 8, 8))
+                for handle in handles(obj, view):
+                    c = handle.at
+                    if handle.kind == "corner":
+                        p.drawRect(QRectF(c.x() - 4, c.y() - 4, 8, 8))
+                    elif handle.kind == "side":
+                        p.drawRect(QRectF(c.x() - 2.5, c.y() - 2.5, 5, 5))
+                    else:
+                        p.drawEllipse(c, 4, 4)
                 p.restore()

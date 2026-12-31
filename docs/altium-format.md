@@ -21,6 +21,17 @@ Most data are records of named values: size `u32`, then `|RECORD=1|LOCATION.X=10
 - True and false are `T` and `F`, or `TRUE` and `FALSE`.
 - `R\S\T\` has a bar over it. CircuitForge writes `/RST`.
 
+## Inner layers
+
+`Board6` chains the layers from top to bottom: `LAYER1NEXT` holds the number of the layer below the top, and so on until 32, the bottom. The numbers alone do not tell the order. `LAYERnNAME` is the name of a layer.
+
+Numbers 2 to 31 are drawn like the outer layers. Numbers 39 to 54 are internal planes, where it is the other way round: copper is everywhere, and what is drawn takes it away.
+
+- `PLANEnNETNAME`, with n from 1, is the net of a plane.
+- A divided plane has records in `Polygons6` with `LAYER=PLANEn` and a net for each part. The smaller part is cut out of the larger one.
+- Lines along the edge of the board or of a part only separate them. CircuitForge leaves out other lines and areas on planes, and counts them in the report.
+- The rules `PlaneClearance` and `PlaneConnect` say how far foreign holes stay away and how pins join the plane. Altium measures the distance from the hole. CircuitForge keeps the ring of a pad on every layer and measures from the ring.
+
 ## The project
 
 `.PrjPcb` is a text file with sections. `[Design]` has the settings, and each `[DocumentN]` or `[DeviceSheetN]` has a `DocumentPath`. Paths on other drives or computers are never followed; the file is looked for beside the project instead.

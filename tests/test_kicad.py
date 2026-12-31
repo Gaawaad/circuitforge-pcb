@@ -51,6 +51,14 @@ def test_all_sheets_and_units_of_the_schematic_are_joined(opened):
     round_trip(opened)
 
 
+def test_cutouts_come_along(tmp_path):
+    drawn = '(gr_circle (center 130 122) (end 133 122) (stroke (width 0.1)) (layer "Edge.Cuts"))'
+    drawn += ' (gr_rect (start 104 120) (end 112 124) (stroke (width 0.1)) (layer "Edge.Cuts"))'
+    board = kicad_import.load(kf.project(tmp_path / "demo", pcb=kf.board(drawn))).project.board
+    assert sorted(c.is_circle for c in board.cutouts) == [False, True]
+    assert sorted(r for r in board.outline.radius_list if r) == pytest.approx([mm(2)] * 2, abs=2_000)
+
+
 def test_the_board_keeps_its_places_sides_and_copper(opened):
     board = opened.project.board
     x0, y0, x1, y1 = bbox_of(board.outline.points)
@@ -145,9 +153,13 @@ def test_what_cannot_be_kept_is_reported(tmp_path):
     pcb = kf.board(slot).replace(
         '(31 "B.Cu" signal)', '(1 "In1.Cu" signal) (31 "B.Cu" signal)'
     ).replace("(general", '(segment (start 1 1) (end 2 2) (width 0.2) (layer "In1.Cu") (net 0)) (general')  # fmt: skip
-    text = notes(kicad_import.load(kf.project(tmp_path / "demo", pcb=pcb)))
-    for word in ("long hole", "J1", "shape", "3 copper layers"):
+    found = kicad_import.load(kf.project(tmp_path / "demo", pcb=pcb))
+    text = notes(found)
+    for word in ("long hole", "J1", "shape"):
         assert word in text
+    board = found.project.board
+    assert board.stack.inner == ("",) and "copper layers" not in text
+    assert [t.layer for t in board.traces if t.layer is Layer.IN1] == [Layer.IN1]
 
 
 def test_files_that_are_something_else_are_refused(tmp_path):

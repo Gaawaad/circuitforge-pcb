@@ -37,6 +37,7 @@ from ..core.library import footprint_library, own_footprints, search
 from ..core.model import (
     BoardInfo,
     Component,
+    Cutout,
     FootprintDef,
     Islands,
     LabelPlace,
@@ -54,6 +55,7 @@ from .issue_panel import IssuePanel
 from .render import Renderer, View
 from .state import LAYERS, AppState
 from .theme import Palette
+from .tools import size_text
 from .widgets import ChoiceCombo, CommitEdit, LengthEdit, NetCombo, ask_new_net, plural
 
 ID_ROLE = Qt.ItemDataRole.UserRole
@@ -99,13 +101,15 @@ class ExplorerPanel(QTreeWidget):
         outline = self.state.board.outline
         if not outline:
             return "Board: no outline"
-        x0, y0, x1, y1 = bbox_of(outline.points)
-        shape = "" if outline.is_rectangle else f", {len(outline.points)} corners"
-        return f"Board: {self.state.fmt(x1 - x0)} × {self.state.fmt(y1 - y0)}{shape}"
+        shape = "" if outline.is_rectangle else f", {len(outline.corners)} corners"
+        return f"Board: {size_text(outline, self.state)}{shape}"
 
     def _retitle(self) -> None:
         if item := self._items.get("outline"):
             item.setText(0, self._board_text())
+        for cutout in self.state.board.cutouts:
+            if item := self._items.get(cutout.id):
+                item.setText(0, f"Cut-out: {size_text(cutout, self.state)}")
 
     def rebuild(self) -> None:
         self._updating = True
@@ -122,7 +126,10 @@ class ExplorerPanel(QTreeWidget):
             return item
 
         root = add(self, "project", self.state.display_name, str(self.state.path or "Not saved yet"))
-        add(root, "outline", self._board_text(), "The board outline")
+        edge = add(root, "outline", self._board_text(), "The board outline")
+        for cutout in board.cutouts:
+            add(edge, cutout.id, f"Cut-out: {size_text(cutout, self.state)}", "A hole or slot through the board")
+        edge.setExpanded(True)
         parts = sorted(board.components, key=lambda c: natural_key(c.ref))
         node = add(root, "components", f"Components ({len(parts)})")
         for c in parts:
@@ -139,13 +146,17 @@ class ExplorerPanel(QTreeWidget):
             add(node, n.id, f"{n.name} ({len(pads[n.id])})", ", ".join(sorted(pads[n.id], key=natural_key)))
         copper = board.traces
         node = add(root, "copper", f"Copper ({plural(len(copper), 'trace')}, {plural(len(board.vias), 'via')})")
-        for layer in Layer:
+        for layer in board.layers:
             count = [t for t in copper if t.layer is layer]
             length = sum(dist(t.start, t.end) for t in count)
             for zone in (z for z in board.zones if z.layer is layer):
                 name = board.net_name(zone.net) if zone.net else "no net"
                 add(node, zone.id, f"Zone on {layer.label.lower()} ({name})")
-            add(node, f"layer:{layer.value}", f"{layer.label}: {plural(len(count), 'trace')}, {self.state.fmt(length)}")
+            add(
+                node,
+                f"layer:{layer.value}",
+                f"{board.layer_name(layer)}: {plural(len(count), 'trace')}, {self.state.fmt(length)}",
+            )
         root.setExpanded(True)
         for key in self._open:
             if key in self._items:
@@ -442,11 +453,9 @@ class LayersPanel(QWidget):
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._menu)
         self.items: dict[str, QTreeWidgetItem] = {}
-        for key, label in LAYERS.items():
-            item = QTreeWidgetItem(self.tree, [label, ""])
-            item.setData(0, ID_ROLE, key)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            self.items[key] = item
+        self._labels: dict[str, str] = {}
+        change = QPushButton("Copper layers…", toolTip="How many copper layers the board has, and their names")
+        change.clicked.connect(lambda: self.layersRequested.emit())
         note = QLabel(
             "Tick to show. Click a copper layer to work on it. Double-click to change a colour.", wordWrap=True
         )
@@ -455,15 +464,40 @@ class LayersPanel(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.addWidget(self.tree, 1)
         layout.addWidget(note)
+        layout.addWidget(change)
         self.tree.itemChanged.connect(self._changed)
         self.tree.itemClicked.connect(self._clicked)
         self.tree.itemDoubleClicked.connect(lambda item, _c: self._pick_color(item.data(0, ID_ROLE)))
         state.viewChanged.connect(self.sync)
         state.optionsChanged.connect(self.sync)
+        state.boardChanged.connect(self._layers_changed)
         self.sync()
+
+    def _wanted(self) -> dict[str, str]:
+        """What the list shows: the inner layers of this board stand between the outer two."""
+        board, labels = self.state.board, dict(LAYERS)
+        del labels["top"]
+        copper = {layer.value: board.layer_name(layer).replace("Inner copper", "Inner") for layer in board.layers}
+        return copper | labels
+
+    def _layers_changed(self) -> None:
+        if self._labels != self._wanted():
+            self.sync()
+
+    def _fill(self) -> None:
+        self._labels = self._wanted()
+        self.tree.clear()
+        self.items = {}
+        for key, label in self._labels.items():
+            item = QTreeWidgetItem(self.tree, [label, ""])
+            item.setData(0, ID_ROLE, key)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            self.items[key] = item
 
     def sync(self) -> None:
         with QSignalBlocker(self.tree):
+            if self._labels != self._wanted():
+                self._fill()
             for key, item in self.items.items():
                 item.setCheckState(0, Qt.CheckState.Checked if self.state.visible[key] else Qt.CheckState.Unchecked)
                 item.setIcon(0, _swatch(self.palette_.layer(key)))
@@ -474,14 +508,19 @@ class LayersPanel(QWidget):
         self.state.set_visible(item.data(0, ID_ROLE), item.checkState(0) == Qt.CheckState.Checked)
 
     layerClicked = Signal(object)
+    layersRequested = Signal()
 
     def _clicked(self, item: QTreeWidgetItem) -> None:
         key = item.data(0, ID_ROLE)
-        if key in ("top", "bottom"):
+        if key in {layer.value for layer in self.state.board.layers}:
             self.layerClicked.emit(Layer(key))
 
+    def _show_alone(self, layer: Layer) -> None:
+        self.state.show_copper([layer])
+        self.layerClicked.emit(layer)
+
     def _pick_color(self, key: str) -> None:
-        color = QColorDialog.getColor(self.palette_.layer(key), self, f"Colour of {LAYERS[key].lower()}")
+        color = QColorDialog.getColor(self.palette_.layer(key), self, f"Colour of {self._labels[key]}")
         if color.isValid():
             self.palette_.set_layer(key, color)
             self.colorChanged.emit()
@@ -494,7 +533,11 @@ class LayersPanel(QWidget):
             menu.addAction("Change colour…", lambda: self._pick_color(key))
             menu.addAction("Default colour", lambda: (self.palette_.set_layer(key, None), self.colorChanged.emit()))
             menu.addSeparator()
-        menu.addAction("Show all", lambda: [self.state.set_visible(k, True) for k in LAYERS])
+            for layer in self.state.board.layers:
+                if layer.value == key:
+                    menu.addAction("Show no other copper", lambda x=layer: self._show_alone(x))
+            menu.addAction("Show all copper", lambda: self.state.show_copper(self.state.board.layers))
+        menu.addAction("Show all", lambda: [self.state.set_visible(k, True) for k in self.items])
         menu.exec(self.tree.viewport().mapToGlobal(at))
 
 
@@ -686,8 +729,8 @@ class PropertiesPanel(FormPanel):
             elif isinstance(obj, Via):
                 self._copper([obj])
                 self._via(obj)
-            elif isinstance(obj, Outline):
-                self._outline(obj)
+            elif isinstance(obj, (Outline, Cutout)):
+                self._edge(obj)
             elif isinstance(obj, Zone):
                 self._copper([obj])
                 self._zone(obj)
@@ -704,6 +747,7 @@ class PropertiesPanel(FormPanel):
             self._size_fields(outline)
         else:
             self._info("Outline", "Not drawn yet")
+        self._info("Copper", plural(len(self.state.board.layers), "layer"))
         self._info(
             "Contents",
             ", ".join(
@@ -714,45 +758,97 @@ class PropertiesPanel(FormPanel):
                     (self.state.board.traces, "trace"),
                     (self.state.board.vias, "via"),
                     (self.state.board.zones, "zone"),
+                    (self.state.board.cutouts, "cut-out"),
                 )
             ),
         )
 
-    def _size_fields(self, outline: Outline) -> None:
-        x0, y0, x1, y1 = bbox_of(outline.points)
-        if not outline.is_rectangle:
-            self._info("Size", f"{self.state.fmt(x1 - x0)} × {self.state.fmt(y1 - y0)}")
-            return
+    def _size_fields(self, shape: Outline | Cutout) -> None:
+        state = self.state
+        x0, y0, x1, y1 = bbox_of(shape.points)
+        what = "board" if isinstance(shape, Outline) else "cut-out"
 
         def resize(w: int, h: int) -> None:
-            self.state.run("Resize board", lambda: ops.set_outline(ops.rectangle((x0, y0), (x0 + w, y0 + h))))
+            state.run(f"Resize {what}", lambda: ops.resize(state.board, shape.id, w, h))
             self._timer.start()
 
-        self._length("Width", x1 - x0, lambda w: resize(w, y1 - y0), 1)
-        self._length("Height", y1 - y0, lambda h: resize(x1 - x0, h), 1)
+        if shape.is_circle:
+            self._length("Diameter", x1 - x0, lambda d: resize(d, d), 1)
+            return
+        if shape.is_rectangle:
+            self._length("Width", x1 - x0, lambda w: resize(w, y1 - y0), 1)
+            self._length("Height", y1 - y0, lambda h: resize(x1 - x0, h), 1)
+        else:
+            self._info("Size", size_text(shape, state))
 
-    def _outline(self, outline: Outline) -> None:
-        self._heading("Board outline", "Drag a corner to move it. Right-click a side to add a corner.")
-        self._size_fields(outline)
-        table = QTableWidget(len(outline.points), 2)
-        table.setHorizontalHeaderLabels(["X", "Y"])
+        def round_all(radius: int) -> None:
+            state.run("Round corners", lambda: ops.round_corners(state.board, shape.id, radius))
+            self._timer.start()
+
+        radii = set(shape.radius_list)
+        edit = self._length("Corner radius", max(radii), round_all, 0)
+        edit.setToolTip(
+            "How round all corners are. 0 makes them sharp"
+            + ("" if isinstance(shape, Outline) else ". Cut-outs are milled, so sharp corners come out a little round")
+        )
+        if len(radii) > 1:
+            edit.show_text("(several)")
+
+    def _edge(self, shape: Outline | Cutout) -> None:
+        """The board outline or a cut-out."""
+        state = self.state
+        if isinstance(shape, Outline):
+            heading, detail = "Board outline", ""
+        else:
+            heading, detail = "Cut-out", ""
+        if shape.is_circle:
+            detail += "Drag its edge to change the size."
+        else:
+            detail += (
+                "Drag a square to move a corner or a side, or a round handle to round all corners (with Shift only one)."
+                " Right-click a side to add a corner."
+            )
+        self._heading(heading, detail)
+        self._size_fields(shape)
+        x0, y0, x1, y1 = bbox_of(shape.points)
+
+        def shift(dx: int, dy: int) -> None:
+            state.run("Move", lambda: ops.move(state.board, [shape.id], dx, dy, state.follow))
+            self._timer.start()
+
+        if isinstance(shape, Cutout):
+            x, y = (x0 + x1) // 2, (y0 + y1) // 2
+            self._length("Middle X", x, lambda v: shift(v - x, 0))
+            self._length("Middle Y", y, lambda v: shift(0, v - y))
+        if shape.is_circle:
+            return
+        rows = [(*corner, radius) for corner, radius in zip(shape.corners, shape.radius_list, strict=True)]
+        table = QTableWidget(len(rows), 3)
+        table.setObjectName("Corners")
+        table.verticalHeader().hide()
+        table.setHorizontalHeaderLabels(["X", "Y", "Radius"])
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        for row, corner in enumerate(outline.points):
-            for column in (0, 1):
-                edit = LengthEdit(self.state, corner[column])
+        for row, corner in enumerate(rows):
+            for column, value in enumerate(corner):
+                edit = LengthEdit(state, value, 0 if column == 2 else None)
                 edit.setFrame(False)
-                edit.changed.connect(lambda v, r=row, c=column: self._move_corner(r, c, v))
+                edit.changed.connect(lambda v, r=row, c=column: self._change_corner(shape.id, r, c, v))
                 table.setCellWidget(row, column, edit)
-        table.setMinimumHeight(min(300, 32 * (len(outline.points) + 1)))
+        table.setMinimumHeight(min(300, 32 * (len(rows) + 1)))
         self._form.addRow(table)
 
-    def _move_corner(self, row: int, column: int, value: int) -> None:
-        outline = self.state.board.outline
-        if outline:
-            points = [list(p) for p in outline.points]
+    def _change_corner(self, key: str, row: int, column: int, value: int) -> None:
+        state = self.state
+        shape = state.board.objects.get(key)
+        if not isinstance(shape, (Outline, Cutout)) or row >= len(shape.corners):
+            return
+        if column == 2:
+            state.run("Round corner", lambda: ops.round_corners(state.board, key, value, {row}))
+        else:
+            points = [list(p) for p in shape.corners]
             points[row][column] = value
-            self.state.run("Move outline corner", lambda: ops.set_outline((p[0], p[1]) for p in points))
-            self._timer.start()
+            state.run("Move corner", lambda: ops.set_corners(state.board, key, ((p[0], p[1]) for p in points)))
+        self._timer.start()
 
     def _component(self, comp: Component) -> None:
         state = self.state
@@ -838,7 +934,7 @@ class PropertiesPanel(FormPanel):
             layers = {t.layer for t in traces}
             self._choice(
                 "Layer",
-                {layer.label: layer for layer in Layer},
+                {state.board.layer_name(layer): layer for layer in state.board.layers},
                 layers.pop() if len(layers) == 1 else None,
                 lambda layer: state.run("Change layer", lambda: ops.set_trace_layer(state.board, ids, layer)),
             )
@@ -882,7 +978,8 @@ class PropertiesPanel(FormPanel):
         def change(name: str) -> Callable[[object], None]:
             return lambda value: self._edit("Change zone", zone, **{name: value})
 
-        self._choice("Layer", {layer.label: layer for layer in Layer}, zone.layer, change("layer"))
+        board = self.state.board
+        self._choice("Layer", {board.layer_name(x): x for x in board.layers}, zone.layer, change("layer"))
         self._length("Clearance", zone.clearance, change("clearance"), 0)
         self._length("Thinnest copper", zone.min_width, change("min_width"), 1000)
         self._choice("Pads", PAD_CONNECTIONS, zone.connection, change("connection"))
@@ -917,6 +1014,7 @@ class PropertiesPanel(FormPanel):
                 (Via, "via"),
                 (Zone, "zone"),
                 (Outline, "outline"),
+                (Cutout, "cut-out"),
             )
         ]
         detail = ", ".join(plural(n, name) for n, name in counts if n)

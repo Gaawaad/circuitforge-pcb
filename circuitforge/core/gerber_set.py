@@ -22,11 +22,11 @@ from pathlib import Path, PurePosixPath
 from . import areas
 from .areas import Ring
 from .drill_read import DrillFile, Hit, NumberFormat, is_drill, read_drill
-from .fabrication import Fab, layer_art
+from .fabrication import COPPER, Fab, layer_art
 from .fabrication import holes as board_holes
 from .geometry import BBox, Point, Shape, bbox_of, bbox_union, point_in_polygon, swept_outline
 from .gerber_read import INCH, MM, Drawing, FileProblem, Mark, circle, is_gerber, read_gerber
-from .model import Board
+from .model import INNER_LAYERS, Board
 from .ops import OperationError
 from .zones import Piece
 
@@ -50,7 +50,11 @@ class Role:
     def title(self) -> str:
         side = self.side.capitalize()
         if self.kind == "copper":
-            return f"Inner copper {self.number or ''}".strip() if self.side == "inner" else f"{side} copper"
+            return (
+                f"Inner copper {self.number - 1 if self.number > 1 else ''}".strip()
+                if self.side == "inner"
+                else f"{side} copper"
+            )
         if self.kind == "drill":
             return {None: "Holes", True: "Plated holes", False: "Holes without copper"}[self.plated]
         names = {"mask": "solder mask", "paste": "solder paste", "silk": "silkscreen", "outline": "board outline"}
@@ -70,6 +74,8 @@ class Role:
     @property
     def fab(self) -> Fab | None:
         """The layer of a CircuitForge board that it corresponds to."""
+        if self.kind == "copper" and self.side == "inner":
+            return COPPER[INNER_LAYERS[self.number - 2]] if 2 <= self.number < len(INNER_LAYERS) + 2 else None
         return _FABS.get((self.kind, self.side))
 
 
@@ -645,6 +651,8 @@ def compare(files: FabSet, board: Board, tolerance: int = 30_000) -> Comparison:
         fab = layer.role.fab
         if fab is None or layer.drawing is None:
             continue
+        if fab.side not in (None, *board.layers):
+            result.notes.append(f"{layer.name} is {layer.role.title.lower()}, which the board does not have.")
         moved: list[Ring] = [[(x + dx, y + dy) for x, y in ring] for piece in layer.pieces() for ring in piece.rings()]
         slack = tolerance
         if fab is Fab.PROFILE:
@@ -652,6 +660,9 @@ def compare(files: FabSet, board: Board, tolerance: int = 30_000) -> Comparison:
             paths = [m.path for m in layer.drawing.marks if m.kind == "line" and m.dark]
             moved = areas.lines([[(x + dx, y + dy) for x, y in p] for p in paths], 100_000) if paths else moved
         result.layers.append(Difference(layer, *_differences(board_rings(board, fab), moved, slack)))
+    found = {layer.role.fab for layer in files.layers}
+    if absent := [board.layer_name(n) for n in board.layers[1:-1] if COPPER[n] not in found]:
+        result.notes.append(f"The files do not have these layers of the board: {', '.join(absent)}.")
     drills = [x for x in files.layers if x.role.kind == "drill"]
     if drills:
         there = [replace(h, path=tuple((x + dx, y + dy) for x, y in h.path)) for d in drills for h in d.holes]

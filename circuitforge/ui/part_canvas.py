@@ -30,7 +30,7 @@ from ..core.schematic import GRID, PinDef, Symbol
 from ..core.units import mm
 from .base_canvas import BaseCanvas
 from .part_tools import PartSelectTool
-from .render import Renderer, shape_path
+from .render import Handle, Renderer, shape_path
 from .sheet_render import SheetRenderer
 from .state import LAYERS, AppState
 
@@ -190,14 +190,15 @@ class PartCanvas(BaseCanvas):
         points = item.points if len(item.points) > 1 else circle_points(item.points[0], item.radius)
         return [Shape(pair) for pair in zip(points, points[1:], strict=False)]
 
-    def corner_at(self, screen: QPointF) -> Any:
+    def handle_at(self, screen: QPointF) -> Any:
         """The corner of the one selected line under the cursor."""
         chosen = self.model.selected()
         if len(chosen) != 1 or not isinstance(chosen[0], DrawItem) or not 1 < len(chosen[0].points) <= 24:
             return None
         for i, point in enumerate(chosen[0].points):
-            if (self.view.to_screen(point) - screen).manhattanLength() < 9:
-                return chosen[0], i
+            point_at = self.view.to_screen(point)
+            if (point_at - screen).manhattanLength() < 9:
+                return chosen[0], Handle("corner", i, QPointF(point_at))
         return None
 
     # -- painting ---------------------------------------------------------

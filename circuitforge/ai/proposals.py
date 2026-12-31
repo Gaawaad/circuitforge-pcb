@@ -26,7 +26,7 @@ from ..core.schematic import Schematic, Symbol
 from ..core.sheet_ops import SheetChanges
 from ..core.tidy import tidy
 from .answers import Change
-from .edits import EDITS, Edit, find_comp, find_net, layer_in
+from .edits import EDITS, Edit, find_comp, find_net, layer_in, layer_text
 
 BUILDS_ON = "It builds on a change that is not chosen"
 EVERYTHING = ("", "*", "all", "everything", "all nets", "all problems")
@@ -455,6 +455,13 @@ def _value(change: Change, board: Board, sheet: Schematic) -> Edit:
 # -- words ---------------------------------------------------------------------
 
 
+def _zone_layer(change: Change, board: Board) -> str:
+    try:
+        return layer_text(layer_in(change.value, board) or Layer.BOTTOM, board)
+    except OperationError:  # the step says what is wrong with it
+        return f"{change.value} layer"
+
+
 def _describe(change: Change, board: Board, sheet: Schematic) -> str:
     target = change.target
     comp = next((c for c in board.components if c.ref.casefold() == target.casefold()), None)
@@ -473,10 +480,10 @@ def _describe(change: Change, board: Board, sheet: Schematic) -> str:
             start = f" from {' and '.join(f'{w / 1e6:g}' for w in widths[:3])}" if widths else ""
             return f"Make the traces of {target}{start} to {change.width:g} mm wide"
         case "add_zone":
-            layer = layer_in(change.value) or Layer.BOTTOM
+            where = _zone_layer(change, board)
             if change.points:
-                return f"Add a zone of {target} with {len(change.points)} corners on the {layer.value} layer"
-            return f"Fill the {layer.value} layer with a zone of {target}"
+                return f"Add a zone of {target} with {len(change.points)} corners on the {where}"
+            return f"Fill the {where} with a zone of {target}"
         case "set_value" | "set_footprint":
             symbol = next((s for s in sheet.parts if s.ref.casefold() == target.casefold()), None)
             if change.action == "set_footprint":

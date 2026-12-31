@@ -1,7 +1,7 @@
 """Copper connectivity: what is joined, what still needs routing, what is shorted.
 
 Two pieces of copper are joined when they share a layer and their outlines
-touch. A filled zone joins everything on its net that it touches. Plated holes and vias are present on both layers.
+touch. A filled zone joins everything on its net that it touches. Plated holes and vias are present on every layer.
 
 Copper without a net (typically a trace drawn before nets were assigned)
 belongs electrically to whatever it touches. Each connected island of such
@@ -105,8 +105,8 @@ def copper_items(board: Board) -> list[CopperItem]:
     ]
     for t in board.traces:
         items.append(CopperItem(t.id, None, "trace", t.shape(), frozenset((t.layer,)), t.net, (t.start, t.end)))
-    both = frozenset(Layer)
-    items += [CopperItem(v.id, None, "via", v.shape(), both, v.net, (v.position,)) for v in board.vias]
+    every = board.copper
+    items += [CopperItem(v.id, None, "via", v.shape(), every, v.net, (v.position,)) for v in board.vias]
     return items
 
 

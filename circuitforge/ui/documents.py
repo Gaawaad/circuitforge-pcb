@@ -9,9 +9,9 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF, QPointF, Q
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPageLayout, QPageSize, QPainter, QPdfWriter, QPen, QTransform
 
 from .. import APP_NAME, __version__
-from ..core.fabrication import Fab, LayerArt, holes, layer_art
+from ..core.fabrication import Fab, LayerArt, board_layers, holes, layer_art
 from ..core.geometry import BBox, bbox_of
-from ..core.model import Board, Component, Layer, PadKind, natural_key
+from ..core.model import SIDES, Board, Component, Layer, PadKind, natural_key
 from ..core.package import drill_table, facts
 from ..core.parts import is_part, parts_list
 from ..core.project import Project
@@ -155,7 +155,8 @@ def _outline(p: QPainter, board: Board, scale: float, width: float = 0.25) -> No
     if board.outline:
         p.setPen(QPen(INK, width / scale))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPolygon(polygon(board.outline.points))
+        for edge in (board.outline, *board.cutouts):
+            p.drawPolygon(polygon(edge.points))
 
 
 def draw_art(p: QPainter, art: LayerArt, color: QColor, background: QColor) -> None:
@@ -200,7 +201,7 @@ def fabrication_pdf(project: Project, name: str, now: datetime) -> bytes:
         rows = [*rows[: limit - 1], ("…", f"{len(rows) - limit + 1} more", "", "")]
     paper.table(x, y + 6, [16, 30, 24, 24], rows)
     white = QColor("white")
-    for fab in Fab:
+    for fab in board_layers(board):
         if fab is Fab.PROFILE and not board.outline:
             continue
         art = layer_art(board, fab)
@@ -244,7 +245,7 @@ def assembly_pdf(project: Project, name: str, now: datetime) -> bytes:
     """Where every part goes, for each side, and the parts list."""
     board = project.board
     paper = _Paper(project, name, "Assembly", now)
-    for side in Layer:
+    for side in SIDES:
         parts = [c for c in board.components if c.side is side]
         if parts or side is Layer.TOP:
             _assembly_side(paper, board, side, parts)

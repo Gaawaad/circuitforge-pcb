@@ -41,6 +41,8 @@ ACTIONS = (
     "set_copper_net",
     "remove_selected",
     "set_board_outline",
+    "add_cutout",
+    "remove_cutouts",
     "add_board_part",
     "set_label",
     "rename_part",
@@ -59,6 +61,8 @@ _VERBS = {"delete": "remove", "erase": "remove", "clear": "remove", "create": "a
 _NOUNS = {"copper_zone": "zone", "copper_zones": "zone", "zones": "zone", "component": "part", "trace": "traces"}
 _ACTIONS = {
     "remove_via": "remove_vias",
+    "remove_cutout": "remove_cutouts",
+    "add_slot": "add_cutout",
     "remove_track": "remove_traces",
     "remove_tracks": "remove_traces",
     "add_traces": "add_trace",

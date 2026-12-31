@@ -17,20 +17,19 @@ from . import mechanics
 from .checks import CheckResult, Issue, judge
 from .connectivity import Connectivity, CopperItem, analyse
 from .drc_rules import RULES
+from .edge import Rim, problem_of
 from .geometry import (
     Point,
     Shape,
     bbox_of,
-    bbox_overlap,
     between,
     convex_overlap,
     edges,
     near_pairs,
     point_in_polygon,
-    polygon_problem,
 )
 from .lengths import group_status
-from .model import Board, Component, Layer, Outline, Pad, PadKind, Trace, Via
+from .model import SIDES, Board, Component, Cutout, Pad, PadKind, Trace, Via
 from .pacing import breathe
 from .routing import TOLERANCE
 
@@ -447,12 +446,14 @@ def _outline(board: Board, conn: Connectivity, holes: list[_Hole], out: _Finding
         text = "The board has no outline yet"
         out.add("outline-missing", text, (), None, found="none", needed="an outline")
         return
-    if problem := polygon_problem(outline.points):
+    if problem := problem_of(outline.points):
         text = f"The board outline is not usable: {problem}"
         out.add("outline-invalid", text, (outline.id,), outline.points[0], found="invalid", needed="one closed shape")
         return
+    rim = board.rim
+    assert rim
+    _cutouts(board, out)
     need = board.rules.limits.edge_clearance
-    sides = [Shape(side) for side in edges(outline.points)]
     outside: set[str] = set()
     things = [(i.owner, i.label, i.shape) for i in conn.items]
     things += [(h.owner, h.label, h.shape) for h in holes if not h.plated]
@@ -460,13 +461,16 @@ def _outline(board: Board, conn: Connectivity, holes: list[_Hole], out: _Finding
         if owner in outside:
             continue
         obj = board.objects[owner]
-        gap, side = _edge_gap(shape, sides, need)
+        gap, side = rim.gap(shape, need)
         crosses = gap < 0 or (side is not None and gap + shape.radius <= 0)
-        if crosses or not point_in_polygon(shape.points[0], outline.points):
+        if crosses or not rim.contains(shape.points[0]):
             outside.add(owner)
             name = obj.ref if isinstance(obj, Component) else f"A {label}"
             at = obj.position if isinstance(obj, (Component, Via)) else shape.points[0]
-            text = f"{name} is not completely inside the board outline"
+            within = all(point_in_polygon(p, rim.outer) for p in shape.points) and not any(
+                shape.distance(Shape(line)) < 0 for line in edges(rim.outer)
+            )
+            text = f"{name} reaches into a cut-out" if within else f"{name} is not completely inside the board outline"
             out.add("outside-board", text, (owner,), at, found="outside", needed="inside")
         elif gap < need - TOLERANCE and side is not None:
             text = _sentence(f"{label if isinstance(obj, Component) else f'a {label}'} is too close to the board edge")
@@ -475,14 +479,36 @@ def _outline(board: Board, conn: Connectivity, holes: list[_Hole], out: _Finding
         out.found.pop(f"edge-clearance|{owner}", None)
 
 
-def _edge_gap(shape: Shape, sides: list[Shape], reach: int) -> tuple[float, Shape | None]:
-    x0, y0, x1, y1 = shape.bbox
-    box = (x0 - reach, y0 - reach, x1 + reach, y1 + reach)
-    best: tuple[float, Shape | None] = (float(reach), None)
-    for side in sides:
-        if bbox_overlap(box, side.bbox) and (gap := shape.distance(side)) < best[0]:
-            best = (gap, side)
-    return best
+def _cutouts(board: Board, out: _Findings) -> None:
+    """Cut-outs that cannot be made, or that would change the edge of the board."""
+    assert board.outline
+    outer = board.outline.points
+    good: list[tuple[Cutout, tuple[Point, ...]]] = []
+    for cutout in board.cutouts:
+        points = cutout.points
+        if problem := problem_of(points):
+            text = f"A cut-out is not usable: {problem}"
+        elif _meet(points, outer):
+            text = "A cut-out reaches the board edge. Make it part of the outline instead"
+        elif not point_in_polygon(points[0], outer):
+            text = "A cut-out is outside the board"
+        else:
+            good.append((cutout, points))
+            continue
+        out.add("cutout-invalid", text, (cutout.id,), points[0], found="invalid", needed="a closed shape on the board")
+    for i, j in near_pairs([bbox_of(p) for _, p in good]):
+        (a, p), (b, q) = good[i], good[j]
+        if _meet(p, q) or point_in_polygon(p[0], q) or point_in_polygon(q[0], p):
+            at = p[0] if point_in_polygon(p[0], q) else q[0]
+            text = "Two cut-outs overlap. Draw them as one"
+            out.add("cutout-invalid", text, (a.id, b.id), at, found="overlapping", needed="separate")
+
+
+def _meet(a: tuple[Point, ...], b: tuple[Point, ...]) -> bool:
+    """Whether two closed lines touch."""
+    sides = [Shape(s) for s in (*edges(a), *edges(b))]
+    n = len(a)
+    return any((i < n) != (j < n) and sides[i].touches(sides[j]) for i, j in near_pairs([s.bbox for s in sides]))
 
 
 # -- silkscreen ----------------------------------------------------------------
@@ -490,9 +516,8 @@ def _edge_gap(shape: Shape, sides: list[Shape], reach: int) -> tuple[float, Shap
 
 def _silkscreen(board: Board, holes: list[_Hole], out: _Findings) -> None:
     need = board.rules.limits.silk_clearance
-    outline = board.outline
-    usable = outline is not None and polygon_problem(outline.points) is None
-    for side in Layer:
+    rim = board.rim
+    for side in SIDES:
         strokes = [(c, s, "marking") for c in board.components if c.side is side for s in board.silk(c)]
         strokes += [(c, s, "name") for c in board.components if c.side is side for s in board.label(c)]
         boxes = [s.bbox for _, s, _ in strokes]
@@ -518,15 +543,13 @@ def _silkscreen(board: Board, holes: list[_Hole], out: _Findings) -> None:
                 key = (comp.id, owner, what)
                 at = between(stroke, shape)
                 out.add("silk-over-pad", text, (comp.id, owner), at, *key, measured=gap, required=need)
-        if outline is not None and usable:
-            _silk_edge(strokes, outline, out)
+        if rim:
+            _silk_edge(strokes, rim, out)
 
 
-def _silk_edge(strokes: list[tuple[Component, Shape, str]], outline: Outline, out: _Findings) -> None:
-    sides = [Shape(side) for side in edges(outline.points)]
+def _silk_edge(strokes: list[tuple[Component, Shape, str]], rim: Rim, out: _Findings) -> None:
     for comp, stroke, what in strokes:
-        _, side = _edge_gap(stroke, sides, 0)
-        if side is not None or not point_in_polygon(stroke.points[0], outline.points):
+        if rim.gap(stroke, 0)[1] is not None or not rim.contains(stroke.points[0]):
             text = f"The printed {what} of {comp.ref} crosses the board edge"
             out.add("silk-edge", text, (comp.id,), stroke.points[0], comp.id, what, found="outside", needed="inside")
 

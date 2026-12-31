@@ -17,18 +17,29 @@ from pathlib import Path
 from typing import Any
 
 from . import proteus
-from .converting import Connection, Converter, corners, direction, middle, outlines, sorted_names, without_repeats
+from .converting import (
+    Connection,
+    Converter,
+    board_edges,
+    corners,
+    direction,
+    middle,
+    outlines,
+    sorted_names,
+    without_repeats,
+)
 from .geometry import BBox, Point, bbox_of, bbox_union, point_in_polygon, polygon_problem
 from .imported import Imported
 from .lettering import text_strokes
 from .model import (
+    INNER_LAYERS,
     BoardInfo,
     Component,
     FootprintDef,
     LabelPlace,
     Layer,
+    LayerStack,
     Net,
-    Outline,
     PadDef,
     PadKind,
     PadShape,
@@ -192,23 +203,24 @@ class _Converter(Converter):
         if mirrored:
             self.note("These parts are mirrored in Proteus and were put on the bottom side.", sorted_names(mirrored))
 
-        inner = 0
+        copper = _copper_layers(layout)
+        unknown = 0
         for track in layout.tracks:
-            layer = _copper(track.layer)
+            layer = copper.get(track.layer)
             if layer is None:
-                inner += 1
+                unknown += 1
                 continue
             key = net(track.net)
             for a, b in zip(track.points, track.points[1:], strict=False):
                 if a != b:
                     objects.append(Trace(new_id("trc"), layer, a, b, max(track.width, 1_000), key))
-        if inner:
-            self.note(f"{inner} tracks on inner layers were left out. CircuitForge has two copper layers.")
+        if unknown:
+            self.note(f"{unknown} tracks on layers without copper were left out.")
         for spot in layout.vias:
             objects.append(self._free_pad(layout, spot, net(spot.net)))
         left_out = 0
         for zone in layout.zones:
-            layer = _copper(zone.layer)
+            layer = copper.get(zone.layer)
             points = without_repeats(zone.points)
             if layer is None or polygon_problem(points):
                 left_out += 1
@@ -230,6 +242,7 @@ class _Converter(Converter):
 
         changes: dict[str, Any] = {n.id: n for n in nets.values()}
         changes |= {o.id: o for o in objects}
+        changes[self.board.stack.id] = LayerStack(("",) * (len(copper) - 2))
         self.board.apply(changes)
 
     def _owners(self, parts: list[BoardPart]) -> dict[int, int]:
@@ -314,14 +327,9 @@ class _Converter(Converter):
             self.note(f"{other} drawings or texts on other layers of the PCB, such as text in copper, were left out.")
         made: list[Any] = []
         if outlines:
-            made.append(Outline(outlines[0]))
+            made += board_edges(outlines, self.note)
         elif layout.parts or layout.tracks:
             self.note("The PCB has no closed board edge. Draw one before you make production files.")
-        if len(outlines) > 1:
-            self.note(
-                "Only the largest shape on the board edge layer is used. Other shapes there, such as cut-outs, were left"
-                " out."
-            )
         shapes = _silk(silk)
         if shapes:
             x, y = shapes[0].points[0]
@@ -679,8 +687,16 @@ def _quarter(place: Place) -> tuple[int, bool]:
     return round(_turn(place) / 90) % 4 * 90, place.mirror in (1, 2)
 
 
-def _copper(layer: int) -> Layer | None:
-    return {proteus.TOP_COPPER: Layer.TOP, proteus.BOTTOM_COPPER: Layer.BOTTOM}.get(layer)
+def _copper_layers(layout: proteus.Layout) -> dict[int, Layer]:
+    """Proteus's numbers of the copper layers. Only the inner ones that are used are known, so empty ones are missing,
+    except for one that makes the number of layers even, as boards are made."""
+    used = {t.layer for t in layout.tracks} | {z.layer for z in layout.zones}
+    inner = [n for n in range(proteus.TOP_COPPER + 1, proteus.BOTTOM_COPPER) if n in used]
+    if len(inner) % 2:
+        inner.append(next(n for n in range(1, proteus.BOTTOM_COPPER) if n not in inner))
+        inner.sort()
+    found = dict(zip(inner, INNER_LAYERS, strict=False))
+    return {proteus.TOP_COPPER: Layer.TOP, **found, proteus.BOTTOM_COPPER: Layer.BOTTOM}
 
 
 def _to_local(place: Place, pad: proteus.BoardPad) -> tuple[int, int, float]:

@@ -7,13 +7,24 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QActionGroup
-from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QInputDialog, QLabel, QMenu, QMenuBar, QToolBar
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QFileDialog,
+    QInputDialog,
+    QLabel,
+    QMenu,
+    QMenuBar,
+    QToolBar,
+    QToolButton,
+)
 
 from ..core import ops, rule_ops
 from ..core.checks import Issue, Severity
 from ..core.document import Document
 from ..core.geometry import Point
-from ..core.model import BoardInfo, Component, FootprintDef, Layer, Net, Outline, Zone
+from ..core.model import OUTLINE_ID, BoardInfo, Component, Cutout, FootprintDef, Layer, Net, Outline, Zone
+from ..core.model import SIDES as OUTER
 from ..core.project import write_atomic
 from ..core.report import to_csv, to_html
 from ..core.routing import CornerMode
@@ -21,16 +32,23 @@ from ..core.rules import DesignRules
 from ..core.units import Unit
 from .base_canvas import ToolEvent
 from .canvas import BoardCanvas
+from .dialogs import BoardShapeDialog
 from .fixing import ARRANGED, MATCHED, ROUTED, TIDIED
+from .layers_dialog import CopperLayersDialog
 from .lengths_panel import LengthsPanel, selected_nets
 from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
 from .render import Renderer
 from .rules_dialog import DesignRulesDialog
-from .selection_filter import KINDS, PRESETS, SIDES
+from .selection_filter import EVERYTHING, INNER_ONLY, KINDS, PRESETS, SIDES
 from .state import GRIDS_MIL, GRIDS_MM, TRACE_WIDTHS, TRACE_WIDTHS_MIL, VIA_SIZES
 from .tools import (
     ConnectTool,
+    CutoutCircleTool,
+    CutoutPolygonTool,
+    CutoutRectTool,
+    CutoutSlotTool,
     MeasureTool,
+    OutlineCircleTool,
     OutlinePolygonTool,
     OutlineRectTool,
     PlaceTool,
@@ -56,9 +74,19 @@ TOOLS: dict[str, type[Tool]] = {
     "connect": ConnectTool,
     "zone": ZoneTool,
     "outline_rect": OutlineRectTool,
+    "outline_circle": OutlineCircleTool,
     "outline_polygon": OutlinePolygonTool,
+    "cutout_rect": CutoutRectTool,
+    "cutout_circle": CutoutCircleTool,
+    "cutout_slot": CutoutSlotTool,
+    "cutout_polygon": CutoutPolygonTool,
     "measure": MeasureTool,
 }
+
+
+OUTLINE_TOOLS = ("outline_rect", "outline_circle", "outline_polygon")
+CUTOUT_TOOLS = ("cutout_rect", "cutout_circle", "cutout_slot", "cutout_polygon")
+EDGE_TOOLS = (*OUTLINE_TOOLS, *CUTOUT_TOOLS)
 
 
 class BoardWorkspace(Workspace):
@@ -85,6 +113,7 @@ class BoardWorkspace(Workspace):
         self.library.placeRequested.connect(self.place_footprint)
         self.layers.colorChanged.connect(window.restyle)
         self.layers.layerClicked.connect(self.set_layer)
+        self.layers.layersRequested.connect(self.edit_layers)
         self.explorer.showRequested.connect(self._show_from_explorer)
         self.lengths.showRequested.connect(self._show_from_explorer)
         self.lengths.matchRequested.connect(self.match_lengths)
@@ -117,18 +146,33 @@ class BoardWorkspace(Workspace):
             ("route", "&Route trace", "X", "Draw copper traces"),
             ("via", "Place &via", "V", "Place a via, or change layer while routing"),
             ("zone", "Copper &zone", "N", "Draw an area that is filled with copper, such as a ground plane"),
-            ("outline_rect", "Rectangular &outline", "B", "Draw a rectangular board outline"),
-            ("outline_polygon", "&Polygon outline", "P", "Draw a board outline corner by corner"),
+            ("outline_rect", "&Rectangular board", "B", "Draw a rectangular board edge"),
+            ("outline_circle", "R&ound board", None, "Draw a round board edge"),
+            ("outline_polygon", "Board of any &shape", "P", "Draw the board edge corner by corner"),
+            ("cutout_rect", "Rectangular &cut-out", "Shift+B", "Cut a rectangle out of the board"),
+            ("cutout_circle", "Round c&ut-out", None, "Cut a circle out of the board"),
+            ("cutout_slot", "S&lot", None, "Cut a slot with round ends into the board"),
+            ("cutout_polygon", "Cut-out of &any shape", None, "Cut a shape out of the board, corner by corner"),
             ("measure", "&Measure distance", "M", "Measure between two points"),
         ):
             action = add(f"tool_{key}", text, lambda k=key: self.use_tool(k), shortcut, key, tip)
             action.setCheckable(True)
             self.tool_group.addAction(action)
-            board.addAction(action)
+            if key == "outline_rect":
+                board.addMenu(self._edge_menu())
+            if key not in EDGE_TOOLS:
+                board.addAction(action)
+        self._fill_edge_menu()
         board.addMenu(self._filter_menu())
         board.addSeparator()
         board.addAction(add("top", "Work on &top copper", lambda: self.set_layer(Layer.TOP), "PgUp"))
         board.addAction(add("bottom", "Work on &bottom copper", lambda: self.set_layer(Layer.BOTTOM), "PgDown"))
+        inner = "Inner layers come between the top and the bottom"
+        board.addAction(add("layer_down", "Next layer &down", lambda: self.step_layer(1), "Shift+PgDown", tip=inner))
+        board.addAction(add("layer_up", "Next layer &up", lambda: self.step_layer(-1), "Shift+PgUp", tip=inner))
+        board.addAction(
+            add("copper_layers", "Copper &layers…", self.edit_layers, tip="Add, name or remove inner layers")
+        )
         board.addAction(add("next_width", "Next trace width", lambda: self.step_width(1), "W"))
         board.addAction(add("prev_width", "Previous trace width", lambda: self.step_width(-1), "Shift+W"))
         board.addSeparator()
@@ -193,12 +237,33 @@ class BoardWorkspace(Workspace):
         for key in ("update_pcb", "update_sheet", "link"):
             board.addAction(self.window.actions_[key])
 
+    def _edge_menu(self) -> QMenu:
+        self.edge_menu = QMenu("Board &edge and cut-outs", self.window)
+        return self.edge_menu
+
+    def _fill_edge_menu(self) -> None:
+        shape = self.action(
+            "board_shape", "Board &size and corners…", self.board_shape, tip="Type the size of the board and its radius"
+        )
+        self.edge_menu.addAction(shape)
+        for group in (OUTLINE_TOOLS, CUTOUT_TOOLS):
+            self.edge_menu.addSeparator()
+            for key in group:
+                self.edge_menu.addAction(self.window.actions_[f"tool_{key}"])
+
+    def board_shape(self) -> None:
+        dialog = BoardShapeDialog(self.state, self.window)
+        if dialog.exec() == QDialog.DialogCode.Accepted and self.state.run("Change board shape", dialog.changes):
+            self.use_tool("select")
+            self.state.select({OUTLINE_ID})
+            self.canvas.zoom_fit()
+
     def _filter_menu(self) -> QMenu:
         """What can be selected: ready-made choices, then every kind and side by itself."""
         state = self.state
         self.filter_menu = QMenu("Selection &filter", self.window)
         for name, preset in PRESETS.items():
-            tip = "Copper of one side: traces and zones, without vias" if "copper" in name else ""
+            tip = "Copper of these layers: traces and zones, without vias" if "copper" in name else ""
             self.filter_menu.addAction(
                 self.action(f"filter_{name}", name, lambda f=preset: state.set_filter(f), tip=tip)
             )
@@ -208,7 +273,8 @@ class BoardWorkspace(Workspace):
                 if group is KINDS:
                     tip = f"Whether {label.lower()} can be selected"
                 else:
-                    tip = f"Whether what is on the {label.lower()} side can be selected. Vias need both sides"
+                    where = "inner layers" if key == "inner" else f"{key} side"
+                    tip = f"Whether what is on the {where} can be selected. Vias need both sides"
                 self.filter_menu.addAction(
                     self.action(
                         f"select_{key}",
@@ -224,7 +290,10 @@ class BoardWorkspace(Workspace):
         state = self.state
         tools = QToolBar("PCB tools", objectName="toolbar_pcb")
         for key in TOOLS:
-            tools.addAction(self.window.actions_[f"tool_{key}"])
+            if key in (OUTLINE_TOOLS[0], CUTOUT_TOOLS[0]):
+                tools.addWidget(self._tool_button(OUTLINE_TOOLS if key == OUTLINE_TOOLS[0] else CUTOUT_TOOLS))
+            elif key not in EDGE_TOOLS:
+                tools.addAction(self.window.actions_[f"tool_{key}"])
         tools.addSeparator()
         for key in ("arrange", "route_missing", "match_lengths"):
             tools.addAction(self.window.actions_[key])
@@ -258,8 +327,9 @@ class BoardWorkspace(Workspace):
             widget.setProperty("role", "muted")
             bar.addWidget(widget)
 
-        self.layer_combo = ChoiceCombo({layer.label: layer for layer in Layer})
-        self.layer_combo.setToolTip("Copper layer to work on (PgUp, PgDown)")
+        self.layer_combo = ChoiceCombo({})  # filled in refresh
+        self.layer_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.layer_combo.setToolTip("Copper layer to work on (PgUp, PgDown, with Shift one layer at a time)")
         self.layer_combo.picked.connect(self.set_layer)
         label("Layer")
         bar.addWidget(self.layer_combo)
@@ -313,9 +383,28 @@ class BoardWorkspace(Workspace):
         bar.addWidget(self.unit_combo)
         self.window.addToolBar(bar)
 
+    def _tool_button(self, keys: tuple[str, ...]) -> QToolButton:
+        """One button for several tools. It shows the one that was used last."""
+        button = QToolButton(popupMode=QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        menu = QMenu(button)
+        for key in keys:
+            action = self.window.actions_[f"tool_{key}"]
+            menu.addAction(action)
+            action.toggled.connect(lambda on, a=action: on and button.setDefaultAction(a))
+        if keys == OUTLINE_TOOLS:
+            menu.addSeparator()
+            menu.addAction(self.window.actions_["board_shape"])
+        button.setMenu(menu)
+        button.setDefaultAction(self.window.actions_[f"tool_{keys[0]}"])
+        return button
+
     def refresh(self) -> None:
         state = self.state
+        layers = {state.board.layer_name(layer): layer for layer in state.board.layers}
+        if list(layers) != [self.layer_combo.itemText(i) for i in range(self.layer_combo.count())]:
+            self.layer_combo.set_options(layers)
         self.layer_combo.show_value(state.active_layer)
+        self._offer_inner(len(layers) > len(OUTER))
         self.corner_combo.show_value(state.corner_mode)
         self.filter_combo.show_value(state.filter)
         for key in (*KINDS, *SIDES):
@@ -330,6 +419,16 @@ class BoardWorkspace(Workspace):
         self.width_combo.fill(state.trace_width, self._widths())
         self.via_combo.fill(state.via_size)
         self.grid_combo.fill(state.grid, self._grids())
+
+    def _offer_inner(self, on: bool) -> None:
+        """Offer to filter by inner layers where there are some."""
+        presets = {name: preset for name, preset in PRESETS.items() if on or name != INNER_ONLY}
+        if len(presets) != self.filter_combo.count():
+            self.filter_combo.set_options(presets)
+            for key in ("select_inner", f"filter_{INNER_ONLY}"):
+                self.window.actions_[key].setVisible(on)
+            if not on and self.state.filter == PRESETS[INNER_ONLY]:
+                self.state.set_filter(EVERYTHING)
 
     def _widths(self) -> list[int]:
         return TRACE_WIDTHS if self.state.units is Unit.MM else TRACE_WIDTHS_MIL
@@ -465,10 +564,22 @@ class BoardWorkspace(Workspace):
             self.refresh()
             return
         if isinstance(self.canvas.tool, RouteTool) and self.canvas.tool.busy:
-            self.canvas.tool.command("layer")
+            self.canvas.tool.add_via(layer)
+            self.canvas.update()
             self.refresh()
         else:
             self.state.set_option(active_layer=layer)
+
+    def step_layer(self, down: int) -> None:
+        """Work on the next copper layer below or above this one."""
+        layers = self.state.board.layers
+        self.set_layer(layers[max(0, min(len(layers) - 1, layers.index(self.state.active_layer) + down))])
+
+    def edit_layers(self) -> None:
+        self.canvas.tool.cancel()
+        dialog = CopperLayersDialog(self.state, self.window)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.state.run("Change copper layers", lambda: ops.set_layers(self.state.board, dialog.layers()))
 
     def place_footprint(self, footprint: FootprintDef) -> None:
         self.canvas.set_tool(PlaceTool(self.canvas, footprint))
@@ -560,7 +671,8 @@ class BoardWorkspace(Workspace):
         state, board = self.state, self.state.board
         hits = self.canvas.hits(e.raw)
         picks = self.canvas.pickable(hits)
-        if picks and not any(h.id in state.selection for h in picks):
+        grabbed = self.canvas.handle_at(e.screen)  # the handle of a round corner is not on the edge
+        if picks and not grabbed and not any(h.id in state.selection for h in picks):
             pad = picks[0].pad
             state.select({picks[0].id}, (picks[0].id, pad.number) if pad else None)
         menu = QMenu(self.window)
@@ -578,8 +690,8 @@ class BoardWorkspace(Workspace):
                 )
             sub.addSeparator()
             sub.addAction("New net…", lambda: self._new_net(key))
-        shape = board.objects[picks[0].id] if picks else None
-        if isinstance(shape, (Outline, Zone)):
+        shape = grabbed[0] if grabbed else board.objects[picks[0].id] if picks else None
+        if isinstance(shape, (Outline, Cutout, Zone)):
             self._corner_menu(menu, shape, e)
         if state.selection:
             if menu.actions():
@@ -602,18 +714,44 @@ class BoardWorkspace(Workspace):
         menu.exec(at)
         menu.deleteLater()
 
-    def _corner_menu(self, menu: QMenu, shape: Outline | Zone, e: ToolEvent) -> None:
+    def _corner_menu(self, menu: QMenu, shape: Outline | Cutout | Zone, e: ToolEvent) -> None:
         state, corner = self.state, self.canvas.to_grid(e.raw)
 
-        def change(label: str, points: tuple[Point, ...]) -> None:
-            state.run(label, lambda: ops.set_corners(state.board, shape.id, points))
+        def change(label: str, points: tuple[Point, ...], radii: tuple[int, ...]) -> None:
+            state.run(label, lambda: ops.set_corners(state.board, shape.id, points, radii))
 
-        if self.canvas.on_edge(shape, e.raw):
-            menu.addAction("Add corner here", lambda: change("Add corner", insert_corner(shape, corner)))
+        edge = None if isinstance(shape, Zone) else shape
+        if self.canvas.on_edge(shape, e.raw) and not (edge and edge.is_circle):
+            menu.addAction("Add corner here", lambda: change("Add corner", *insert_corner(shape, corner)))
         found = self.canvas.corner_at(e.screen)
-        if found and found[0] is shape and len(shape.points) > 3:
-            rest = shape.points[: found[1]] + shape.points[found[1] + 1 :]
-            menu.addAction("Remove this corner", lambda: change("Remove corner", rest))
+        if found and found[0] is shape:
+            i = found[1]
+            if edge:
+                menu.addAction("Round this corner…", lambda: self.ask_radius(edge, i))
+            corners = edge.corners if edge else shape.points
+            if len(corners) > 3:
+                radii = edge.radius_list if edge else (0,) * len(corners)
+                rest = (corners[:i] + corners[i + 1 :], radii[:i] + radii[i + 1 :])
+                menu.addAction("Remove this corner", lambda: change("Remove corner", *rest))
+        if edge and not edge.is_circle:
+            menu.addAction("Round all corners…", lambda: self.ask_radius(edge))
+            if edge.radii:
+                menu.addAction("Make all corners sharp", lambda: change("Sharp corners", edge.corners, ()))
+
+    def ask_radius(self, shape: Outline | Cutout, corner: int | None = None) -> None:
+        """Round one corner, or all of them."""
+        state = self.state
+        old = shape.radius_list[corner or 0] or 2_000_000
+        text, ok = QInputDialog.getText(self.window, "Round corners", "Radius", text=state.fmt(old))
+        if not ok:
+            return
+        try:
+            radius = state.parse(text)
+        except ValueError as exc:
+            state.message.emit(str(exc), True)
+            return
+        which = None if corner is None else {corner}
+        state.run("Round corners", lambda: ops.round_corners(state.board, shape.id, radius, which))
 
     def cover_board(self) -> None:
         state = self.state

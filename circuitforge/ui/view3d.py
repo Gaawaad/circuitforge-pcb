@@ -125,7 +125,8 @@ def board_body(board: Board, thickness: float) -> Mesh:
             mesh.quad((ax, ay, -half), (bx, by, -half), (bx, by, half), (ax, ay, half), color)
 
     if board.outline:
-        wall([(x / 1e6, y / 1e6) for x, y in board.outline.points], edge)
+        for shape in (board.outline, *board.cutouts):
+            wall([(x / 1e6, y / 1e6) for x, y in shape.points], edge)
     for hole in holes(board):
         x, y, r = hole.position[0] / 1e6, hole.position[1] / 1e6, hole.diameter / 2e6
         turns = [2 * math.pi * k / 16 for k in range(16)]

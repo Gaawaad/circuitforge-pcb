@@ -218,8 +218,10 @@ def test_what_cannot_be_kept_is_reported(tmp_path):
     )
     found = import_(tmp_path, [divider()], packages={"R1": "RES40", "R2": "RES40"}, pcb=more)
     text = notes(found)
-    for expected in ("ODD PART (ODD)", "inner layers", "text in copper", "cut-outs", "not in the schematic. X1"):
+    for expected in ("ODD PART (ODD)", "text in copper", "not in the schematic. X1"):
         assert expected in text
+    (hole,) = found.project.board.cutouts
+    assert hole.is_circle and not found.project.board.outline.radii
     pad = next(p for c in found.project.board.components if c.ref == "X1" for p in found.project.board.pads(c))
     assert pad.center == (mm(21), mm(11))
 

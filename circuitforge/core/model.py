@@ -17,6 +17,7 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Any
 
+from .edge import Radii, Rim, rim_of, rounded
 from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points, rotate_about
 from .lettering import text_strokes, text_width
 from .output_settings import OUTPUT_ID, OutputSettings
@@ -24,6 +25,7 @@ from .pacing import breathe
 from .rules import INHERIT, RULES_ID, DesignRules, NetLimits
 
 INFO_ID = "info"
+STACK_ID = "layers"
 OUTLINE_ID = "outline"
 #: Line width of footprint silkscreen.
 SILK_WIDTH = 150_000
@@ -33,19 +35,60 @@ LABEL_GAP = 200_000
 
 
 class Layer(StrEnum):
+    """A copper layer, in the order from top to bottom. A board has the outer two and the first few inner ones."""
+
     TOP = "top"
+    IN1 = "in1"
+    IN2 = "in2"
+    IN3 = "in3"
+    IN4 = "in4"
+    IN5 = "in5"
+    IN6 = "in6"
+    IN7 = "in7"
+    IN8 = "in8"
+    IN9 = "in9"
+    IN10 = "in10"
+    IN11 = "in11"
+    IN12 = "in12"
+    IN13 = "in13"
+    IN14 = "in14"
+    IN15 = "in15"
+    IN16 = "in16"
+    IN17 = "in17"
+    IN18 = "in18"
+    IN19 = "in19"
+    IN20 = "in20"
+    IN21 = "in21"
+    IN22 = "in22"
+    IN23 = "in23"
+    IN24 = "in24"
+    IN25 = "in25"
+    IN26 = "in26"
+    IN27 = "in27"
+    IN28 = "in28"
+    IN29 = "in29"
+    IN30 = "in30"
     BOTTOM = "bottom"
 
     @property
     def other(self) -> Layer:
+        """The other side of the board. Only for the two outer layers."""
+        assert self in SIDES
         return Layer.BOTTOM if self is Layer.TOP else Layer.TOP
 
     @property
+    def number(self) -> int:
+        """Which inner layer this is, counted from the top beginning with 1, or 0 for an outer one."""
+        return 0 if self in SIDES else int(self.value[2:])
+
+    @property
     def label(self) -> str:
-        return "Top copper" if self is Layer.TOP else "Bottom copper"
+        return f"Inner copper {self.number}" if self.number else f"{self.value.capitalize()} copper"
 
 
-BOTH_LAYERS = frozenset((Layer.TOP, Layer.BOTTOM))
+#: The outer layers, which are also the two sides that a part can be on.
+SIDES = (Layer.TOP, Layer.BOTTOM)
+INNER_LAYERS = tuple(layer for layer in Layer if layer not in SIDES)
 
 
 class PadShape(StrEnum):
@@ -56,7 +99,7 @@ class PadShape(StrEnum):
 
 
 class PadKind(StrEnum):
-    THROUGH = "through"  # plated hole, copper on both layers
+    THROUGH = "through"  # plated hole, copper on every layer
     SMD = "smd"  # copper on the component's side only
     BACK = "back"  # copper on the other side only, as on an edge connector
     HOLE = "hole"  # unplated mounting hole, no copper
@@ -149,6 +192,20 @@ class BoardInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class LayerStack:
+    """The copper layers of a board."""
+
+    #: Names of the inner layers from top to bottom, such as "GND". A name may be empty.
+    inner: tuple[str, ...] = ()
+    id: str = STACK_ID
+
+    @property
+    def layers(self) -> tuple[Layer, ...]:
+        """All copper layers from top to bottom."""
+        return (Layer.TOP, *INNER_LAYERS[: len(self.inner)], Layer.BOTTOM)
+
+
+@dataclass(frozen=True, slots=True)
 class Net:
     id: str
     name: str
@@ -159,15 +216,50 @@ class Net:
     length_group: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class Outline:
-    points: tuple[Point, ...]
-    id: str = OUTLINE_ID
+class _Edge:
+    """A closed line of corners that can be round."""
+
+    __slots__ = ()
+    corners: tuple[Point, ...]
+    radii: Radii
+
+    @property
+    def points(self) -> tuple[Point, ...]:
+        """The edge as it is made, with its curves as short lines."""
+        return rounded(self.corners, self.radii)
 
     @property
     def is_rectangle(self) -> bool:
-        x0, y0, x1, y1 = bbox_of(self.points)
-        return len(self.points) == 4 and set(self.points) == {(x0, y0), (x1, y0), (x1, y1), (x0, y1)}
+        """Whether it has the corners of a rectangle, round or not."""
+        x0, y0, x1, y1 = bbox_of(self.corners)
+        return len(self.corners) == 4 and set(self.corners) == {(x0, y0), (x1, y0), (x1, y1), (x0, y1)}
+
+    @property
+    def is_circle(self) -> bool:
+        x0, y0, x1, y1 = bbox_of(self.corners)
+        return self.is_rectangle and x1 - x0 == y1 - y0 and len(self.radii) == 4 and 2 * min(self.radii) >= x1 - x0 - 1
+
+    @property
+    def radius_list(self) -> Radii:
+        """One radius for every corner."""
+        return self.radii or (0,) * len(self.corners)
+
+
+@dataclass(frozen=True, slots=True)
+class Outline(_Edge):
+    corners: tuple[Point, ...]
+    #: One for every corner, or nothing when all of them are sharp.
+    radii: Radii = ()
+    id: str = OUTLINE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class Cutout(_Edge):
+    """A hole or slot of any shape through the board, without copper on its wall."""
+
+    id: str
+    corners: tuple[Point, ...]
+    radii: Radii = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,9 +346,11 @@ class Zone:
     priority: int = 0
 
 
-BoardObject = BoardInfo | DesignRules | OutputSettings | Net | Outline | Component | Trace | Via | Zone
+BoardObject = (
+    BoardInfo | LayerStack | DesignRules | OutputSettings | Net | Outline | Cutout | Component | Trace | Via | Zone
+)
 #: Objects that describe the project rather than something on the board.
-SETTINGS = (BoardInfo, DesignRules, OutputSettings)
+SETTINGS = (BoardInfo, LayerStack, DesignRules, OutputSettings)
 #: Object id -> new value, or None to delete it.
 Changes = dict[str, "BoardObject | None"]
 
@@ -278,13 +372,15 @@ class Pad:
     net: str | None
 
 
-def place_pads(comp: Component) -> tuple[Pad, ...]:
+def place_pads(comp: Component, copper: Iterable[Layer] = SIDES) -> tuple[Pad, ...]:
+    """The pads on a board with the given copper layers."""
+    every = frozenset(copper)
     nets = dict(comp.pad_nets)
     result = []
     for index, pad in enumerate(comp.footprint.pads):
         local = pad.local_shape()
         if pad.kind is PadKind.THROUGH:
-            layers = BOTH_LAYERS
+            layers = every
         elif pad.kind is PadKind.SMD:
             layers = frozenset((comp.side,))
         elif pad.kind is PadKind.BACK:
@@ -408,6 +504,7 @@ class Board(ObjectStore):
 
     def __post_init__(self) -> None:
         self.objects.setdefault(INFO_ID, BoardInfo())
+        self.objects.setdefault(STACK_ID, LayerStack())
         self.objects.setdefault(RULES_ID, DesignRules())
         self.objects.setdefault(OUTPUT_ID, OutputSettings())
 
@@ -417,6 +514,11 @@ class Board(ObjectStore):
         copy.fills = self.fills
         return copy
 
+    def _write(self, changes: Mapping[str, BoardObject | None]) -> None:
+        super()._write(changes)
+        if STACK_ID in changes:  # plated holes reach other layers now
+            self._pads.clear()
+
     # -- typed access -----------------------------------------------------
 
     @property
@@ -424,6 +526,28 @@ class Board(ObjectStore):
         info = self.objects[INFO_ID]
         assert isinstance(info, BoardInfo)
         return info
+
+    @property
+    def stack(self) -> LayerStack:
+        stack = self.objects[STACK_ID]
+        assert isinstance(stack, LayerStack)
+        return stack
+
+    @property
+    def layers(self) -> tuple[Layer, ...]:
+        """The copper layers of this board from top to bottom."""
+        return self.stack.layers
+
+    @property
+    def copper(self) -> frozenset[Layer]:
+        """The same as a set: where vias and plated holes have copper."""
+        return frozenset(self.stack.layers)
+
+    def layer_name(self, layer: Layer) -> str:
+        """For example "Inner copper 1 (GND)"."""
+        inner = self.stack.inner
+        name = inner[layer.number - 1] if 0 < layer.number <= len(inner) else ""
+        return f"{layer.label} ({name})" if name else layer.label
 
     @property
     def rules(self) -> DesignRules:
@@ -448,6 +572,16 @@ class Board(ObjectStore):
     def outline(self) -> Outline | None:
         outline = self.objects.get(OUTLINE_ID)
         return outline if isinstance(outline, Outline) else None
+
+    @property
+    def cutouts(self) -> list[Cutout]:
+        return [o for o in self.objects.values() if isinstance(o, Cutout)]
+
+    @property
+    def rim(self) -> Rim | None:
+        """The edges of the board and its cut-outs. None without a usable outline."""
+        outline = self.outline
+        return rim_of(outline.points, tuple(c.points for c in self.cutouts)) if outline else None
 
     @property
     def components(self) -> list[Component]:
@@ -486,7 +620,7 @@ class Board(ObjectStore):
         cached = self._pads.get(comp.id)
         if cached and cached[0] is comp:
             return cached[1]
-        pads = place_pads(comp)
+        pads = place_pads(comp, self.layers)
         self._pads[comp.id] = (comp, pads)
         return pads
 
@@ -518,7 +652,7 @@ class Board(ObjectStore):
     def joints(self) -> Joints:
         """Where traces are attached. Remembered until the board changes."""
         if self._joints is None or self._joints.revision != self.revision:
-            found = Joints(self.revision)
+            found, every = Joints(self.revision), self.layers
             for obj in self.objects.values():
                 if isinstance(obj, Trace):
                     for at in {obj.start, obj.end}:
@@ -528,7 +662,7 @@ class Board(ObjectStore):
                         for layer in pad.layers:
                             found.holders.setdefault((pad.center, layer), []).append(obj.id)
                 elif isinstance(obj, Via):
-                    for layer in Layer:
+                    for layer in every:
                         found.holders.setdefault((obj.position, layer), []).append(obj.id)
             self._joints = found
         return self._joints
@@ -546,7 +680,7 @@ class Board(ObjectStore):
             return bbox_union(boxes)
         if isinstance(obj, (Trace, Via)):
             return obj.shape().bbox
-        if isinstance(obj, (Outline, Zone)):
+        if isinstance(obj, (Outline, Cutout, Zone)):
             return bbox_of(obj.points)
         return None
 
@@ -559,11 +693,19 @@ class Board(ObjectStore):
     def _check(self, changes: Mapping[str, BoardObject | None]) -> None:
         if INFO_ID not in self.objects:
             raise IntegrityError("The board information cannot be deleted")
-        if RULES_ID not in self.objects or OUTPUT_ID not in self.objects:
+        if any(key not in self.objects for key in (RULES_ID, OUTPUT_ID, STACK_ID)):
             raise IntegrityError("The settings of the board cannot be deleted")
         for key, obj in changes.items():
             if obj is not None and obj.id != key:
                 raise IntegrityError(f"Object {obj.id} was stored under {key}")
+        copper = self.copper
+        if len(copper) != len(self.stack.inner) + len(SIDES):
+            raise IntegrityError(f"A board can have up to {len(Layer)} copper layers")
+        for obj in self.objects.values() if STACK_ID in changes else changes.values():
+            if isinstance(obj, (Trace, Zone)) and obj.layer not in copper:
+                raise IntegrityError(f"The board does not have the layer {obj.layer.label.lower()}")
+            if isinstance(obj, Component) and obj.side not in SIDES:
+                raise IntegrityError(f"{obj.ref} is inside the board")
         removed = {key for key in changes if key not in self.objects}
         # Removing something can orphan references anywhere, so look at everything then.
         suspects = self.objects.values() if removed else [o for o in changes.values() if o is not None]

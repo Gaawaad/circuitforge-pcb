@@ -170,7 +170,8 @@ Acceptance: a user can open a KiCad project and get the same connections and the
 | Limits of the AI services in view while they work | Done | `test_limits_are_shown_while_working`, `test_limits_in_answers_are_understood` |
 | Design data only to the services the user allows | Done | `test_all_that_is_sent_can_be_seen_first`, `test_refused_services_are_offered_again_after_the_settings`, `test_nothing_is_sent_after_stop` |
 | Damaged files do no harm | Done | `test_damaged_files_never_do_more_than_fail_politely`, `test_a_small_file_cannot_fill_the_memory` |
-| Long holes, inner layers, keep-out areas | Planned for 3.0 | |
+| Inner layers | Done in 3.1 | `test_kicad_layers_keep_their_names` |
+| Long holes, keep-out areas | Planned for 3.x | |
 | A board that can be edited, rebuilt from Gerber files | Open; it would be a guess | |
 
 ## Version 2.5: Altium projects, edits from the chat and a selection filter
@@ -187,7 +188,8 @@ Acceptance: a user can open an Altium project and get the same connections and t
 | Edits asked for in the chat, with a preview, also without an AI service | Done | `test_an_order_is_carried_out_without_a_service`, `test_an_order_to_the_model_opens_the_preview`; with simulated answers, not with real models |
 | Selecting by kind of object and board side, also within what is selected | Done | `test_select_all_takes_what_the_filter_allows`, `test_a_selection_is_narrowed_and_can_be_changed_again`, `test_a_selection_box_and_clicks_obey_the_filter` |
 | Boards of CircuitMaker and CircuitStudio | Open, no files to test with | |
-| Long holes, inner layers, keep-out areas, cut-outs | Planned for 3.0 | |
+| Inner layers | Done in 3.1 | `test_altium_layers_come_in_the_order_of_the_board` |
+| Long holes, keep-out areas | Planned for 3.x | |
 
 ## Version 2.6: circuits from documents
 
@@ -289,6 +291,39 @@ Acceptance: a user can draw a footprint and a symbol, keep them in a library of 
 | Parts can be passed on | Done | `test_exchanging_parts`, `test_importing_never_replaces_anything` |
 | Parts from KiCad and Altium libraries | Open | |
 
+## Version 3.1: boards with 4 and more copper layers
+
+Acceptance: a user can give a board inner layers, route on them, use them as planes, check and export the board, and open boards of other programs with their inner copper.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| 2 to 32 copper layers with names, in an order that can be changed | Done | `test_the_dialog_changes_the_layers`, `test_the_dialog_warns_before_copper_goes`, `test_layers_change_with_their_copper_and_come_back` |
+| Routing on inner layers | Done | `test_routing_through_a_via_to_a_chosen_layer`, `test_keys_walk_through_the_layers` |
+| Planes, connections and rules on every layer | Done | `test_a_plane_leaves_room_for_other_vias_and_joins_its_own`, `test_a_via_joins_every_layer`, `test_copper_is_checked_on_its_own_layer` |
+| Automatic routing with planes | Done | `test_pads_reach_a_plane_through_vias`, `test_the_router_uses_free_inner_layers_and_spares_foreign_planes` |
+| Production files for every layer | Done | `test_the_package_has_every_layer_and_reads_back`, `test_gerbv_draws_what_is_on_the_board`, `test_gerbonara_reads_every_layer` |
+| Inner layers of Altium, KiCad and Proteus | Done | `test_altium_layers_come_in_the_order_of_the_board`, `test_kicad_layers_keep_their_names`, `test_proteus_layers_that_are_used_are_kept`; 8 public sample boards with 4 to 10 layers outside this repository |
+| Older projects open | Done | `test_older_files_have_two_layers_and_odd_ones_are_refused` |
+| Blind and buried vias | Open; they become normal vias | |
+| Thickness and material of each layer, impedance | Open | |
+
+## Version 3.2: board edge and cut-outs
+
+Asked for by the user on 2026-12-31: "we need easy to create the board edge and the rounded edges and the empty parts in the boards".
+
+Acceptance: a user can make a board of any size with rounded corners and cut-outs, by dragging or by typing, and every check, copper zone and production file respects them.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Sides, corners and radii changed by dragging, typing and right-clicking | Done | `test_dragging_sides_and_rounding_corners`, `test_the_dialog`, `test_the_right_click_menu` |
+| Cut-outs as rectangles, circles, slots and free shapes | Done | `test_drawing_cutouts`, `test_moving_and_changing_a_cutout` |
+| Copper, traces and parts keep away from them | Done | `test_copper_keeps_away_from_cutouts_and_round_corners`, `test_traces_go_around_a_cutout`, `test_parts_are_not_placed_over_a_cutout` |
+| Mistakes are reported | Done | `test_cutouts_that_cannot_be_made`, `test_copper_and_markings_in_a_cutout_are_reported` |
+| In the production files, pictures and 3D view | Done | `test_production_files_hold_every_edge`, `test_pictures_show_no_board_in_a_cutout` |
+| Cut-outs and curves of Altium, KiCad and Proteus projects | Done | `test_curves_of_other_programs_become_round_corners`, `test_cutouts_come_along` |
+| Edits asked for in the chat | Done with simulated answers | `test_corners_and_cutouts` |
+| Slots with copper on their wall | Open | |
+
 ## Version 3.3: a new look for the chat (this version)
 
 > we want to make the ai chat some thing like this (with a picture of a rounded chat window)
@@ -319,10 +354,13 @@ Acceptance: the chat looks like a conversation, shows what each step did and who
 | 2.7 | Done: the assistant as an agent, which works through a task in several steps and remembers corrections |
 | 2.8 | Done: ten more example circuits and a window to choose one |
 | 2.10 | Done: groups of nets whose traces get the same length |
+| 2.10.1 | Done: suitable widths and clean 45° angles for the traces that repairs and routing draw |
 | 2.11 | Done: the assistant learns from what the user keeps, changes, undoes and leaves out |
 | 3.0 | Done: editors for symbols and footprints, with a library of the user's own parts |
-| 3.x | Multilayer boards, long holes, keep-out areas, differential pairs, variants, KiCad export |
+| 3.1 | Done: boards with 2 to 32 copper layers |
+| 3.2 | Done: rounded corners, cut-outs and an easier way to draw the board edge |
 | 3.3 | Done: a new look for the chat, earlier chats, voice input and answers read aloud |
+| 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.
@@ -334,7 +372,7 @@ The user has projects in Proteus, Altium Designer and KiCad, so these come first
 - **Recognising** looks at the content, not only at the name. `.brd`, `.sch`, `.pcb`, `.prj` and `.lib` are used by many programs.
 - **Importing** creates a new CircuitForge project and a report of everything that was changed, simplified or left out. The original file is never written to.
 - **Gerber and drill files** open since 2.4 as a picture of each layer to compare with the design. They hold shapes, not parts, so a board rebuilt from them would be a guess and would be marked as one.
-- Boards with more than two copper layers can be shown but not edited before 3.0.
+- Boards with more than two copper layers can be edited since 3.1.
 
 ### Notes for 2.6 and 2.7: documents and an agent
 

@@ -1,6 +1,6 @@
 """Finds traces for connections that are still missing.
 
-The search runs on a fine grid over both copper layers and keeps every distance
+The search runs on a fine grid over the copper layers and keeps every distance
 that the design rules ask for. The path is then straightened and measured again
 with the exact shapes, so the grid never decides whether something fits.
 Existing copper is never moved.
@@ -25,12 +25,9 @@ from .geometry import (
     bbox_of,
     bbox_overlap,
     dist,
-    edges,
-    point_in_polygon,
     point_segment_distance,
-    polygon_problem,
 )
-from .model import Board, Changes, Layer, PadKind, Trace, Via, new_id
+from .model import SIDES, Board, Changes, Islands, Layer, PadKind, Trace, Via, new_id
 from .pacing import breathe
 from .routing import TOLERANCE, CornerMode, corner_path
 from .units import mm
@@ -47,7 +44,6 @@ CELL = mm(2)
 Node = tuple[int, int, int]  # column, row, layer number
 #: Called with the net that is worked on, and how many connections of each net are routed so far.
 Tell = Callable[[str, Mapping[str, int]], None]
-_LAYERS = (Layer.TOP, Layer.BOTTOM)
 
 
 @dataclass(slots=True)
@@ -149,15 +145,21 @@ def _attempt(
     direct: bool = False,
 ) -> Routed:
     copy = board.snapshot()
+    # An inner zone that nothing reaches yet is empty, but it is where the pads of its net should go.
+    copy.apply({z.id: replace(z, islands=Islands.KEEP) for z in board.zones if z.net and z.layer not in SIDES})
     result = Routed()
-    routed: Counter[str] = Counter()
+    missing: Counter[str] | None = None
     hopeless: set[tuple[str, frozenset[Point]]] = set()
     while True:
         conn = analyse(copy)
         open_ = [r for r in conn.rats if nets is None or r.net in nets]
+        counts = Counter(r.net for r in open_)
+        missing = missing or counts
+        result.done = sum(missing.values()) - len(open_)
+        routed = Counter({n: missing[n] - counts[n] for n in missing})
         waiting = [r for r in open_ if (r.net, frozenset((r.a, r.b))) not in hopeless]
         if not waiting or time.monotonic() > stop:
-            result.failed = dict(Counter(r.net for r in open_))
+            result.failed = dict(counts)
             return result
         rat = min(waiting, key=lambda r: (r.net not in urgent, dist(r.a, r.b), r.a, r.b))
         if tell:
@@ -176,8 +178,6 @@ def _attempt(
             continue
         copy.apply(found)
         result.changes |= found
-        result.done += 1
-        routed[rat.net] += 1
 
 
 def via_sizes(board: Board, net: str | None) -> list[tuple[int, int]]:
@@ -263,6 +263,16 @@ def _ends(conn: Connectivity, net: str, owner: str, at: Point) -> tuple[list[Cop
     # The search starts where there is no zone, because a zone is best as a place to arrive at.
     if len(groups) == 2 and any(k >= count for k in groups[0]) and all(k < count for k in groups[1]):
         groups.reverse()
+    if not any(k >= count and conn.areas[k - count].zone.layer not in SIDES for k in groups[0]):
+        # A plane that does not hold anything yet is a good place too, in its largest piece.
+        planes: dict[str, int] = {}
+        for k, area in enumerate(conn.areas):
+            zone = area.zone
+            if zone.net == net and zone.layer not in SIDES:
+                best = planes.get(zone.id)
+                if best is None or area.piece.area > conn.areas[best].piece.area:
+                    planes[zone.id] = k
+        groups.append({count + k for k in planes.values()})
     begin = [conn.items[i] for i in sorted(groups[0]) if i < count]
     others = sorted(set().union(*groups[1:]))
     return begin, [conn.items[i] for i in others if i < count], [conn.areas[i - count] for i in others if i >= count]
@@ -278,13 +288,13 @@ class _Room:
         limits = board.rules.limits
         own = board.net_limits(net).clearance or 0
         self.edge = limits.edge_clearance
-        outline = board.outline
-        self.outline = outline.points if outline and not polygon_problem(outline.points) else None
+        self.rim = board.rim
         #: (shape, gap to keep, layers it matters on; all of them for holes)
         self.things: list[tuple[Shape, int, frozenset[Layer]]] = []
         #: for new vias: other holes, and surface-mount pads of this net, where a via would swallow the solder
         spots: list[tuple[Shape, int, frozenset[Layer] | None]] = []
-        both = frozenset(_LAYERS)
+        self.every = every = board.copper
+        self.layers, self.planes = _routable(board, net)
         for i, item in enumerate(conn.items):
             if conn.identity[i] != net:
                 other = board.net_limits(item.net).clearance if item.net else limits.clearance
@@ -293,17 +303,17 @@ class _Room:
             if pad.drill:
                 hole = Shape((pad.center,), pad.drill // 2)
                 if pad.kind is PadKind.HOLE or pad.net != net:
-                    self.things.append((hole, limits.hole_clearance, both))
+                    self.things.append((hole, limits.hole_clearance, every))
                 spots.append((hole, limits.hole_spacing, None))
             if pad.kind is PadKind.HOLE:
-                self.things.append((pad.shape, limits.hole_clearance, both))
+                self.things.append((pad.shape, limits.hole_clearance, every))
             if pad.kind is PadKind.SMD and pad.net == net:
                 spots.append((pad.shape, 0, pad.layers))
         for via_ in board.vias:
             hole = Shape((via_.position,), via_.drill // 2)
             spots.append((hole, limits.hole_spacing, None))
             if via_.net != net:
-                self.things.append((hole, limits.hole_clearance, both))
+                self.things.append((hole, limits.hole_clearance, every))
         reach = max([limits.hole_clearance, limits.clearance, own, *(gap for _, gap, _ in self.things)])
         self.reach = reach + max(width, via[0]) // 2 + mm(0.05)
         self.cells: dict[tuple[int, int], list[tuple[Shape, int, frozenset[Layer]]]] = defaultdict(list)
@@ -331,11 +341,11 @@ class _Room:
             for other, gap, on in self.cells.get(cell, ()):
                 if not on.isdisjoint(layers) and shape.distance(other) < gap - TOLERANCE // 2:
                     return False
-        if self.outline is None:
+        if self.rim is None:
             return True
-        if not all(point_in_polygon(p, self.outline) for p in shape.points):
+        if not all(map(self.rim.contains, shape.points)):
             return False
-        return all(shape.distance(Shape(side)) >= self.edge - TOLERANCE // 2 for side in edges(self.outline))
+        return self.rim.gap(shape, self.edge)[0] >= self.edge - TOLERANCE // 2
 
     def point_fits(self, p: Point, radius: int, layers: Collection[Layer]) -> bool:
         """The same for a round spot, but quicker."""
@@ -343,34 +353,57 @@ class _Room:
         for other, gap, on in self.cells.get(cell, ()):
             if not on.isdisjoint(layers) and _reaches(p, other, gap + radius):
                 return False
-        if self.outline is None or self._well_inside(cell):
+        if self.rim is None or self._well_inside(cell):
             return True
         least = self.edge + radius
-        if any(point_segment_distance(p, *side) < least for side in edges(self.outline)):
+        x, y = p
+        near = self.rim.near((x - least, y - least, x + least, y + least))
+        if any(point_segment_distance(p, *side.points) < least for side in near):
             return False
-        return point_in_polygon(p, self.outline)
+        return self.rim.contains(p)
 
     def _well_inside(self, cell: tuple[int, int]) -> bool:
         """Whether a cell is so far from the edge of the board that no point in it needs a look."""
         known = self.inside.get(cell)
         if known is None:
-            assert self.outline
+            assert self.rim
             middle = (cell[0] * CELL + CELL // 2, cell[1] * CELL + CELL // 2)
             least = self.edge + self.reach + CELL
-            known = point_in_polygon(middle, self.outline) and all(
-                point_segment_distance(middle, *side) > least for side in edges(self.outline)
+            x, y = middle
+            near = self.rim.near((x - least, y - least, x + least, y + least))
+            known = self.rim.contains(middle) and all(
+                point_segment_distance(middle, *side.points) > least for side in near
             )
             self.inside[cell] = known
         return known
 
     def via_fits(self, p: Point) -> bool:
         diameter, drill = self.via
-        if not self.point_fits(p, diameter // 2, _LAYERS):
+        if not self.point_fits(p, diameter // 2, self.every):
             return False
         for hole, gap, on in self.via_cells.get((p[0] // CELL, p[1] // CELL), ()):
             if _reaches(p, hole, gap + (drill if on is None else diameter) // 2):
                 return False
         return True
+
+
+def _routable(board: Board, net: str) -> tuple[tuple[Layer, ...], frozenset[int]]:
+    """The layers that a net can use, and the numbers of those among them that new traces have to stay off.
+
+    An inner layer with the zone of another net is a plane, which traces would cut up. A net only reaches its own
+    copper there, through vias.
+    """
+    layers: list[Layer] = []
+    planes: set[int] = set()
+    for layer in board.layers:
+        zones = {z.net == net for z in board.zones if z.layer is layer}
+        plane = layer not in SIDES and False in zones
+        if plane and True not in zones and not any(t.net == net and t.layer is layer for t in board.traces):
+            continue
+        if plane:
+            planes.add(len(layers))
+        layers.append(layer)
+    return tuple(layers), frozenset(planes)
 
 
 def _cells(box: BBox, grow: int) -> Iterator[tuple[int, int]]:
@@ -402,6 +435,7 @@ class _Search:
         self, room: _Room, pitch: int, window: BBox, stop: float, most: int, least: int, direct: bool = False
     ) -> None:
         self.room, self.pitch, self.stop = room, pitch, stop
+        self.layers = room.layers
         self.most, self.least = most, least  # widths
         self.direct = direct  # whether a line may reach a pad at any angle when that is shorter
         self.pads: list[CopperItem] = []
@@ -438,7 +472,7 @@ class _Search:
         known = self.free.get(node)
         if known is None:
             inside = self.low[0] <= node[0] <= self.high[0] and self.low[1] <= node[1] <= self.high[1]
-            known = inside and self.room.point_fits(self._at(node), self.room.width // 2, (_LAYERS[node[2]],))
+            known = inside and self.room.point_fits(self._at(node), self.room.width // 2, (self.layers[node[2]],))
             self.free[node] = known
         return known and node not in self.barred
 
@@ -452,7 +486,7 @@ class _Search:
         """Grid nodes on copper, each with the point the trace should begin at, if that is not the node itself."""
         found: dict[Node, Point | None] = {}
         for item in items:
-            layers = [k for k, layer in enumerate(_LAYERS) if layer in item.layers]
+            layers = [k for k, layer in enumerate(self.layers) if layer in item.layers]
             x0, y0, x1, y1 = item.shape.bbox
             x0, x1 = max(x0, self.low[0] * self.pitch), min(x1, self.high[0] * self.pitch)
             y0, y1 = max(y0, self.low[1] * self.pitch), min(y1, self.high[1] * self.pitch)
@@ -498,7 +532,7 @@ class _Search:
         def arrived(node: Node) -> bool:
             if node in end:
                 return True
-            at, layer = self._at(node), _LAYERS[node[2]]
+            at, layer = self._at(node), self.layers[node[2]]
             return any(a.zone.layer is layer and a.piece.contains(at) for a in areas)
 
         cost = {node: 0.0 for node in begin}
@@ -528,7 +562,7 @@ class _Search:
             before = came.get(node)
             heading = (x - before[0], y - before[1]) if before else (0, 0)
             base = cost[node]
-            for dx, dy in _STEPS:
+            for dx, dy in _STEPS if layer not in self.room.planes else ():
                 following = (x + dx, y + dy, layer)
                 if following in done or not self._is_free(following):
                     continue
@@ -539,16 +573,17 @@ class _Search:
                 if price < cost.get(following, math.inf):
                     cost[following], came[following] = price, node
                     heapq.heappush(heap, (price + ahead(following), following))
-            other = (x, y, 1 - layer)
-            if other not in done and self._is_free(other) and self._via_fits(node):
-                price = base + via_cost
-                if price < cost.get(other, math.inf):
-                    cost[other], came[other] = price, node
-                    heapq.heappush(heap, (price + ahead(other), other))
+            for k in range(len(self.layers)):
+                other = (x, y, k)
+                if other not in done and self._is_free(other) and self._via_fits(node):
+                    price = base + via_cost
+                    if price < cost.get(other, math.inf):
+                        cost[other], came[other] = price, node
+                        heapq.heappush(heap, (price + ahead(other), other))
         return None
 
     def _ground(self, node: Node) -> float:
-        return OTHER_ZONE if any(layer is _LAYERS[node[2]] for layer, _ in self.room.zones) else 1.0
+        return OTHER_ZONE if any(layer is self.layers[node[2]] for layer, _ in self.room.zones) else 1.0
 
     # -- drawing ----------------------------------------------------------
 
@@ -573,7 +608,7 @@ class _Search:
                 diameter, drill = room.via
                 via = Via(new_id("via"), points[0], diameter, drill, room.net)
                 changes[via.id] = via
-            on = _LAYERS[layer]
+            on = self.layers[layer]
             line = self._straightened(_merged(points), on)
             for p, q in zip(line, line[1:], strict=False):
                 if not room.fits(Shape((p, q), room.width // 2), (on,)):
@@ -591,7 +626,7 @@ class _Search:
         return (None, bad) if bad else (changes, bad)
 
     def _comfortable(self, node: Node) -> bool:
-        return self.room.point_fits(self._at(node), self.room.width // 2 + self.pitch // 5, (_LAYERS[node[2]],))
+        return self.room.point_fits(self._at(node), self.room.width // 2 + self.pitch // 5, (self.layers[node[2]],))
 
     def _straightened(self, points: list[Point], layer: Layer) -> list[Point]:
         """Fewer corners where a direct way with one 45° bend also fits, and none that is sharp if possible."""

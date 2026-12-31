@@ -8,10 +8,10 @@ import pytest
 from circuitforge.ai.answers import Change
 from circuitforge.ai.experience import Choice, Experience, Fate, Record, Trial, failures, judge, load
 from circuitforge.ai.proposals import Step
-from circuitforge.core import sheet_ops
+from circuitforge.core import ops, sheet_ops
 from circuitforge.core.document import Document
 from circuitforge.core.example import build_example
-from circuitforge.core.model import Trace
+from circuitforge.core.model import Layer, Trace
 from circuitforge.core.units import mm
 
 OWN = ("AI",)
@@ -84,6 +84,23 @@ def test_trace_widths_and_what_was_left_out(design):
     board.execute("Width", widened(board.design, [other.id], mm(2)))
     assert judge("a", trial, OWN).fates[0][1] is Fate.KEPT
     assert isinstance(other, Trace)
+
+
+def test_ground_on_an_inner_layer_is_no_habit(design):
+    """An inner layer belongs to one board. The other side of it counts everywhere."""
+    _, board = design
+    board.execute("Before", ops.set_layers(board.design, [(None, "GND"), (None, "")]))
+    ground = next(z for z in board.design.zones if board.design.net_name(z.net) == "GND")
+    zone = replace(ground, id="new", layer=Layer.TOP)
+    for number, (layer, told) in enumerate([(Layer.IN1, 0), (Layer.BOTTOM, 1)]):
+        trial = applied(board, "add_zone", {"new": zone})
+        board.execute("Layer", {"new": replace(zone, layer=layer)})
+        known = Experience()
+        for name in "ab":
+            known.add(replace(judge("x", trial, OWN), id=f"{name}{number}"))
+        assert sum("ground zones" in s for s in known.told()) == told
+        board.undo()
+        board.undo()
 
 
 def test_a_preview_that_was_cancelled():

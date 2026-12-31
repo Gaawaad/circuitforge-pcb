@@ -13,12 +13,14 @@ from enum import StrEnum
 
 from ..core import ops, rule_ops, sheet_ops
 from ..core.corners import is_sharp
-from ..core.geometry import Point, bbox_of, dist, segment_distance
+from ..core.edge import circle
+from ..core.geometry import Point, bbox_of, dist, point_in_polygon, segment_distance
 from ..core.library import footprint_library
 from ..core.model import (
     Board,
     Changes,
     Component,
+    Cutout,
     Islands,
     LabelPlace,
     Layer,
@@ -98,11 +100,41 @@ def find_comp(board: Board, ref: str) -> Component:
     return found
 
 
-def layer_in(text: str | None) -> Layer | None:
-    """The copper layer that a text names, or None when it names none."""
-    words = set(re.findall(r"[a-z]+", (text or "").casefold()))
+def layer_in(text: str | None, board: Board) -> Layer | None:
+    """The copper layer that a text names, or None when it names none. Raises when the board does not have it."""
+    said = " ".join((text or "").casefold().split())
+    words, inner = set(re.findall(r"[a-z]+", said)), board.layers[1:-1]
     top, bottom = words & {"top", "front", "f"}, words & {"bottom", "back", "b"}
-    return Layer.TOP if top and not bottom else Layer.BOTTOM if bottom and not top else None
+    named = [layer for layer, name in zip(inner, board.stack.inner, strict=True) if name and name.casefold() == said]
+    if found := re.search(r"\bin(?:(?:ner|ternal)?(?:[ ._-]*(?:layer|copper|cu))?[ ._-]*)?(\d+)", said):
+        number = int(found[1])
+        if 1 <= number <= len(inner):
+            return inner[number - 1]
+    elif top or bottom:
+        return None if top and bottom else Layer.TOP if top else Layer.BOTTOM
+    elif len(named) == 1:
+        return named[0]
+    elif found := re.search(r"\bl(?:ayer)? ?(\d+)\b", said):  # counted from the top, as manufacturers do
+        number = int(found[1])
+        if 1 <= number <= len(board.layers):
+            return board.layers[number - 1]
+    elif not words & {"inner", "internal"}:
+        return None
+    elif len(inner) == 1:
+        return inner[0]
+    raise OperationError(f"{text} is not a copper layer of this board. {layers_text(board)}")
+
+
+def layers_text(board: Board) -> str:
+    names = [layer.value for layer in board.layers]
+    return f"Possible are {', '.join(names[:-1])} and {names[-1]}"
+
+
+def layer_text(layer: Layer, board: Board) -> str:
+    """For example "top layer", or "inner layer 1 (GND)"."""
+    if not layer.number:
+        return f"{layer.value} layer"
+    return board.layer_name(layer).replace("Inner copper", "inner layer")
 
 
 def find_copper(change: Change, board: Board, kinds: tuple[type, ...], noun: str) -> list[Copper]:
@@ -114,7 +146,7 @@ def find_copper(change: Change, board: Board, kinds: tuple[type, ...], noun: str
         if not found:
             raise OperationError(f"{change.target} is not a {noun}, or it is no longer on the board")
         return found
-    where = layer_in(change.value)
+    where = layer_in(change.value, board)
     here = [o for o in every if where is None or isinstance(o, Via) or o.layer is where]
     if change.x is not None and change.y is not None and change.action.startswith("remove"):
         at = _point(change.x, change.y)
@@ -144,7 +176,7 @@ def find_copper(change: Change, board: Board, kinds: tuple[type, ...], noun: str
         nets = {need_net(board, part) for part in re.split(r"\s*,\s*|\s+and\s+", name)}
         found = [o for o in here if o.net in nets]
     if not found:
-        side = f" on the {where.value} layer" if where else ""
+        side = f" on the {layer_text(where, board)}" if where else ""
         raise OperationError(
             f"There is no {noun} of {name}{side}" if folded not in NO_NET else f"Every {noun} has a net"
         )
@@ -177,7 +209,7 @@ def _named(objects: Iterable[Copper], board: Board) -> str:
     if any(o.net is None for o in found):
         owner.append("no net")
     layers = {o.layer for o in found if not isinstance(o, Via)}
-    side = f" on the {layers.pop().value} layer" if len(layers) == 1 else ""
+    side = f" on the {layer_text(layers.pop(), board)}" if len(layers) == 1 else ""
     return f"{what} of {' and '.join(owner)}{side}".replace("of no net", "without a net")
 
 
@@ -247,7 +279,7 @@ def _remove_zone(change: Change, board: Board, _sheet: Schematic, _follow: bool)
 
 def _remove_traces(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
     # On one layer, or at one place, the vias are not meant.
-    both = layer_in(change.value) is None and change.x is None
+    both = layer_in(change.value, board) is None and change.x is None
     found = find_copper(change, board, (Trace, Via) if both else (Trace,), "trace")
     return Edit(ops.delete(board, [o.id for o in found]), {}, f"Remove {_named(found, board)}")
 
@@ -280,10 +312,10 @@ def _change_zone(change: Change, board: Board, _sheet: Schematic, _follow: bool)
         new["net"] = None if off else need_net(board, change.net)
         said.append("without a net" if off else f"net {change.net.strip()}")
     if change.value is not None:
-        if (layer := layer_in(change.value)) is None:
-            raise OperationError(f"{change.value} is not a copper layer. Possible are top and bottom")
+        if (layer := layer_in(change.value, board)) is None:
+            raise OperationError(f"{change.value} is not a copper layer. {layers_text(board)}")
         new["layer"] = layer
-        said.append(f"{layer.value} layer")
+        said.append(layer_text(layer, board))
     for name, value in _keys(_settings(change)).items():
         if name in ZONE_LENGTHS:
             length = _length(value)
@@ -319,7 +351,7 @@ def _change_zone(change: Change, board: Board, _sheet: Schematic, _follow: bool)
 
 def _add_zone(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
     net = need_net(board, change.target)
-    layer = layer_in(change.value) or Layer.BOTTOM
+    layer = layer_in(change.value, board) or Layer.BOTTOM
     if change.points:
         key, changes = ops.add_zone(_corners(change, board), layer, net)
         # Above a zone that covers the board already, or it would stay empty.
@@ -371,14 +403,14 @@ def _widen(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Ed
 
 
 def _trace_layer(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
-    layer = layer_in(change.value)
+    layer = layer_in(change.value, board)
     if layer is None:
-        raise OperationError("The new layer is missing. Possible are top and bottom")
+        raise OperationError(f"The new layer is missing. {layers_text(board)}")
     every = find_copper(replace(change, value=None), board, (Trace,), "trace")
     found = [t for t in every if isinstance(t, Trace) and t.layer is not layer]
     if not found:
-        raise OperationError(f"They are on the {layer.value} layer already")
-    text = f"Move {_named(found, board)} to the {layer.value} layer"
+        raise OperationError(f"They are on the {layer_text(layer, board)} already")
+    text = f"Move {_named(found, board)} to the {layer_text(layer, board)}"
     return Edit(ops.set_trace_layer(board, [t.id for t in found], layer), {}, text)
 
 
@@ -400,12 +432,12 @@ def _add_trace(change: Change, board: Board, _sheet: Schematic, _follow: bool) -
     if len(points) < 2:
         raise OperationError("A trace needs at least two points")
     width = usual_width(board, net) if change.width is None else _width(change)
-    layer = layer_in(change.value) or Layer.TOP
+    layer = layer_in(change.value, board) or Layer.TOP
     points = _at_45(board, points, width, layer, net)
     traces = [Trace(new_id("trc"), layer, a, b, width, net) for a, b in zip(points, points[1:], strict=False) if a != b]
     if not traces:
         raise OperationError("The points of the trace are all the same")
-    text = f"Draw a trace of {board.net_name(net)}, {width / 1e6:g} mm wide, on the {layer.value} layer"
+    text = f"Draw a trace of {board.net_name(net)}, {width / 1e6:g} mm wide, on the {layer_text(layer, board)}"
     return Edit({t.id: t for t in traces}, {}, text)
 
 
@@ -468,17 +500,70 @@ def _outline(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> 
     if change.points:
         points = _corners(change, board)
     elif settings:
-        if extra := [k for k in settings if k not in ("width", "height")]:
-            raise _unknown(extra[0], ("width", "height"))
+        if extra := [k for k in settings if k not in ("width", "height", "radius")]:
+            raise _unknown(extra[0], ("width", "height", "radius"))
+        old = board.outline
+        if old and "width" not in settings and "height" not in settings:
+            radius = _length(settings["radius"])
+            text = f"Round the corners of the board, radius {radius / 1e6:g} mm" if radius else "Make the corners sharp"
+            return Edit(ops.round_corners(board, old.id, radius), {}, text)
         x0, y0, x1, y1 = bbox_of(board.outline.points) if board.outline else (0, 0, 0, 0)
         w = _length(settings["width"]) if "width" in settings else x1 - x0
         h = _length(settings["height"]) if "height" in settings else y1 - y0
         points = list(ops.rectangle((x0, y0), (x0 + w, y0 + h)))
     else:
         raise OperationError("The new corners, or the width and height, are missing")
-    changes = ops.set_outline(points)
+    radius = _length(settings["radius"]) if "radius" in settings else 0
     x0, y0, x1, y1 = bbox_of(points)
-    return Edit(changes, {}, f"Make the board {(x1 - x0) / 1e6:g} × {(y1 - y0) / 1e6:g} mm")
+    if (old := board.outline) and old.is_rectangle and not change.points and "radius" not in settings:
+        changes = ops.resize(board, old.id, x1 - x0, y1 - y0)  # the corners stay as round as they are
+    else:
+        changes = ops.set_outline(points, (radius,) * len(points))
+    corners = f", corners with a radius of {radius / 1e6:g} mm" if radius else ""
+    return Edit(changes, {}, f"Make the board {(x1 - x0) / 1e6:g} × {(y1 - y0) / 1e6:g} mm{corners}")
+
+
+def _cutout(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
+    settings = _keys(_settings(change))
+    allowed = ("width", "height", "radius", "diameter")
+    if extra := [k for k in settings if k not in allowed]:
+        raise _unknown(extra[0], allowed)
+    radius = _length(settings["radius"]) if "radius" in settings else 0
+    if change.points:
+        points = tuple(_corners(change, board))
+        radii: tuple[int, ...] = (radius,) * len(points)
+    elif change.x is None or change.y is None:
+        raise OperationError("The middle of the cut-out is missing")
+    elif "diameter" in settings:
+        points, radii = circle(_point(change.x, change.y), _length(settings["diameter"]) // 2)
+    elif "width" in settings and "height" in settings:
+        (x, y), w, h = _point(change.x, change.y), _length(settings["width"]), _length(settings["height"])
+        points = ops.rectangle((x - w // 2, y - h // 2), (x - w // 2 + w, y - h // 2 + h))
+        radii = (radius,) * 4
+    else:
+        raise OperationError("The width and height, the diameter, or the corners of the cut-out are missing")
+    key, changes = ops.add_cutout(points, radii)
+    made = changes[key]
+    assert isinstance(made, Cutout)
+    if (rim := board.rim) and not all(point_in_polygon(p, rim.outer) for p in made.points):
+        raise OperationError("The cut-out has to be inside the board")
+    x0, y0, x1, y1 = bbox_of(made.points)
+    size = f"{(x1 - x0) / 1e6:g} × {(y1 - y0) / 1e6:g} mm"
+    return Edit(changes, {}, f"Cut {size} out of the board at {(x0 + x1) / 2e6:g}, {(y0 + y1) / 2e6:g} mm")
+
+
+def _remove_cutouts(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
+    found = board.cutouts
+    if change.x is not None and change.y is not None:
+        at = _point(change.x, change.y)
+        found = [c for c in found if point_in_polygon(at, c.points)]
+    elif change.target.casefold() not in EVERY and len(found) > 1:
+        raise OperationError("Say which cut-out, by a place in it, or all of them")
+    if not found:
+        raise OperationError("There is no such cut-out")
+    return Edit(
+        {c.id: None for c in found}, {}, "Remove a cut-out" if len(found) == 1 else f"Remove {len(found)} cut-outs"
+    )
 
 
 def _board_part(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
@@ -693,6 +778,8 @@ EDITS: dict[str, Work] = {
     "set_copper_net": _copper_net,
     "remove_selected": _remove_selected,
     "set_board_outline": _outline,
+    "add_cutout": _cutout,
+    "remove_cutouts": _remove_cutouts,
     "add_board_part": _board_part,
     "set_label": _label,
     "rename_part": _rename_part,
