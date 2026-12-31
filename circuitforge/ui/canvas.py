@@ -32,6 +32,8 @@ SNAP_PIXELS = 11
 PICK_PIXELS = 4
 #: The value of a part can reach this far from it, in pixels.
 TEXT_PIXELS = 200
+#: A board that is painted in less than this many seconds is painted anew for every step of the wheel.
+QUICK = 0.008
 
 
 @dataclass(slots=True)
@@ -63,13 +65,17 @@ class BoardCanvas(BaseCanvas):
         for signal in (state.boardChanged, state.analysisChanged, state.selectionChanged, state.optionsChanged):
             signal.connect(self.update)
         state.viewChanged.connect(self.restyle)
+        # The whole board, to put around the stretched picture while zooming out.
+        self._overview: tuple[object, object, View, QPixmap] | None = None  # place, contents, view, picture
+        self._rest = QTimer(self, singleShot=True, interval=400)
+        self._rest.timeout.connect(self._refresh_overview)
         # Shows the exact picture once the wheel comes to rest.
         self._sharpen = QTimer(self, singleShot=True, interval=60)
         self._sharpen.timeout.connect(self._finish_zoom)
 
     def reset(self) -> None:
         self.marked = None
-        self._anchors = None
+        self._anchors = self._overview = None
         self.renderer.forget_missing(self.state.board)
         super().reset()
 
@@ -273,7 +279,8 @@ class BoardCanvas(BaseCanvas):
                 self._shift(old, round(dx), round(dy), hidden)
                 self._remember(old, key)
                 return old
-        if old is not None and self._hurry and time.perf_counter() - self._painted < 3 * self._cost:
+        recent = time.perf_counter() - self._painted < 3 * self._cost
+        if old is not None and self._hurry and self._cost > QUICK and recent:
             self._sharpen.start()
             return self._stretched(old)
         started = time.perf_counter()
@@ -291,20 +298,71 @@ class BoardCanvas(BaseCanvas):
     def _remember(self, pixmap: QPixmap, key: object) -> None:
         self._static, self._static_key = pixmap, key
         self._shown.scale, self._shown.x, self._shown.y = self.view.key()
+        if self._cost > QUICK:
+            self._rest.start()
+
+    def _overview_place(self) -> object:
+        """What an overview must share with the view to be of any use, even when it is a little out of date."""
+        return (id(self.state.doc), self._style_serial, self.size().toTuple(), self.devicePixelRatioF())
+
+    def _refresh_overview(self) -> None:
+        """Paint the overview while nothing else happens."""
+        if self.tool.preview or self._pan_from is not None or self._hurry:
+            self._rest.start()
+        elif self._overview is None or self._overview[:2] != (self._overview_place(), self._static_key):
+            self._make_overview()
+
+    def _make_overview(self) -> tuple[View, QPixmap]:
+        ratio = self.devicePixelRatioF()
+        pixmap = QPixmap(self.size() * ratio)
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        view, present = View(), self.view
+        view.fit(self.content_box(), self.width(), self.height())
+        p = QPainter(pixmap)
+        self.view = view
+        try:
+            self._paint_area(p, self.rect(), {}, background=False)
+        finally:
+            self.view = present
+            p.end()
+        self._overview = (self._overview_place(), self._static_key, view, pixmap)
+        return view, pixmap
 
     def _stretched(self, old: QPixmap) -> QPixmap:
         """The cached picture, scaled to where it belongs in the present view."""
         result = QPixmap(old.size())
         result.setDevicePixelRatio(old.devicePixelRatio())
         result.fill(QColor(self.renderer.palette.theme.canvas))
-        factor = self.view.scale / self._shown.scale
-        at = QPointF(self.view.x - self._shown.x * factor, self.view.y - self._shown.y * factor)
+        view, shown = self.view, self._shown
         p = QPainter(result)
-        p.translate(at)
-        p.scale(factor, factor)
-        p.drawPixmap(QPoint(0, 0), old)
+        left, top = view.to_screen(shown.to_board(QPointF(0, 0))).toTuple()
+        right, bottom = view.to_screen(shown.to_board(QPointF(self.width(), self.height()))).toTuple()
+        covered = left <= 0.5 and top <= 0.5 and right >= self.width() - 0.5 and bottom >= self.height() - 0.5
+        enough = False
+        if not covered:
+            if self.state.visible["grid"]:
+                self.renderer.draw_grid(p, view, self.state.grid, self.width(), self.height())
+            if self._overview and self._overview[0] == self._overview_place():
+                around, whole = self._overview[2:]
+            else:
+                around, whole = self._make_overview()
+            self._draw_stretched(p, whole, around)
+            enough = view.scale <= around.scale  # it is the sharper one by now, and has no border
+        if not enough:
+            self._draw_stretched(p, old, shown)
         p.end()
         return result
+
+    def _draw_stretched(self, p: QPainter, picture: QPixmap, source: View) -> None:
+        """Draw a picture that was painted for another view."""
+        factor = self.view.scale / source.scale
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.translate(self.view.x - source.x * factor, self.view.y - source.y * factor)
+        p.scale(factor, factor)
+        p.drawPixmap(QPoint(0, 0), picture)
+        p.restore()
 
     def _shift(self, pixmap: QPixmap, dx: int, dy: int, hidden: Changes) -> None:
         """Move the cached picture by whole pixels of the screen and paint the strips that this uncovers."""
@@ -323,14 +381,15 @@ class BoardCanvas(BaseCanvas):
             self._paint_area(p, area.toAlignedRect(), hidden)
             p.end()
 
-    def _paint_area(self, p: QPainter, area: QRect, hidden: Changes) -> None:
-        """Paint a part of the window."""
+    def _paint_area(self, p: QPainter, area: QRect, hidden: Changes, background: bool = True) -> None:
+        """Paint a part of the window, or without background only the board on it."""
         state, view = self.state, self.view
-        p.fillRect(area, QColor(self.renderer.palette.theme.canvas))
+        if background:
+            p.fillRect(area, QColor(self.renderer.palette.theme.canvas))
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         outline = state.board.outline
         self.renderer.draw_board_area(p, view, None if outline and outline.id in hidden else outline)
-        if state.visible["grid"]:
+        if background and state.visible["grid"]:
             self.renderer.draw_grid(p, view, state.grid, self.width(), self.height())
         clip = self._clip(area, 2)
         text_clip = self._clip(area, TEXT_PIXELS)
