@@ -10,10 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from . import kicad
+from .collection import CollectionError, collection
 from .converting import Converter, sorted_names
 from .imported import Imported
 from .kicad import Files, Node
 from .kicad_board import BoardReader, FootprintReader
+from .kicad_library import placement
 from .kicad_sheet import SheetReader
 from .model import FootprintDef
 from .output_settings import ModelRef
@@ -114,7 +116,7 @@ class _Converter(Converter):
                 continue
             name = sheets.wanted[symbol.id]
             if name not in read:
-                read[name] = _library_footprint(folders, name, footprints, symbol.symbol.prefix)
+                read[name] = _library_footprint(folders, name, footprints, symbol.symbol.prefix) or _collected(name)
             footprint = read[name]
             if footprint is None:
                 absent.append(f"{symbol.ref} ({name.rpartition(':')[2]})")
@@ -143,7 +145,11 @@ class _Converter(Converter):
         for name, nodes in models.items():
             for node in nodes[:1]:
                 path = _model_file(node.text(), self.files.folder, roots)
-                if path is None or node.flag("hide"):
+                if node.flag("hide"):
+                    continue
+                if path is None:
+                    if known := _collected_model(node):
+                        self.board.apply(set_model(self.board, name, known))
                     continue
                 offset, turn, scale = (
                     [(part.get("xyz") or Node()).number(i, default) for i in range(3)]
@@ -203,6 +209,21 @@ def _library_footprint(folders: list[Path], name: str, reader: FootprintReader, 
         except (OSError, ProjectError):
             continue
     return None
+
+
+def _collected(name: str) -> FootprintDef | None:
+    """The footprint of KiCad's own library that comes with the program."""
+    try:
+        return collection().footprint_named(name.rpartition(":")[2])
+    except CollectionError:
+        return None
+
+
+def _collected_model(node: Node) -> ModelRef | None:
+    try:
+        return collection().model_named(node.text(), placement(node))
+    except CollectionError:
+        return None
 
 
 def _model_file(name: str, project: Path, roots: list[Path]) -> Path | None:

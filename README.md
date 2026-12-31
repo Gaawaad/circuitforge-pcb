@@ -1,8 +1,8 @@
 # CircuitForge
 
-A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection. An optional AI assistant can use a service of your choice.
+A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection; only 3D models of library parts are fetched when you want them. An optional AI assistant can use a service of your choice.
 
-Version 3.4 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 3.5 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -25,6 +25,10 @@ The pictures show the example that comes with the program, sample files made for
 ![The schematic of the example](docs/screenshot-schematic.png)
 
 *The schematic, with the pins of the selected part and the nets they belong to.*
+
+![Finding a part](docs/screenshot-parts.png)
+
+*Find parts: the symbol, the footprint and the 3D model of a part before you place it. The parts and the model in this picture are from the [KiCad libraries](https://www.kicad.org/libraries/license/), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).*
 
 ![The footprint editor](docs/screenshot-footprint.png)
 
@@ -90,7 +94,7 @@ The pictures show the example that comes with the program, sample files made for
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-3.4.0.exe`. The same program is also available as `CircuitForge-3.4.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-3.5.0.exe`. The same program is also available as `CircuitForge-3.5.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -105,7 +109,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.4
+## What works in 3.5
 
 | Area | Features |
 | --- | --- |
@@ -117,6 +121,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Gerber and drill files | Files of any program, also in ZIP and TAR archives: each layer recognised, shown and explained by a click, and compared with the open board ([more](docs/file-formats.md)) |
 | Other files | About 40 programs are recognised by the content of a file, with a hint how to get its design into CircuitForge |
 | Schematic | 43 symbols with search and preview, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
+| Parts collection | 22,445 parts and 15,234 footprints of the KiCad libraries, searched by name or purpose without an internet connection; symbol, footprint and 3D model in one window; footprints with a pad for every pin; 3D models fetched when they are needed; import of parts for KiCad from websites ([more](docs/parts.md)) |
 | Own parts | Editors for symbols and footprints, common packages from their dimensions, symbols from a list of pins, a list of problems while you draw, a library for all projects, import and export |
 | Electrical rules | 19 rules, checked while you draw. Each can be an error, a warning, information or off. Single violations can be accepted with a written reason |
 | Schematic to PCB | Parts and connections appear on the PCB when its tab opens. Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
@@ -192,7 +197,9 @@ Press **F2** in the application for all shortcuts.
 - A schematic is one A4 sheet. There are no hierarchical sheets, buses, or parts split into several symbols (an LM358 is one symbol with both amplifiers).
 - The electrical rules look at pin types and drawing mistakes. They cannot tell whether a circuit works or whether ratings are sufficient.
 - The names of your own parts go to the assistant along with those of the built-in ones, so that it can use them.
-- Libraries of other programs cannot be imported. A symbol has one drawing; parts split into several symbols are not possible. Generic symbols carry no ratings.
+- The parts collection is a conversion of KiCad's libraries, which volunteers make. The program checks that every pin has a pad, not that the maker of the part numbers its pins that way, so compare a part with its datasheet. 1,759 parts have no footprint that is suggested, and some footprints have no 3D model. Long holes, as many USB sockets have, became round; the window warns about them.
+- Prices, stock and order numbers of parts are not shown.
+- The import of downloaded parts was tested with made-up files, not with real downloads of every website. Altium, EAGLE and OrCAD libraries cannot be imported; choose the format of KiCad there. A symbol has one drawing; parts split into several symbols are not possible. Generic symbols carry no ratings.
 - Connections are only changed in the schematic. Nets edited on the board for parts that have a symbol are replaced at the next update.
 - The schematic cannot be printed or exported as PDF yet, and there is no free text on the board.
 - Holes of pads are round. Slots are cut-outs without copper on their wall; there are no plated slots, and no blind or buried vias.

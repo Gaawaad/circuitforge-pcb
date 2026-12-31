@@ -30,6 +30,7 @@ from ..core import examples, importers, ops, project
 from ..core.gerber_set import looks_like_fabrication
 from ..core.imported import REPORT
 from ..core.model import BoardInfo
+from ..core.part_models import set_model_folder
 from ..core.project import SUFFIX, Project, ProjectError
 from ..core.recognise import explain
 from ..core.units import Unit
@@ -47,6 +48,7 @@ from .fab_view import FabPage
 from .fixing import Fixer
 from .import_report import ImportReportDialog, has_report
 from .own_parts import OwnParts
+from .part_finder import ModelFetcher, PartFinder, data_folder
 from .recovery import RecoveryStore
 from .sheet_workspace import SheetWorkspace
 from .sim_panel import SimPanel
@@ -89,6 +91,10 @@ class MainWindow(QMainWindow):
         self.recovery = RecoveryStore(recovery_folder)
         self.chats = ChatStore(recovery_folder.parent / "chats")
         self.own_parts = OwnParts(self, recovery_folder.parent / "library")
+        set_model_folder(data_folder(recovery_folder))
+        self.model_fetcher = ModelFetcher(self)
+        self.model_fetcher.arrived.connect(self._model_arrived)
+        self._finder: PartFinder | None = None
         self._autosaved: object = None
         self.actions_: dict[str, QAction] = {}
         self._icons: list[tuple[str, QAction]] = []
@@ -303,6 +309,23 @@ class MainWindow(QMainWindow):
         self._restore_layout(self._default_layout)
 
     # -- construction -----------------------------------------------------
+
+    # -- parts collection -------------------------------------------------
+
+    @property
+    def finder(self) -> PartFinder:
+        if self._finder is None:
+            self._finder = PartFinder(self)
+        return self._finder
+
+    def find_parts(self, text: str | None = None, footprints: bool = False) -> None:
+        self.finder.open_with(text, footprints)
+
+    def _model_arrived(self, path: str, mesh: object, problem: str) -> None:
+        if self._view3d is not None:
+            self._view3d.model_arrived(path, mesh, problem)
+        if problem and (self._finder is None or not self._finder.isVisible()):
+            self.show_message(problem, True)
 
     def _build_docks(self) -> None:
         self.setDockNestingEnabled(True)
@@ -766,6 +789,8 @@ class MainWindow(QMainWindow):
         self.assistant.restyle()
         self.chat.restyle()
         self.own_parts.restyle()
+        if self._finder is not None:
+            self._finder.restyle()
         self.simulation.rebuild()
         self.pcb.layers.sync()
         for page in (self._view3d, self._fab):
@@ -990,6 +1015,7 @@ class MainWindow(QMainWindow):
         self.link.show_board()
         if self._view3d is None:
             self._view3d = View3DWindow(self.state, self.colors, self.settings)
+            self._view3d.modelsWanted.connect(self.model_fetcher.want)
         self.show_page(self._view3d)
 
     def show_fab(self) -> FabPage:
@@ -1163,6 +1189,10 @@ class MainWindow(QMainWindow):
         self.simulation.closing()
         self.fixer.close()
         self.own_parts.close()
+        self.model_fetcher.forget()
+        if self._finder is not None:
+            self._finder.closing()
+            self._finder.close()
         if self._calculators is not None:
             self._calculators.close()
         if self._view3d is not None:

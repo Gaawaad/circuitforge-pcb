@@ -74,6 +74,10 @@ circuitforge/
     effects.py        what a change does to the results of the rule checks
     library.py        built-in footprints, and the own ones that were handed to it
     user_library.py   the file with the user's own parts
+    collection.py     the parts that come with the program: search and drawings
+    part_models.py    3D models of library parts: where they are, and fetching them
+    part_files.py     parts from files that a user downloaded
+    kicad_library.py  reads symbols and footprints from KiCad's library files
     part_model.py     a symbol or footprint as objects that can be edited, and its problems
     part_templates.py packages from dimensions, symbols from a list of pins
     part_updates.py   brings a changed part to the designs that use it
@@ -138,6 +142,7 @@ circuitforge/
     lengths_panel.py  groups of nets that are to be equally long
     sheet_*.py        the same parts for the schematic
     own_parts.py      the Library menu: new, edit, save, delete, import and export
+    part_finder.py    the window that searches the parts collection, and the fetching of 3D models
     part_editor.py, part_canvas.py, part_tools.py, part_dialogs.py
                       the editors for symbols and footprints
     workspace.py      what the window expects from a workspace
@@ -231,6 +236,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **Nets of KiCad.** The connections of a KiCad schematic are worked out from positions and names, over all its sheets. The sheets are placed on one page, and labels keep the nets that crossed between them.
 
 **Nets of Altium.** How far a name reaches depends on a setting of the project, and buses, harnesses and repeated sheets carry nets between sheets. The importer first joins everything into groups, and then gives the labels names that differ wherever the nets do. When a board comes along, its nets are the check: the report lists every pad where board and schematic disagree. [docs/altium-format.md](docs/altium-format.md) describes the files.
+
+**The parts collection is data, not code.** `resources/parts/kicad.zip` is made by `packaging/make_parts.py` from KiCad's libraries and has their licence. Its index is read at the first search. The drawings are in chunks of 64, so a part costs one small read. A design never depends on it: what is placed is a copy, and a footprint that only the schematic names is saved with the project. A footprint names its 3D model as `kicad:folder/name.step`, which is a place in the user's data folder. The index knows size, checksum and dimensions of each model, so a file from the internet is only accepted when it is the expected one, and the size of a part is known before.
 
 **3D models are optional.** Every built-in package has a typical body made of blocks and cylinders. A STEP file is converted by cascadio (Open CASCADE); only its compiled part is loaded, which keeps numpy out of the program. The size of a model is stored in the project, so the collision check gives the same result when the file is missing.
 

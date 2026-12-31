@@ -270,6 +270,19 @@ def _add_primitive(mesh: Mesh, tree: dict[str, Any], binary: memoryview, part: d
         mesh.add(points[order[i]], points[order[i + 1]], points[order[i + 2]], color)
 
 
+def placed_extent(box: Extent, ref: ModelRef) -> Extent:
+    """The box around a model after it was brought into place, from the box around its file."""
+    x0, y0, z0, x1, y1, z1 = box
+    corners = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    mesh = Mesh()
+    for n in range(0, 8, 2):
+        mesh.add(corners[n], corners[n + 1], corners[n], PLAIN)
+    found = placed(mesh, ref).extent()
+    assert found
+    a, b, c, d, e, f = (round(v, 3) for v in found)
+    return (a, b, c, d, e, f)
+
+
 def placed(mesh: Mesh, ref: ModelRef) -> Mesh:
     """A model brought into the footprint's directions: scaled, turned about X, Y and Z, then moved."""
     (rx, ry, rz), (ox, oy, oz), k = ref.rotation, ref.offset, ref.scale

@@ -35,7 +35,13 @@ def snap(p: Point) -> Point:
 
 
 def add_symbol(
-    sch: Schematic, symbol: SymbolDef, position: Point, rotation: int = 0, mirrored: bool = False, number: bool = True
+    sch: Schematic,
+    symbol: SymbolDef,
+    position: Point,
+    rotation: int = 0,
+    mirrored: bool = False,
+    number: bool = True,
+    properties: tuple[tuple[str, str], ...] = (),
 ) -> tuple[str, SheetChanges]:
     """Place a symbol. ``number`` gives it the next free reference, else it gets "R?"."""
     if symbol.power:
@@ -53,6 +59,7 @@ def add_symbol(
         rotation % 360,
         mirrored,
         symbol.footprints[0] if symbol.footprints else None,
+        properties=properties,
     )
     return placed.id, {placed.id: placed}
 

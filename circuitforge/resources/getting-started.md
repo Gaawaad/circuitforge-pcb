@@ -192,7 +192,11 @@ A cut-out is a place without board, such as a window for a display or a slot. Pr
 
 ## Draw your own parts
 
-When the library lacks a part, draw it yourself. Have its datasheet at hand.
+The Library panel shows the basic parts. For everything else choose **Library > Find parts** (**Ctrl+L**) and type a name or a purpose, such as `lm358` or `buck converter`. Pick the footprint you want, look at the part, and choose **Place in schematic**.
+
+When a part is not there, look for it on the website of its maker or distributor and download it for KiCad. **Library > Import parts** adds the ZIP file to your library.
+
+When nobody has it, draw it yourself. Have its datasheet at hand.
 
 1. Choose **Library > New footprint**. Pick the kind of package, type its dimensions and compare the preview with the datasheet. To draw every pad yourself, start from an empty sheet.
 2. In the editor, click a pad to change it, or press **P** to place more. **Ctrl+D** repeats what is selected at equal distances. The list at the lower right names problems.

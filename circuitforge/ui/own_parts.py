@@ -6,8 +6,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtWidgets import QDialog, QFileDialog, QMenuBar, QMessageBox
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMenuBar, QMessageBox
 
+from ..core import part_files
 from ..core import part_updates as updates
 from ..core.library import set_project_footprints
 from ..core.model import Component, FootprintDef
@@ -21,7 +23,6 @@ from ..core.user_library import (
     UserLibrary,
     free_name,
     is_builtin,
-    read_file,
     write_file,
 )
 from .part_dialogs import NewFootprintDialog, NewSymbolDialog
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
     from .main_window import MainWindow
 
 FILTER = f"Parts libraries (*{SUFFIX});;All files (*)"
+IMPORT_FILTER = f"Parts ({part_files.PATTERNS});;All files (*)"
 
 
 def listed(names: list[str], most: int = 6) -> str:
@@ -53,6 +55,7 @@ class OwnParts:
             panel.newRequested.connect(lambda k=panel.kind: self.new(k))
             panel.editRequested.connect(self.edit)
             panel.deleteRequested.connect(self.delete)
+            panel.findRequested.connect(lambda text, k=panel.kind: self.window.find_parts(text, k is FootprintDef))
         self._refresh_panels()
         if self.library.problem:
             self.window.log_error(self.library.problem)
@@ -62,6 +65,16 @@ class OwnParts:
 
     def build(self, bar: QMenuBar) -> None:
         menu, add = bar.addMenu("&Library"), self.window.add_action
+        menu.addAction(
+            add(
+                "find_parts",
+                "Find &parts…",
+                self.window.find_parts,
+                "Ctrl+L",
+                tip="Search thousands of parts with symbol, footprint and 3D model",
+            )
+        )
+        menu.addSeparator()
         menu.addAction(add("new_symbol", "New &symbol…", lambda: self.new(SymbolDef), tip="Draw a symbol of your own"))
         menu.addAction(
             add("new_footprint", "New &footprint…", lambda: self.new(FootprintDef), tip="Draw a footprint of your own")
@@ -78,7 +91,12 @@ class OwnParts:
         )
         menu.addSeparator()
         menu.addAction(
-            add("import_parts", "&Import parts…", self.import_dialog, tip="Add the parts of another library")
+            add(
+                "import_parts",
+                "&Import parts…",
+                self.import_dialog,
+                tip="Add parts that you downloaded for KiCad, or those of another library",
+            )
         )
         menu.addAction(
             add("export_parts", "E&xport my parts…", self.export_dialog, tip="Save your parts to share them")
@@ -275,16 +293,23 @@ class OwnParts:
         return stored if stored and Path(stored).is_dir() else str(self.window._projects_folder().parent)
 
     def import_dialog(self) -> None:
-        name, _ = QFileDialog.getOpenFileName(self.window, "Import parts", self._folder(), FILTER)
+        name, _ = QFileDialog.getOpenFileName(self.window, "Import parts", self._folder(), IMPORT_FILTER)
         if name:
             self.import_file(Path(name))
 
     def import_file(self, path: Path) -> None:
         before = len(self.library.parts)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            renamed = self.library.take_in(read_file(path))
+            found = part_files.read(path)
+            renamed = self.library.take_in(found.parts)
+            trouble = None
         except LibraryError as exc:
-            self._failed(exc)
+            trouble = exc
+        finally:
+            QApplication.restoreOverrideCursor()
+        if trouble:
+            self._failed(trouble)
             return
         self.window.settings.setValue("parts_folder", str(path.parent))
         self._changed()
@@ -294,6 +319,22 @@ class OwnParts:
             changes = listed([f"{old} as {new}" for old, new in renamed.items()], 3)
             text += f". The names were taken, so some are called differently: {changes}"
         self.window.show_message(text, False)
+        if added:
+            self._show_imported(found, renamed)
+
+    def _show_imported(self, found: part_files.Found, renamed: dict[str, str]) -> None:
+        """Pick the first new part in the Library panel, and say what to look at."""
+        for panel, names in zip(self._panels(), (found.parts.symbols, found.parts.footprints), strict=True):
+            if names:
+                panel.search.clear()
+                panel.wanted = renamed.get(first := next(iter(names)), first)
+                panel.refill()
+        lonely = [n for n, s in found.parts.symbols.items() if not s.footprints]
+        notes = list(found.notes)
+        if lonely and found.parts.footprints:
+            notes.append(f"No footprint of the file has a pad for every pin of {listed(lonely)}. Choose one yourself.")
+        if notes:
+            QMessageBox.information(self.window, "Import parts", "Look at these points:\n\n" + "\n\n".join(notes))
 
     def export_dialog(self) -> None:
         if not len(self.library.parts):

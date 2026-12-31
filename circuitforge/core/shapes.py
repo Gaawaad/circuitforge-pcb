@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from . import part_models
 from .meshes import Mesh, MeshError, box_mesh, placed, read_model, solid_mesh
 from .model import Board, Changes, Component, FootprintDef
 from .output_settings import OUTPUT_ID, ModelRef
@@ -19,6 +20,7 @@ class Shape3D:
     mesh: Mesh
     source: str  # for people: a file name, or what is shown instead
     problem: str = ""  # why the real shape is not shown
+    wanted: str = ""  # a library model that can be fetched; until then a box of its size is shown
 
 
 @dataclass(slots=True)
@@ -30,6 +32,8 @@ class ShapeStore:
     _made: dict[tuple[str, ModelRef | None, float], Shape3D] = field(default_factory=dict)
 
     def locate(self, path: str) -> Path:
+        if (known := part_models.locate(path)) is not None:
+            return known
         found = Path(path)
         return found if found.is_absolute() or self.folder is None else self.folder / found
 
@@ -51,6 +55,14 @@ class ShapeStore:
             self._files[key] = read_model(path)
         return self._files[key]
 
+    def remember(self, path: str, mesh: Mesh) -> None:
+        """Take over a model that was read elsewhere."""
+        found = self.locate(path)
+        try:
+            self._files[found, found.stat().st_mtime] = mesh
+        except OSError:
+            pass
+
     def measured(self, ref: ModelRef) -> ModelRef:
         """The reference with the size of the placed model. Raises MeshError when it cannot be read."""
         return replace(ref, extent=placed(self._load(self.locate(ref.path)), ref).extent())
@@ -65,8 +77,17 @@ class ShapeStore:
 
     def _make(self, footprint: FootprintDef, ref: ModelRef | None, path: Path | None) -> Shape3D:
         if ref and path:
+            if part_models.missing(ref.path):
+                if ref.extent:
+                    mesh = Mesh()
+                    x0, y0, z0, x1, y1, z1 = ref.extent
+                    box_mesh(mesh, (x0, y0, max(z0, 0.0), x1, y1, max(z1, 0.1)), (0.32, 0.33, 0.36))
+                    return Shape3D(mesh, "Box of its size", wanted=ref.path)
+                text = "The 3D model is not on this computer yet"
+                return Shape3D(_stand_in(footprint, None), "No shape", text, ref.path)
             try:
-                return Shape3D(placed(self._load(path), ref), path.name)
+                name = "Library model" if part_models.is_library_path(ref.path) else path.name
+                return Shape3D(placed(self._load(path), ref), name)
             except MeshError as exc:
                 return Shape3D(_stand_in(footprint, ref.extent), f"Missing: {path.name}", str(exc))
         solids = solids_for(footprint)
@@ -79,8 +100,9 @@ class ShapeStore:
         found: dict[str, Shape3D] = {}
         for comp in board.components:
             name = comp.footprint.name
-            if name not in found and (solids_for(comp.footprint) != () or board.output.model(name)):
-                found[name] = self.shape(comp.footprint, board.output.model(name))
+            ref = board.output.model(name) or comp.footprint.model
+            if name not in found and (solids_for(comp.footprint) != () or ref):
+                found[name] = self.shape(comp.footprint, ref)
         return found
 
 

@@ -290,7 +290,8 @@ Acceptance: a user can draw a footprint and a symbol, keep them in a library of 
 | Projects do not depend on the library | Done | `test_a_project_brings_its_own_footprints_along`, `test_projects_without_own_parts_are_saved_as_before` |
 | Changed parts reach the open design only after a question | Done | `test_changed_parts_are_brought_to_a_design`, `test_a_changed_symbol_says_which_wires_to_check` |
 | Parts can be passed on | Done | `test_exchanging_parts`, `test_importing_never_replaces_anything` |
-| Parts from KiCad and Altium libraries | Open | |
+| Parts from KiCad libraries | Done with 3.5 | `test_a_download_brings_symbol_footprint_and_model` |
+| Parts from Altium libraries | Open | |
 
 ## Version 3.1: boards with 4 and more copper layers
 
@@ -355,6 +356,23 @@ Asked for by the user on 2026-12-31: "fit the board on the component removing th
 | Edits asked for in the chat | Done with simulated answers | `test_the_assistant_can_do_it` |
 | Slanted edges, and holes for empty areas in the middle | Open | |
 
+## Version 3.5: a collection of parts
+
+> we need to improve a way to add the most components available with schematic pinout in pcb and the 3 model and easy to search and import the components
+
+Acceptance: a user finds a common part by typing its name or purpose, sees its symbol, footprint and 3D model, and places it so that every pin has its pad.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Thousands of parts that may be passed on, with their licence | Done | `test_the_collection_is_large_and_names_its_licence` |
+| Search by name and purpose | Done | `test_the_part_that_is_meant_comes_first`, `test_searching_by_purpose_group_and_pins`, `test_nothing_found_leads_on` |
+| Every pin of a symbol has a pad in the footprints that are suggested | Done | `test_every_suggested_footprint_has_a_pad_for_every_pin`; for all parts by `packaging/make_parts.py` |
+| From the search to schematic and board | Done | `test_a_part_goes_from_the_search_to_the_board`, `test_a_footprint_is_placed_without_a_schematic` |
+| 3D models, fetched after a question and checked | Done | `test_models_are_only_fetched_after_consent`, `test_models_are_fetched_once_and_checked`, `test_a_model_has_its_size_before_it_is_fetched` |
+| Import of parts from websites | Done with made-up files | `test_a_download_brings_symbol_footprint_and_model`, `test_a_downloaded_part_is_imported_and_picked` |
+| Real downloads of SnapMagic, Ultra Librarian and Component Search Engine | Open; needs accounts there | |
+| Prices, stock and order numbers | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -375,6 +393,7 @@ Asked for by the user on 2026-12-31: "fit the board on the component removing th
 | 3.2 | Done: rounded corners, cut-outs and an easier way to draw the board edge |
 | 3.3 | Done: a new look for the chat, earlier chats, voice input and answers read aloud |
 | 3.4 | Done: a board edge that follows the parts |
+| 3.5 | Done: a collection of parts with symbol, footprint and 3D model, and the import of downloaded parts |
 | 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 

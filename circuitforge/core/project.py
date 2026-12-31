@@ -254,6 +254,8 @@ def _footprint_out(fp: FootprintDef) -> dict[str, Any]:
             for p in fp.pads
         ],
         "silk": [{"points": [list(q) for q in s.points], "radius": s.radius} for s in fp.silk],
+        # Only where there is one, so that files without such footprints stay as they were.
+        **({} if fp.model is None else {"model": _model_out(fp.model)}),
     }
 
 
@@ -305,17 +307,18 @@ def _rules_out(rules: DesignRules) -> dict[str, Any]:
 def _output_out(output: OutputSettings) -> dict[str, Any]:
     raw = {f.name: getattr(output, f.name) for f in fields(OutputSettings) if f.name != "id"}
     raw["export"] = {**asdict(output.export), "angle_offsets": dict(output.export.angle_offsets)}
-    raw["models"] = {
-        name: {
-            "path": m.path,
-            "offset": list(m.offset),
-            "rotation": list(m.rotation),
-            "scale": m.scale,
-            "extent": None if m.extent is None else list(m.extent),
-        }
-        for name, m in output.models
-    }
+    raw["models"] = {name: _model_out(m) for name, m in output.models}
     return raw
+
+
+def _model_out(m: ModelRef) -> dict[str, Any]:
+    return {
+        "path": m.path,
+        "offset": list(m.offset),
+        "rotation": list(m.rotation),
+        "scale": m.scale,
+        "extent": None if m.extent is None else list(m.extent),
+    }
 
 
 def _edge_out(shape: Outline | Cutout) -> dict[str, Any]:
@@ -523,6 +526,17 @@ def _rotation(value: Any, what: str) -> float:
     return float(value)
 
 
+def _model_in(m: dict[str, Any]) -> ModelRef:
+    what = "a 3D model"
+    return ModelRef(
+        _str(m["path"], what),
+        _triple(m["offset"], what),
+        _triple(m["rotation"], what),
+        _number(m["scale"], what),
+        _extent(m["extent"]),
+    )
+
+
 def _footprint_in(key: str, raw: dict[str, Any]) -> FootprintDef:
     what = f"footprint {key}"
     pads = tuple(
@@ -555,6 +569,7 @@ def _footprint_in(key: str, raw: dict[str, Any]) -> FootprintDef:
         pads,
         silk,
         (x0, y0, x1, y1),
+        _model_in(raw["model"]) if raw.get("model") else None,
     )
 
 
@@ -702,19 +717,7 @@ def _output_in(raw: dict[str, Any]) -> OutputSettings:
         bottom_angle=_choice(e["bottom_angle"], BOTTOM_ANGLES, what),
         angle_offsets=tuple((k, _number(v, what)) for k, v in e["angle_offsets"].items()),
     )
-    models = tuple(
-        (
-            name,
-            ModelRef(
-                _str(m["path"], "a 3D model"),
-                _triple(m["offset"], "a 3D model"),
-                _triple(m["rotation"], "a 3D model"),
-                _number(m["scale"], "a 3D model"),
-                _extent(m["extent"]),
-            ),
-        )
-        for name, m in raw["models"].items()
-    )
+    models = tuple((name, _model_in(m)) for name, m in raw["models"].items())
     return OutputSettings(
         export,
         _int(raw["thickness"], "the board thickness", 1),

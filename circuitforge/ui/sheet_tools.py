@@ -76,16 +76,16 @@ class SymbolTool(SheetTool):
     name = "place"
     hint = "Click to place. R rotates, F mirrors, Esc stops."
 
-    def __init__(self, canvas: SheetCanvas, symbol: SymbolDef) -> None:
+    def __init__(self, canvas: SheetCanvas, symbol: SymbolDef, properties: tuple[tuple[str, str], ...] = ()) -> None:
         super().__init__(canvas)
-        self.symbol = symbol
+        self.symbol, self.properties = symbol, properties
         self.rotation = 0
         self.mirrored = False
         self._refresh(self.cursor_now())
 
     def _new(self, at: Point) -> tuple[str, sheet_ops.SheetChanges]:
         return sheet_ops.add_symbol(
-            self.sheet.design, self.symbol, at, self.rotation, self.mirrored, self.sheet.number_parts
+            self.sheet.design, self.symbol, at, self.rotation, self.mirrored, self.sheet.number_parts, self.properties
         )
 
     def _refresh(self, at: Point) -> None:

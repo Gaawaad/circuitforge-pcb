@@ -237,6 +237,14 @@ class OwnPartsRow(QHBoxLayout):
         self.delete.setToolTip("Delete from my library" if own or part is None else "Built-in parts stay")
 
 
+def more_parts(panel: Any) -> QPushButton:
+    """The way from the short list to the parts collection, with the same words."""
+    button = QPushButton("Find more parts…")
+    button.setToolTip("Search thousands of parts with symbol, footprint and 3D model (Ctrl+L)")
+    button.clicked.connect(lambda: panel.findRequested.emit(panel.search.text().strip()))
+    return button
+
+
 def refill(panel: Any) -> None:
     """Show the library as it is now, with the same part picked."""
     part = panel.current()
@@ -257,6 +265,7 @@ class LibraryPanel(QWidget):
     newRequested = Signal()
     editRequested = Signal(object)
     deleteRequested = Signal(object)
+    findRequested = Signal(str)
     kind = FootprintDef
     wanted = ""  # the part to pick after the next refill
 
@@ -277,6 +286,7 @@ class LibraryPanel(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.addWidget(self.search)
         layout.addWidget(self.tree, 1)
+        layout.addWidget(more_parts(self))
         layout.addWidget(self.preview)
         layout.addWidget(self.details)
         layout.addWidget(self.button)

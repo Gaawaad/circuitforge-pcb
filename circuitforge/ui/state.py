@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +13,11 @@ from PySide6.QtCore import QAbstractEventDispatcher, QObject, QSettings, QTimer,
 
 from ..core import ops, pacing
 from ..core.checks import CheckResult, Issue
+from ..core.collection import CollectionError, collection
 from ..core.connectivity import Connectivity, analyse
 from ..core.document import Document
 from ..core.drc import reach_for, run_drc
-from ..core.library import set_project_footprints
+from ..core.library import footprint_library, set_project_footprints
 from ..core.model import (
     INNER_LAYERS,
     OUTLINE_ID,
@@ -23,6 +25,7 @@ from ..core.model import (
     SIDES,
     Board,
     Changes,
+    FootprintDef,
     IntegrityError,
     Layer,
     Net,
@@ -149,6 +152,29 @@ class AppState(QObject):
     @property
     def board(self):
         return self.doc.design
+
+    def bring_footprint(self, footprint: FootprintDef) -> str:
+        """Make a footprint of the parts collection known to this project. Returns the name it has here."""
+        name, n = footprint.name, 2
+        known = footprint_library() | self.board.footprints
+        while name in known and known[name] != replace(footprint, name=name, category=known[name].category):
+            name, n = f"{footprint.name} (KiCad{'' if n == 2 else f' {n - 1}'})", n + 1
+        if name not in known:
+            self.project.footprints[name] = replace(footprint, name=name)
+            set_project_footprints(self.project.footprints)
+        return name
+
+    def ensure_footprint(self, name: str) -> None:
+        """Fetch a footprint that a symbol suggests from the parts collection, unless it is there already."""
+        if name in footprint_library() or name in self.board.footprints:
+            return
+        try:
+            found = collection().footprint_named(name)
+        except CollectionError as exc:
+            self.message.emit(str(exc), True)
+            return
+        if found:
+            self.bring_footprint(found)
 
     @property
     def issues(self) -> list[Issue]:
