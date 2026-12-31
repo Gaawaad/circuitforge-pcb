@@ -16,6 +16,7 @@ import tarfile
 import zipfile
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
 from . import areas
@@ -23,8 +24,8 @@ from .areas import Ring
 from .drill_read import DrillFile, Hit, NumberFormat, is_drill, read_drill
 from .fabrication import Fab, layer_art
 from .fabrication import holes as board_holes
-from .geometry import BBox, Point, bbox_of, bbox_union, swept_outline
-from .gerber_read import INCH, MM, Drawing, FileProblem, circle, is_gerber, read_gerber
+from .geometry import BBox, Point, Shape, bbox_of, bbox_union, point_in_polygon, swept_outline
+from .gerber_read import INCH, MM, Drawing, FileProblem, Mark, circle, is_gerber, read_gerber
 from .model import Board
 from .ops import OperationError
 from .zones import Piece
@@ -114,6 +115,24 @@ class FabLayer:
             else:
                 self._pieces = areas.pieces(hole_rings(self.holes))
         return self._pieces
+
+    def mark_at(self, p: Point) -> Mark | Hit | None:
+        """What was drawn last at a place."""
+        shape = Shape((p,), 0)
+        if self.role.kind == "drill":
+            return next((h for h in self.holes if Shape(h.path[:2], h.diameter // 2).contains(p)), None)
+        for mark in reversed(self.drawing.marks if self.drawing else []):
+            x0, y0, x1, y1 = mark.bbox
+            if not (x0 <= p[0] <= x1 and y0 <= p[1] <= y1):
+                continue
+            if mark.rings:
+                hit = sum(point_in_polygon(p, ring) for ring in mark.rings) % 2 == 1
+            else:
+                pairs = pairwise(mark.path) if len(mark.path) > 1 else [(mark.path[0], mark.path[0])]
+                hit = any(shape.distance(Shape(pair, mark.width // 2)) <= 0 for pair in pairs)
+            if hit:
+                return mark if mark.dark else None
+        return None
 
     def summary(self) -> str:
         if self.role.kind == "drill":
