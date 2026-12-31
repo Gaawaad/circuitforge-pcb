@@ -35,7 +35,7 @@ from ..core.zones import zone_names
 _GENERAL = re.compile(
     r"(?:the |all |some |copper |ground |power |supply |board |unconnected |floating )*"
     r"(?:zones?|planes?|pours?|copper|traces?|tracks?|vias?|pads?|pins?|nets?|parts?|components?|board|pcb|outline|"
-    r"schematic|circuit|layout|silkscreen|(?:top|bottom)(?: copper)?(?: layer)?)"
+    r"schematic|circuit|layout|silkscreen|(?:top|bottom|inner)(?: copper)?(?: layer)?)"
 )
 
 
@@ -328,7 +328,11 @@ class _View:
     # -- describing -------------------------------------------------------
 
     def board_facts(self) -> dict[str, Any]:
-        board, facts = self.board, {"copper_layers": ["top", "bottom"], "thickness": _mm(self.board.output.thickness)}
+        board = self.board
+        # For example "in1 (GND)": what an answer calls the layer, and its name.
+        named = dict(zip(board.layers[1:-1], board.stack.inner, strict=True))
+        layers = [f"{x.value} ({named[x]})" if named.get(x) else x.value for x in board.layers]
+        facts: dict[str, Any] = {"copper_layers": layers, "thickness": _mm(self.board.output.thickness)}
         if board.outline:
             x0, y0, x1, y1 = bbox_of(board.outline.points)
             facts["from"], facts["to"] = _at((x0, y0)), _at((x1, y1))

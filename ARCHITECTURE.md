@@ -138,6 +138,7 @@ circuitforge/
     part_editor.py, part_canvas.py, part_tools.py, part_dialogs.py
                       the editors for symbols and footprints
     workspace.py      what the window expects from a workspace
+    layers_dialog.py  number, order and names of the copper layers
     board_workspace.py, sheet_workspace.py
                       actions, toolbars and commands of each side
     main_window.py    shared menus, docks, project handling
@@ -207,6 +208,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Accepted violations have stable keys.** A key is built from the objects involved, so an exception stays valid when a part is moved or renamed. A design rule violation also keeps the value that was accepted, and is reported again when it gets worse. Exceptions whose violation is gone are listed.
 
+**The copper layers are an object of the board.** `Layer` names all 32 that are possible, and `board.layers` those that the board has, from top to bottom. Code that means the two outsides uses `SIDES`. Inner layers are numbered from the top, so when one is added or removed, `ops.set_layers` moves the copper along with its layer. Holes with copper and vias reach every layer. To the router, an inner layer with the zone of another net is a plane that has to stay whole.
+
 **Zone fills are derived.** The project stores the outline and settings of a zone. The filling is computed by `fill_board` with the Clipper library at every analysis, so it can never be out of date. Curves are approximated from outside and 10 nm are added, so a rounded coordinate cannot break a clearance.
 
 **One description per manufacturing layer.** `layer_art` says what a layer contains. The Gerber writer, the PDF drawings, the 3D view and the silkscreen checks all read it, so they cannot disagree.
@@ -265,7 +268,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 7. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, and version 7 the groups of equal length. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 8. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, version 7 the groups of equal length, and version 8 the inner copper layers. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

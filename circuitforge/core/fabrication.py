@@ -18,6 +18,36 @@ class Fab(Enum):
     """A manufacturing layer: file name, Protel extension, Gerber file function, polarity and side."""
 
     TOP_COPPER = ("F_Cu", "GTL", "Copper,L1,Top", "Positive", Layer.TOP)
+    INNER_1 = ("In1_Cu", "G1", "Copper,L2,Inr", "Positive", Layer.IN1)
+    INNER_2 = ("In2_Cu", "G2", "Copper,L3,Inr", "Positive", Layer.IN2)
+    INNER_3 = ("In3_Cu", "G3", "Copper,L4,Inr", "Positive", Layer.IN3)
+    INNER_4 = ("In4_Cu", "G4", "Copper,L5,Inr", "Positive", Layer.IN4)
+    INNER_5 = ("In5_Cu", "G5", "Copper,L6,Inr", "Positive", Layer.IN5)
+    INNER_6 = ("In6_Cu", "G6", "Copper,L7,Inr", "Positive", Layer.IN6)
+    INNER_7 = ("In7_Cu", "G7", "Copper,L8,Inr", "Positive", Layer.IN7)
+    INNER_8 = ("In8_Cu", "G8", "Copper,L9,Inr", "Positive", Layer.IN8)
+    INNER_9 = ("In9_Cu", "G9", "Copper,L10,Inr", "Positive", Layer.IN9)
+    INNER_10 = ("In10_Cu", "G10", "Copper,L11,Inr", "Positive", Layer.IN10)
+    INNER_11 = ("In11_Cu", "G11", "Copper,L12,Inr", "Positive", Layer.IN11)
+    INNER_12 = ("In12_Cu", "G12", "Copper,L13,Inr", "Positive", Layer.IN12)
+    INNER_13 = ("In13_Cu", "G13", "Copper,L14,Inr", "Positive", Layer.IN13)
+    INNER_14 = ("In14_Cu", "G14", "Copper,L15,Inr", "Positive", Layer.IN14)
+    INNER_15 = ("In15_Cu", "G15", "Copper,L16,Inr", "Positive", Layer.IN15)
+    INNER_16 = ("In16_Cu", "G16", "Copper,L17,Inr", "Positive", Layer.IN16)
+    INNER_17 = ("In17_Cu", "G17", "Copper,L18,Inr", "Positive", Layer.IN17)
+    INNER_18 = ("In18_Cu", "G18", "Copper,L19,Inr", "Positive", Layer.IN18)
+    INNER_19 = ("In19_Cu", "G19", "Copper,L20,Inr", "Positive", Layer.IN19)
+    INNER_20 = ("In20_Cu", "G20", "Copper,L21,Inr", "Positive", Layer.IN20)
+    INNER_21 = ("In21_Cu", "G21", "Copper,L22,Inr", "Positive", Layer.IN21)
+    INNER_22 = ("In22_Cu", "G22", "Copper,L23,Inr", "Positive", Layer.IN22)
+    INNER_23 = ("In23_Cu", "G23", "Copper,L24,Inr", "Positive", Layer.IN23)
+    INNER_24 = ("In24_Cu", "G24", "Copper,L25,Inr", "Positive", Layer.IN24)
+    INNER_25 = ("In25_Cu", "G25", "Copper,L26,Inr", "Positive", Layer.IN25)
+    INNER_26 = ("In26_Cu", "G26", "Copper,L27,Inr", "Positive", Layer.IN26)
+    INNER_27 = ("In27_Cu", "G27", "Copper,L28,Inr", "Positive", Layer.IN27)
+    INNER_28 = ("In28_Cu", "G28", "Copper,L29,Inr", "Positive", Layer.IN28)
+    INNER_29 = ("In29_Cu", "G29", "Copper,L30,Inr", "Positive", Layer.IN29)
+    INNER_30 = ("In30_Cu", "G30", "Copper,L31,Inr", "Positive", Layer.IN30)
     BOTTOM_COPPER = ("B_Cu", "GBL", "Copper,L2,Bot", "Positive", Layer.BOTTOM)
     TOP_MASK = ("F_Mask", "GTS", "Soldermask,Top", "Negative", Layer.TOP)
     BOTTOM_MASK = ("B_Mask", "GBS", "Soldermask,Bot", "Negative", Layer.BOTTOM)
@@ -35,8 +65,20 @@ class Fab(Enum):
     def label(self) -> str:
         if self.side is None:
             return "Board outline"
+        if self.side.number:
+            return self.side.label
         kind = {"Cu": "copper", "Mask": "solder mask", "Paste": "solder paste", "Silkscreen": "silkscreen"}
         return f"{self.side.value.capitalize()} {kind[self.file_name.split('_')[1]]}"
+
+
+#: Copper layer -> its manufacturing layer.
+COPPER = {fab.side: fab for fab in Fab if fab.side and fab.file_name.endswith("_Cu")}
+
+
+def board_layers(board: Board) -> list[Fab]:
+    """The manufacturing layers of a board. Those of inner copper depend on how many it has."""
+    unused = {fab for layer, fab in COPPER.items() if layer not in board.layers}
+    return [fab for fab in Fab if fab not in unused]
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,10 +102,17 @@ class LayerArt:
     items: list[Item] = field(default_factory=list)
     #: shapes to take away again at the end
     cleared: list[Shape] = field(default_factory=list)
+    #: copper layers of the whole board
+    copper: int = 2
 
     @property
     def empty(self) -> bool:
         return not self.areas and not self.items
+
+    @property
+    def function(self) -> str:
+        """The Gerber file function, which counts the copper layers from the top."""
+        return f"Copper,L{self.copper},Bot" if self.fab is Fab.BOTTOM_COPPER else self.fab.function
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +143,7 @@ def _pads(board: Board, side: Layer) -> Iterator[tuple[Component, PadDef, str | 
 
 
 def layer_art(board: Board, fab: Fab) -> LayerArt:
-    art = LayerArt(fab)
+    art = LayerArt(fab, copper=len(board.layers))
     if fab is Fab.PROFILE:
         if board.outline is None:
             raise OperationError("Draw the board outline first")

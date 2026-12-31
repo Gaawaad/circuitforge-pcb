@@ -170,7 +170,8 @@ Acceptance: a user can open a KiCad project and get the same connections and the
 | Limits of the AI services in view while they work | Done | `test_limits_are_shown_while_working`, `test_limits_in_answers_are_understood` |
 | Design data only to the services the user allows | Done | `test_all_that_is_sent_can_be_seen_first`, `test_refused_services_are_offered_again_after_the_settings`, `test_nothing_is_sent_after_stop` |
 | Damaged files do no harm | Done | `test_damaged_files_never_do_more_than_fail_politely`, `test_a_small_file_cannot_fill_the_memory` |
-| Long holes, inner layers, keep-out areas | Planned for 3.0 | |
+| Inner layers | Done in 3.1 | `test_kicad_layers_keep_their_names` |
+| Long holes, keep-out areas | Planned for 3.x | |
 | A board that can be edited, rebuilt from Gerber files | Open; it would be a guess | |
 
 ## Version 2.5: Altium projects, edits from the chat and a selection filter
@@ -187,7 +188,8 @@ Acceptance: a user can open an Altium project and get the same connections and t
 | Edits asked for in the chat, with a preview, also without an AI service | Done | `test_an_order_is_carried_out_without_a_service`, `test_an_order_to_the_model_opens_the_preview`; with simulated answers, not with real models |
 | Selecting by kind of object and board side, also within what is selected | Done | `test_select_all_takes_what_the_filter_allows`, `test_a_selection_is_narrowed_and_can_be_changed_again`, `test_a_selection_box_and_clicks_obey_the_filter` |
 | Boards of CircuitMaker and CircuitStudio | Open, no files to test with | |
-| Long holes, inner layers, keep-out areas, cut-outs | Planned for 3.0 | |
+| Inner layers | Done in 3.1 | `test_altium_layers_come_in_the_order_of_the_board` |
+| Long holes, keep-out areas, cut-outs | Planned for 3.x | |
 
 ## Version 2.6: circuits from documents
 
@@ -272,7 +274,7 @@ Acceptance: what the user does with proposals changes later proposals without be
 | Readable, can be switched off and deleted | Done | `test_it_learns_a_habit_and_uses_it`, `test_nothing_is_forgotten_by_cancel`, `test_without_learning` |
 | How much real models improve by it | Open; needs accounts | |
 
-## Version 3.0: symbol and footprint editors (this version)
+## Version 3.0: symbol and footprint editors
 
 Acceptance: a user can draw a footprint and a symbol, keep them in a library of their own, use them in the schematic and on the board, change them later, and pass them on.
 
@@ -289,6 +291,22 @@ Acceptance: a user can draw a footprint and a symbol, keep them in a library of 
 | Parts can be passed on | Done | `test_exchanging_parts`, `test_importing_never_replaces_anything` |
 | Parts from KiCad and Altium libraries | Open | |
 
+## Version 3.1: boards with 4 and more copper layers
+
+Acceptance: a user can give a board inner layers, route on them, use them as planes, check and export the board, and open boards of other programs with their inner copper.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| 2 to 32 copper layers with names, in an order that can be changed | Done | `test_the_dialog_changes_the_layers`, `test_the_dialog_warns_before_copper_goes`, `test_layers_change_with_their_copper_and_come_back` |
+| Routing on inner layers | Done | `test_routing_through_a_via_to_a_chosen_layer`, `test_keys_walk_through_the_layers` |
+| Planes, connections and rules on every layer | Done | `test_a_plane_leaves_room_for_other_vias_and_joins_its_own`, `test_a_via_joins_every_layer`, `test_copper_is_checked_on_its_own_layer` |
+| Automatic routing with planes | Done | `test_pads_reach_a_plane_through_vias`, `test_the_router_uses_free_inner_layers_and_spares_foreign_planes` |
+| Production files for every layer | Done | `test_the_package_has_every_layer_and_reads_back`, `test_gerbv_draws_what_is_on_the_board`, `test_gerbonara_reads_every_layer` |
+| Inner layers of Altium, KiCad and Proteus | Done | `test_altium_layers_come_in_the_order_of_the_board`, `test_kicad_layers_keep_their_names`, `test_proteus_layers_that_are_used_are_kept`; 8 public sample boards with 4 to 10 layers outside this repository |
+| Older projects open | Done | `test_older_files_have_two_layers_and_odd_ones_are_refused` |
+| Blind and buried vias | Open; they become normal vias | |
+| Thickness and material of each layer, impedance | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -302,9 +320,11 @@ Acceptance: a user can draw a footprint and a symbol, keep them in a library of 
 | 2.7 | Done: the assistant as an agent, which works through a task in several steps and remembers corrections |
 | 2.8 | Done: ten more example circuits and a window to choose one |
 | 2.10 | Done: groups of nets whose traces get the same length |
+| 2.10.1 | Done: suitable widths and clean 45° angles for the traces that repairs and routing draw |
 | 2.11 | Done: the assistant learns from what the user keeps, changes, undoes and leaves out |
 | 3.0 | Done: editors for symbols and footprints, with a library of the user's own parts |
-| 3.x | Multilayer boards, long holes, keep-out areas, differential pairs, variants, KiCad export |
+| 3.1 | Done: boards with 2 to 32 copper layers |
+| 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.
@@ -316,7 +336,7 @@ The user has projects in Proteus, Altium Designer and KiCad, so these come first
 - **Recognising** looks at the content, not only at the name. `.brd`, `.sch`, `.pcb`, `.prj` and `.lib` are used by many programs.
 - **Importing** creates a new CircuitForge project and a report of everything that was changed, simplified or left out. The original file is never written to.
 - **Gerber and drill files** open since 2.4 as a picture of each layer to compare with the design. They hold shapes, not parts, so a board rebuilt from them would be a guess and would be marked as one.
-- Boards with more than two copper layers can be shown but not edited before 3.0.
+- Boards with more than two copper layers can be edited since 3.1.
 
 ### Notes for 2.6 and 2.7: documents and an agent
 

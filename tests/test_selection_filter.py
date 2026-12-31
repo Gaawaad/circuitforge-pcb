@@ -9,8 +9,8 @@ from PySide6.QtCore import Qt
 from test_ui import SHIFT, app, ui  # noqa: F401
 
 from circuitforge.core import ops
-from circuitforge.core.model import Component, Layer, Trace, Via, Zone
-from circuitforge.ui.selection_filter import EVERYTHING, KINDS, PRESETS, SIDES, SelectionFilter
+from circuitforge.core.model import SIDES, Component, Layer, Trace, Via, Zone
+from circuitforge.ui.selection_filter import EVERYTHING, KINDS, PRESETS, SelectionFilter
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def pcb(ui):  # noqa: F811
     ui.state.select(())
     ui.settle()
     ui.canvas.zoom_fit()
-    assert {t.layer for t in ui.board.traces} == set(Layer) and ui.board.vias
+    assert {t.layer for t in ui.board.traces} == set(SIDES) and ui.board.vias
     return ui
 
 
@@ -103,7 +103,7 @@ def test_kinds_and_sides_are_switched_one_by_one(pcb):
     pcb.w.pcb.select_all()
     assert pcb.state.selection == {t.id for t in pcb.board.traces if t.layer is Layer.TOP}
     choose(pcb, "Everything")
-    assert all(pcb.w.actions_[f"select_{key}"].isChecked() for key in (*KINDS, *SIDES))
+    assert all(pcb.w.actions_[f"select_{key}"].isChecked() for key in (*KINDS, "top", "inner", "bottom"))
 
 
 def test_a_selection_box_and_clicks_obey_the_filter(pcb):
@@ -166,6 +166,6 @@ def test_the_filter_rests_in_the_schematic(pcb):
 def test_names():
     assert [f.name for f in PRESETS.values()] == list(PRESETS)
     assert EVERYTHING.switched("vias", False).switched("bottom", False).name == (
-        "Components, Traces, Zones, Outline (top side)"
+        "Components, Traces, Zones, Outline (top and inner)"
     )
-    assert SelectionFilter(*[False] * 7).name == "Nothing"
+    assert SelectionFilter(*[False] * 8).name == "Nothing"

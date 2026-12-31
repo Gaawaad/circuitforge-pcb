@@ -304,11 +304,12 @@ def test_what_cannot_be_kept_is_reported(tmp_path):
     found = altium_import.load(path)
     told = notes(found)
     for words in (
-        "ODD pad 1", "octagons", "square in Altium", "not in the middle", "4 copper layers", "2 vias", "1 cut-outs. C",
+        "ODD pad 1", "octagons", "square in Altium", "not in the middle", "2 vias", "1 cut-outs. C",
         "1 texts in copper", "1 cut-outs in copper",
     ):  # fmt: skip
         assert words in told, words
-    assert len(found.project.board.vias) == 1
+    assert "1 traces, pads and areas on inner copper layers" in told  # a pad of a part inside the board
+    assert len(found.project.board.layers) == 4 and len(found.project.board.vias) == 2
     (odd,) = [c for c in found.project.board.components if c.footprint.name == "ODD"]
     assert [p.width for p in odd.footprint.pads if p.number == "4"] == [60 * MIL]
 

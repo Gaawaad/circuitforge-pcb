@@ -111,7 +111,7 @@ def measure(board: Board, nets: Collection[str], conn: Connectivity | None = Non
 
 def depth(board: Board, layer: Layer) -> int:
     """How deep a copper layer lies in the board, seen from the top."""
-    layers = (Layer.TOP, Layer.BOTTOM)
+    layers = board.layers
     return board.output.thickness * layers.index(layer) // (len(layers) - 1)
 
 

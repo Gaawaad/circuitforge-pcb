@@ -20,7 +20,7 @@ from typing import Any
 
 from ..core.document import Document, Edit
 from ..core.library import builtin_library
-from ..core.model import Board, Component, LabelPlace, Trace, Via, Zone
+from ..core.model import SIDES, Board, Component, LabelPlace, Trace, Via, Zone
 from ..core.schematic import Schematic, Symbol
 from ..core.symbols import builtin_symbols, is_ground, is_supply
 from .proposals import BUILDS_ON, Step
@@ -204,7 +204,9 @@ def _facts(before: Any, after: Any, last: Any, board: Board) -> Iterable[tuple[s
         case Zone():
             if before is None or before.clearance != after.clearance:
                 yield "zone_clearance", "", str(after.clearance), str(last.clearance)
-            if after.net and is_ground(board.net_name(after.net)) and (before is None or before.layer != after.layer):
+            # An inner layer belongs to one board, so choosing it says nothing about others.
+            ground = last.layer in SIDES and after.net and is_ground(board.net_name(after.net))
+            if ground and (before is None or before.layer != after.layer):
                 yield "ground_layer", "", after.layer.value, last.layer.value
         case Component():
             if before is not None and before.label != after.label:

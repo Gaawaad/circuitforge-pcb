@@ -412,9 +412,15 @@ class RouteTool(Tool):
                 self._say("The trace ends on copper without a net. Use Connect to put the pad on this net.", False)
             self.finish()
         elif end is None and self.net:
-            other = self.canvas.copper_at(e.point, self.layer.other)
-            if other and other[0] == self.net and not self._own(other[1]):
-                self._say(f"This pad or trace is on {self.layer.other.label.lower()}. Press V to change layer first.")
+            other = self.canvas.copper_at(e.point)
+            if other and other[0] == self.net and not self._own(other[1]) and self.layer not in other[2]:
+                there = next(layer for layer in self.state.board.layers if layer in other[2])
+                how = "Press V to change layer" if there is self.state.other_layer else "Choose that layer"
+                self._say(f"This pad or trace is on {self._name(there)}. {how} first.")
+
+    def _name(self, layer: Layer) -> str:
+        name = self.state.board.layer_name(layer)
+        return name[0].lower() + name[1:]
 
     def _too_close(self, crowded: Crowding) -> str:
         fmt = self.state.fmt
@@ -431,7 +437,7 @@ class RouteTool(Tool):
         self.net = net
         copper = [o for step in self.steps for o in step]
         for obj in copper:
-            layers = set(Layer) if isinstance(obj, Via) else {obj.layer}
+            layers = set(self.state.board.layers) if isinstance(obj, Via) else {obj.layer}
             if hit := self._obstacle([obj.shape()], layers):
                 self.net = None
                 self._say(f"This route cannot join {self.state.board.net_name(net)}: it touches {hit}")
@@ -445,7 +451,7 @@ class RouteTool(Tool):
         if found:
             self.net, owner, layers = found
             if self.layer not in layers:
-                self.state.set_option(active_layer=next(iter(layers)))
+                self.state.set_option(active_layer=next(x for x in self.state.board.layers if x in layers))
             obj = self.state.board.objects[owner]
             if isinstance(obj, Component):
                 self.start_shape = [p.shape for p in self.state.board.pads(obj) if p.shape.contains(e.point)]
@@ -463,7 +469,7 @@ class RouteTool(Tool):
         name = self.state.board.net_name(self.net)
         wider = self.width > self.state.trace_width
         rule = f", {self.state.fmt(self.width)} wide as its rules ask" if wider else ""
-        self._say(f"Routing {name} on {self.layer.label.lower()}{rule}", False)
+        self._say(f"Routing {name} on {self._name(self.layer)}{rule}", False)
 
     def _commit_pending(self) -> None:
         assert self.last is not None
@@ -478,15 +484,15 @@ class RouteTool(Tool):
         self.pending = []
         self.swap = False
 
-    def add_via(self) -> bool:
-        """Drop a via at the cursor and continue on the other layer."""
+    def add_via(self, to: Layer | None = None) -> bool:
+        """Drop a via at the cursor and continue on another layer, by default the one worked on before."""
         if self.last is None or self.target is None:
             return False
         at = self.target
         diameter, drill = self.via_size
         self.pending = corner_path(self.last, at, self.state.corner_mode, self.swap)
         hit = self._obstacle(path_shapes(self.pending, self.width), {self.layer}) or self._obstacle(
-            [Shape((at,), diameter // 2)], set(Layer)
+            [Shape((at,), diameter // 2)], set(self.state.board.layers)
         )
         if hit:
             self._say(f"A via here would touch {hit}")
@@ -497,7 +503,7 @@ class RouteTool(Tool):
         self._commit_pending()
         if not existing:
             self.steps[-1].append(Via(new_id("via"), at, diameter, drill, self.net))
-        self.state.set_option(active_layer=self.layer.other)
+        self.state.set_option(active_layer=to or self.state.other_layer)
         self.pending = [at]
         self.blocked = self.crowded = None
         return True
@@ -546,7 +552,7 @@ class RouteTool(Tool):
     def command(self, name: str) -> bool:
         if not self.busy:
             return False
-        if name in ("via", "layer"):
+        if name == "via":
             self.add_via()
         elif name in ("undo", "delete"):
             self._step_back()
@@ -669,7 +675,9 @@ class ViaTool(Tool):
         if any(v.position == e.point for v in self.state.board.vias):
             self.state.message.emit("There is already a via here", True)
             return
-        hit = ObstacleMap(self.state.board).blocking(Shape((e.point,), diameter // 2), set(Layer), net)
+        hit = ObstacleMap(self.state.board).blocking(
+            Shape((e.point,), diameter // 2), set(self.state.board.layers), net
+        )
         if hit:
             self.state.message.emit(f"A via here would touch {hit.label}", True)
             return

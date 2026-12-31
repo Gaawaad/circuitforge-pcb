@@ -11,11 +11,11 @@ from pathlib import Path
 
 from .checks import CheckResult, Severity
 from .drc import run_drc
-from .fabrication import Fab, holes, layer_art, origin
+from .fabrication import board_layers, holes, layer_art, origin
 from .geometry import dist
 from .gerber import FileInfo, excellon, file_name, gerber
 from .lettering import known
-from .model import Board, Layer, natural_key
+from .model import SIDES, Board, Layer, natural_key
 from .parts import bom_csv, parts_list, placed_parts, placement_csv
 from .project import Project, write_atomic
 
@@ -77,7 +77,7 @@ def board_files(project: Project, stem: str, now: datetime) -> dict[str, str]:
     board = project.board
     export, info = board.output.export, file_info(project, stem, now)
     files: dict[str, str] = {}
-    for fab in Fab:
+    for fab in board_layers(board):
         art = layer_art(board, fab)
         # Copper and mask are always expected, even when nothing is on them.
         if not art.empty or fab.file_name.endswith(("_Cu", "_Mask")):
@@ -92,7 +92,7 @@ def board_files(project: Project, stem: str, now: datetime) -> dict[str, str]:
     for kind, chosen in kinds.items():
         if chosen:
             suffix = "" if export.merge_drill else f"-{kind}"
-            files[f"{stem}{suffix}.drl"] = excellon(chosen, info, kind)
+            files[f"{stem}{suffix}.drl"] = excellon(chosen, info, kind, len(board.layers))
     return files
 
 
@@ -155,10 +155,10 @@ def facts(board: Board) -> list[tuple[str, str]]:
     def mm_text(nm: float) -> str:
         return f"{nm / 1e6:.3f}".rstrip("0").rstrip(".") + " mm"
 
-    smd = {side: sum(c.side is side for c in placed_parts(board)) for side in Layer}
+    smd = {side: sum(c.side is side for c in placed_parts(board)) for side in SIDES}
     return [
         ("Board size", f"{mm_text(box[2] - box[0])} x {mm_text(box[3] - box[1])}" if box else "No outline"),
-        ("Copper layers", "2"),
+        ("Copper layers", str(len(board.layers))),
         ("Board thickness", mm_text(board.output.thickness)),
         ("Solder mask colour", board.output.mask_color.capitalize()),
         ("Thinnest trace", mm_text(min(widths)) if widths else "No traces"),

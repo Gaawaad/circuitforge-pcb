@@ -14,7 +14,7 @@ KINDS = {
     "zones": "Zones",
     "outline": "Outline",
 }
-SIDES = {"top": "Top", "bottom": "Bottom"}
+SIDES = {"top": "Top", "inner": "Inner", "bottom": "Bottom"}
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,7 @@ class SelectionFilter:
     zones: bool = True
     outline: bool = True
     top: bool = True
+    inner: bool = True  # makes no difference on a board without inner layers
     bottom: bool = True
 
     def allows(self, obj: object) -> bool:
@@ -36,11 +37,12 @@ class SelectionFilter:
             return self.zones and self._side(obj.layer)
         if isinstance(obj, Via):
             # A via is copper of both sides: working on one side must not take it from the other.
+            # The inner layers do not count, because their switch is hidden on a board with two layers.
             return self.vias and self.top and self.bottom
         return self.outline if isinstance(obj, Outline) else True
 
     def _side(self, layer: Layer) -> bool:
-        return self.top if layer is Layer.TOP else self.bottom
+        return self.inner if layer.number else self.top if layer is Layer.TOP else self.bottom
 
     def switched(self, name: str, on: bool) -> SelectionFilter:
         return replace(self, **{name: on})
@@ -52,11 +54,13 @@ class SelectionFilter:
             if preset == self:
                 return label
         kinds = [label for key, label in KINDS.items() if getattr(self, key)]
-        sides = [label for key, label in SIDES.items() if getattr(self, key)]
+        sides = [label.lower() for key, label in SIDES.items() if getattr(self, key)]
         if not kinds or (not sides and kinds != ["Outline"]):
             return "Nothing" if not self.outline else "Outline"
         text = ", ".join(kinds)
-        return text if len(sides) != 1 else f"{text} ({sides[0].lower()} side)"
+        if len(sides) == len(SIDES):
+            return text
+        return f"{text} (only {sides[0]})" if len(sides) == 1 else f"{text} ({' and '.join(sides)})"
 
 
 def _only(*kinds: str, side: str | None = None) -> SelectionFilter:
@@ -64,6 +68,8 @@ def _only(*kinds: str, side: str | None = None) -> SelectionFilter:
 
 
 EVERYTHING = SelectionFilter()
+#: Of use only on a board with inner layers.
+INNER_ONLY = "Inner copper only"
 PRESETS = {
     "Everything": EVERYTHING,
     "Components only": _only("components"),
@@ -71,5 +77,6 @@ PRESETS = {
     "Vias only": _only("vias"),
     "Zones only": _only("zones"),
     "Top copper only": _only("traces", "zones", side="top"),
+    INNER_ONLY: _only("traces", "zones", side="inner"),
     "Bottom copper only": _only("traces", "zones", side="bottom"),
 }

@@ -70,7 +70,8 @@ apart from each other, using their size.
   - rotate_part: target is a part, rotation the new angle in degrees.
   - set_trace_width: target is a net, or "all", width in mm. It applies to all of its traces. Leave width null \
 unless the current or the user calls for a certain one: the program then widens what is thin for its net.
-  - add_zone: target is a net, value the layer, top or bottom. It fills the board, or the area with the corners in \
+  - add_zone: target is a net, value the layer: top, bottom, or an inner one from copper_layers such as in1. It fills the \
+board, or the area with the corners in \
 points, such as ["0,0","20,0","20,10"].
   - remove_zone, remove_traces, remove_vias: target says which: an id such as "zone1", a net, "no net", "all", or \
 "selected" for what the user has selected. value may limit it to one layer. x and y instead pick what is at a place.

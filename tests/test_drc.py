@@ -20,6 +20,7 @@ from circuitforge.core.example import build_example
 from circuitforge.core.geometry import Shape, between, convex_overlap, near_pairs, rotate
 from circuitforge.core.library import builtin_library
 from circuitforge.core.model import (
+    SIDES,
     Board,
     FootprintDef,
     IntegrityError,
@@ -40,7 +41,7 @@ from circuitforge.core.rules import LIMIT_LABELS, OFF, RULES_ID, Limits, NetClas
 from circuitforge.core.units import Unit, mm
 
 LIB = builtin_library()
-TOP, BOTTOM = Layer.TOP, Layer.BOTTOM
+TOP, IN1, IN2, BOTTOM = Layer.TOP, Layer.IN1, Layer.IN2, Layer.BOTTOM
 
 
 class Bench:
@@ -121,7 +122,7 @@ def test_the_example_is_valid(preset):
 def test_every_footprint_is_valid_by_itself(name):
     bench = Bench()
     bench.do(ops.set_outline(ops.rectangle((-mm(100), -mm(100)), (mm(100), mm(100)))))
-    for side in Layer:
+    for side in SIDES:
         key = bench.part(name, 0, 0, side=side, rotation=30)
         assert {i.code for i in run_drc(bench.board).issues} <= {"pad-open"}
         bench.do(ops.delete(bench.board, [key]))
@@ -372,9 +373,7 @@ def test_clearance_agrees_with_a_brute_force_search():
         nets = [bench.net(n) for n in "ABCD"]
         for _ in range(25):
             x, y = rng.uniform(5, 25), rng.uniform(5, 25)
-            bench.trace(
-                x, y, x + rng.uniform(-4, 4), y + rng.uniform(-4, 4), rng.choice(nets), layer=rng.choice([*Layer])
-            )
+            bench.trace(x, y, x + rng.uniform(-4, 4), y + rng.uniform(-4, 4), rng.choice(nets), layer=rng.choice(SIDES))
             bench.via(rng.uniform(5, 25), rng.uniform(5, 25), rng.choice(nets))
         items = copper_items(bench.board)
         expected = set()

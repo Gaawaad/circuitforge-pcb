@@ -30,7 +30,7 @@ from .geometry import (
     polygon_problem,
 )
 from .lengths import group_status
-from .model import Board, Component, Layer, Outline, Pad, PadKind, Trace, Via
+from .model import SIDES, Board, Component, Outline, Pad, PadKind, Trace, Via
 from .pacing import breathe
 from .routing import TOLERANCE
 
@@ -492,7 +492,7 @@ def _silkscreen(board: Board, holes: list[_Hole], out: _Findings) -> None:
     need = board.rules.limits.silk_clearance
     outline = board.outline
     usable = outline is not None and polygon_problem(outline.points) is None
-    for side in Layer:
+    for side in SIDES:
         strokes = [(c, s, "marking") for c in board.components if c.side is side for s in board.silk(c)]
         strokes += [(c, s, "name") for c in board.components if c.side is side for s in board.label(c)]
         boxes = [s.bbox for _, s, _ in strokes]

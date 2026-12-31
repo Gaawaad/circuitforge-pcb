@@ -13,22 +13,23 @@ from datetime import UTC, datetime
 
 import pytest
 from PySide6.QtGui import QImage
-from test_drc import BOTTOM, TOP
+from test_drc import BOTTOM, IN1, IN2, TOP
 from test_zones import Pour
 
 from circuitforge.core import ops
 from circuitforge.core.example import build_example
-from circuitforge.core.fabrication import Fab, holes, layer_art, origin
+from circuitforge.core.fabrication import Fab, board_layers, holes, layer_art, origin
 from circuitforge.core.geometry import Shape, bbox_of
 from circuitforge.core.gerber import FileInfo, excellon, field_text, gerber
-from circuitforge.core.model import Board, PadKind
+from circuitforge.core.model import STACK_ID, Board, LayerStack, PadKind
 from circuitforge.core.output_settings import OUTPUT_ID, ExportSettings
 from circuitforge.core.parts import bom_csv, parts_list, placement_csv
 from circuitforge.core.units import mm
 
 WHEN = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 DPI = 1000
-LAYERS = [f for f in Fab if f is not Fab.PROFILE]
+NAMES = ("GND", "")  # of the inner layers
+LAYERS = [f for f in board_layers(Board({STACK_ID: LayerStack(NAMES)})) if f is not Fab.PROFILE]
 
 
 def settings(board: Board, **values) -> None:
@@ -41,8 +42,9 @@ def info(board: Board) -> FileInfo:
 
 @pytest.fixture(scope="module")
 def busy() -> Board:
-    """Parts at odd angles on both sides, zones inside zones, vias and traces."""
+    """Four layers with parts at odd angles on both sides, zones inside zones, vias and traces."""
     b = Pour()
+    b.board.apply({STACK_ID: LayerStack(NAMES)})
     rng = random.Random(11)
     gnd, vcc, sig = b.net("GND"), b.net("VCC"), b.net("SIG%*,1")
     names = ["R_0805", "SOIC-8", "PinHeader_1x04_P2.54", "MountingHole_M3", "SOT-23", "DIP-8_W7.62", "D_SMA"]
@@ -55,9 +57,10 @@ def busy() -> Board:
             b.connect(key, number, rng.choice((gnd, vcc, sig)))
     b.trace(3, 15, 37, 15, sig, layer=BOTTOM)
     b.trace(3, 15, 10, 17, sig, layer=TOP)
+    b.trace(3, 15, 21, 24, sig, layer=IN2)
     b.via(3, 15, sig)
     b.via(37, 28, gnd)
-    for layer in (TOP, BOTTOM):
+    for layer in (TOP, IN1, BOTTOM):
         b.zone(1, 1, 39, 39, net=gnd, layer=layer)
         b.zone(14, 14, 28, 30, net=vcc, layer=layer, priority=1)
         b.zone(17, 26, 26, 29, net=gnd, layer=layer, priority=2)
@@ -138,7 +141,7 @@ def test_gerbonara_reads_every_layer(busy, units, tmp_path):
     gerbonara = pytest.importorskip("gerbonara")
     board = Board(dict(busy.objects))
     settings(board, units=units)
-    for fab in Fab:
+    for fab in board_layers(board):
         art = layer_art(board, fab)
         path = tmp_path / f"board-{fab.file_name}.gbr"
         path.write_text(gerber(art, info(board)), encoding="utf-8")

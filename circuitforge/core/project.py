@@ -31,6 +31,7 @@ from .model import (
     Islands,
     LabelPlace,
     Layer,
+    LayerStack,
     Net,
     Outline,
     PadConnection,
@@ -72,7 +73,7 @@ from .simulation import Analysis, Probe, SimSettings
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 7
+FORMAT_VERSION = 8
 SUFFIX = ".cforge"
 
 
@@ -180,6 +181,11 @@ def _add_length_groups(raw: dict[str, Any]) -> dict[str, Any]:
     return {**raw, "board": {**board, "nets": nets, "rules": {**board["rules"], "length_groups": []}}}
 
 
+def _add_inner_layers(raw: dict[str, Any]) -> dict[str, Any]:
+    """7 to 8: boards can have inner copper layers."""
+    return {**raw, "board": {**raw["board"], "inner_layers": []}}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     1: _add_schematic,
@@ -188,6 +194,7 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     4: _add_simulation,
     5: _add_pad_shapes,
     6: _add_length_groups,
+    7: _add_inner_layers,
 }
 
 
@@ -428,6 +435,7 @@ def to_dict(project: Project) -> dict[str, Any]:
         "project": {"id": project.id, "created": project.created, "modified": _now()},
         "board": {
             "info": {"title": info.title, "revision": info.revision, "author": info.author},
+            "inner_layers": list(board.stack.inner),
             "outline": [list(p) for p in outline.points] if outline else None,
             "rules": _rules_out(board.rules),
             "output": _output_out(board.output),
@@ -849,6 +857,9 @@ def _read(raw: dict[str, Any]) -> Project:
     objects: list[BoardObject] = []
     info = data["info"]
     objects.append(BoardInfo(*(_str(info[k], k) for k in ("title", "revision", "author"))))
+    if not isinstance(data["inner_layers"], list):
+        raise ProjectError("The list of inner copper layers is damaged")
+    objects.append(LayerStack(tuple(_str(name, "the name of a layer") for name in data["inner_layers"])))
     objects.append(_rules_in(data["rules"]))
     objects.append(_output_in(data["output"]))
     objects += [_zone_in(z) for z in data["zones"]]

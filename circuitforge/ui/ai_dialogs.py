@@ -35,7 +35,7 @@ from ..core.units import mm
 from ..core.zones import fill_board
 from .render import Renderer, View
 from .sheet_render import SheetRenderer
-from .state import LAYERS, AppState
+from .state import EVERY_LAYER, AppState
 from .theme import Palette
 from .widgets import plural
 
@@ -211,10 +211,19 @@ class BoardPicture(QWidget):
             view = View()
             view.fit(box, self.width(), self.height() - 20, 12)
             view.y += 20
-            visible = {key: key not in ("courtyard", "text", "grid") for key in LAYERS}
+            visible = {key: key not in ("courtyard", "text", "grid") for key in EVERY_LAYER}
             self.renderer.draw_board_area(p, view, self.board.outline)
             area = view.visible_box(self.width(), self.height())
-            self.renderer.draw_objects(p, view, self.board.objects.values(), visible, Layer.TOP, area, fills=self.fills)
+            self.renderer.draw_objects(
+                p,
+                view,
+                self.board.objects.values(),
+                visible,
+                Layer.TOP,
+                area,
+                fills=self.fills,
+                layers=self.board.layers,
+            )
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(theme.accent), 2))
             for comp in self.board.components:

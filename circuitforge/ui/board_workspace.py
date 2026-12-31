@@ -13,6 +13,7 @@ from ..core import ops, rule_ops
 from ..core.checks import Issue, Severity
 from ..core.document import Document
 from ..core.geometry import Point
+from ..core.model import SIDES as OUTER
 from ..core.model import BoardInfo, Component, FootprintDef, Layer, Net, Outline, Zone
 from ..core.project import write_atomic
 from ..core.report import to_csv, to_html
@@ -22,11 +23,12 @@ from ..core.units import Unit
 from .base_canvas import ToolEvent
 from .canvas import BoardCanvas
 from .fixing import ARRANGED, MATCHED, ROUTED, TIDIED
+from .layers_dialog import CopperLayersDialog
 from .lengths_panel import LengthsPanel, selected_nets
 from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
 from .render import Renderer
 from .rules_dialog import DesignRulesDialog
-from .selection_filter import KINDS, PRESETS, SIDES
+from .selection_filter import EVERYTHING, INNER_ONLY, KINDS, PRESETS, SIDES
 from .state import GRIDS_MIL, GRIDS_MM, TRACE_WIDTHS, TRACE_WIDTHS_MIL, VIA_SIZES
 from .tools import (
     ConnectTool,
@@ -85,6 +87,7 @@ class BoardWorkspace(Workspace):
         self.library.placeRequested.connect(self.place_footprint)
         self.layers.colorChanged.connect(window.restyle)
         self.layers.layerClicked.connect(self.set_layer)
+        self.layers.layersRequested.connect(self.edit_layers)
         self.explorer.showRequested.connect(self._show_from_explorer)
         self.lengths.showRequested.connect(self._show_from_explorer)
         self.lengths.matchRequested.connect(self.match_lengths)
@@ -129,6 +132,12 @@ class BoardWorkspace(Workspace):
         board.addSeparator()
         board.addAction(add("top", "Work on &top copper", lambda: self.set_layer(Layer.TOP), "PgUp"))
         board.addAction(add("bottom", "Work on &bottom copper", lambda: self.set_layer(Layer.BOTTOM), "PgDown"))
+        inner = "Inner layers come between the top and the bottom"
+        board.addAction(add("layer_down", "Next layer &down", lambda: self.step_layer(1), "Shift+PgDown", tip=inner))
+        board.addAction(add("layer_up", "Next layer &up", lambda: self.step_layer(-1), "Shift+PgUp", tip=inner))
+        board.addAction(
+            add("copper_layers", "Copper &layers…", self.edit_layers, tip="Add, name or remove inner layers")
+        )
         board.addAction(add("next_width", "Next trace width", lambda: self.step_width(1), "W"))
         board.addAction(add("prev_width", "Previous trace width", lambda: self.step_width(-1), "Shift+W"))
         board.addSeparator()
@@ -198,7 +207,7 @@ class BoardWorkspace(Workspace):
         state = self.state
         self.filter_menu = QMenu("Selection &filter", self.window)
         for name, preset in PRESETS.items():
-            tip = "Copper of one side: traces and zones, without vias" if "copper" in name else ""
+            tip = "Copper of these layers: traces and zones, without vias" if "copper" in name else ""
             self.filter_menu.addAction(
                 self.action(f"filter_{name}", name, lambda f=preset: state.set_filter(f), tip=tip)
             )
@@ -208,7 +217,8 @@ class BoardWorkspace(Workspace):
                 if group is KINDS:
                     tip = f"Whether {label.lower()} can be selected"
                 else:
-                    tip = f"Whether what is on the {label.lower()} side can be selected. Vias need both sides"
+                    where = "inner layers" if key == "inner" else f"{key} side"
+                    tip = f"Whether what is on the {where} can be selected. Vias need both sides"
                 self.filter_menu.addAction(
                     self.action(
                         f"select_{key}",
@@ -258,8 +268,9 @@ class BoardWorkspace(Workspace):
             widget.setProperty("role", "muted")
             bar.addWidget(widget)
 
-        self.layer_combo = ChoiceCombo({layer.label: layer for layer in Layer})
-        self.layer_combo.setToolTip("Copper layer to work on (PgUp, PgDown)")
+        self.layer_combo = ChoiceCombo({})  # filled in refresh
+        self.layer_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.layer_combo.setToolTip("Copper layer to work on (PgUp, PgDown, with Shift one layer at a time)")
         self.layer_combo.picked.connect(self.set_layer)
         label("Layer")
         bar.addWidget(self.layer_combo)
@@ -315,7 +326,11 @@ class BoardWorkspace(Workspace):
 
     def refresh(self) -> None:
         state = self.state
+        layers = {state.board.layer_name(layer): layer for layer in state.board.layers}
+        if list(layers) != [self.layer_combo.itemText(i) for i in range(self.layer_combo.count())]:
+            self.layer_combo.set_options(layers)
         self.layer_combo.show_value(state.active_layer)
+        self._offer_inner(len(layers) > len(OUTER))
         self.corner_combo.show_value(state.corner_mode)
         self.filter_combo.show_value(state.filter)
         for key in (*KINDS, *SIDES):
@@ -330,6 +345,16 @@ class BoardWorkspace(Workspace):
         self.width_combo.fill(state.trace_width, self._widths())
         self.via_combo.fill(state.via_size)
         self.grid_combo.fill(state.grid, self._grids())
+
+    def _offer_inner(self, on: bool) -> None:
+        """Offer to filter by inner layers where there are some."""
+        presets = {name: preset for name, preset in PRESETS.items() if on or name != INNER_ONLY}
+        if len(presets) != self.filter_combo.count():
+            self.filter_combo.set_options(presets)
+            for key in ("select_inner", f"filter_{INNER_ONLY}"):
+                self.window.actions_[key].setVisible(on)
+            if not on and self.state.filter == PRESETS[INNER_ONLY]:
+                self.state.set_filter(EVERYTHING)
 
     def _widths(self) -> list[int]:
         return TRACE_WIDTHS if self.state.units is Unit.MM else TRACE_WIDTHS_MIL
@@ -465,10 +490,22 @@ class BoardWorkspace(Workspace):
             self.refresh()
             return
         if isinstance(self.canvas.tool, RouteTool) and self.canvas.tool.busy:
-            self.canvas.tool.command("layer")
+            self.canvas.tool.add_via(layer)
+            self.canvas.update()
             self.refresh()
         else:
             self.state.set_option(active_layer=layer)
+
+    def step_layer(self, down: int) -> None:
+        """Work on the next copper layer below or above this one."""
+        layers = self.state.board.layers
+        self.set_layer(layers[max(0, min(len(layers) - 1, layers.index(self.state.active_layer) + down))])
+
+    def edit_layers(self) -> None:
+        self.canvas.tool.cancel()
+        dialog = CopperLayersDialog(self.state, self.window)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.state.run("Change copper layers", lambda: ops.set_layers(self.state.board, dialog.layers()))
 
     def place_footprint(self, footprint: FootprintDef) -> None:
         self.canvas.set_tool(PlaceTool(self.canvas, footprint))

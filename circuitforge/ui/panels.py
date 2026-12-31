@@ -139,13 +139,17 @@ class ExplorerPanel(QTreeWidget):
             add(node, n.id, f"{n.name} ({len(pads[n.id])})", ", ".join(sorted(pads[n.id], key=natural_key)))
         copper = board.traces
         node = add(root, "copper", f"Copper ({plural(len(copper), 'trace')}, {plural(len(board.vias), 'via')})")
-        for layer in Layer:
+        for layer in board.layers:
             count = [t for t in copper if t.layer is layer]
             length = sum(dist(t.start, t.end) for t in count)
             for zone in (z for z in board.zones if z.layer is layer):
                 name = board.net_name(zone.net) if zone.net else "no net"
                 add(node, zone.id, f"Zone on {layer.label.lower()} ({name})")
-            add(node, f"layer:{layer.value}", f"{layer.label}: {plural(len(count), 'trace')}, {self.state.fmt(length)}")
+            add(
+                node,
+                f"layer:{layer.value}",
+                f"{board.layer_name(layer)}: {plural(len(count), 'trace')}, {self.state.fmt(length)}",
+            )
         root.setExpanded(True)
         for key in self._open:
             if key in self._items:
@@ -442,11 +446,9 @@ class LayersPanel(QWidget):
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._menu)
         self.items: dict[str, QTreeWidgetItem] = {}
-        for key, label in LAYERS.items():
-            item = QTreeWidgetItem(self.tree, [label, ""])
-            item.setData(0, ID_ROLE, key)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            self.items[key] = item
+        self._labels: dict[str, str] = {}
+        change = QPushButton("Copper layers…", toolTip="How many copper layers the board has, and their names")
+        change.clicked.connect(lambda: self.layersRequested.emit())
         note = QLabel(
             "Tick to show. Click a copper layer to work on it. Double-click to change a colour.", wordWrap=True
         )
@@ -455,15 +457,40 @@ class LayersPanel(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.addWidget(self.tree, 1)
         layout.addWidget(note)
+        layout.addWidget(change)
         self.tree.itemChanged.connect(self._changed)
         self.tree.itemClicked.connect(self._clicked)
         self.tree.itemDoubleClicked.connect(lambda item, _c: self._pick_color(item.data(0, ID_ROLE)))
         state.viewChanged.connect(self.sync)
         state.optionsChanged.connect(self.sync)
+        state.boardChanged.connect(self._layers_changed)
         self.sync()
+
+    def _wanted(self) -> dict[str, str]:
+        """What the list shows: the inner layers of this board stand between the outer two."""
+        board, labels = self.state.board, dict(LAYERS)
+        del labels["top"]
+        copper = {layer.value: board.layer_name(layer).replace("Inner copper", "Inner") for layer in board.layers}
+        return copper | labels
+
+    def _layers_changed(self) -> None:
+        if self._labels != self._wanted():
+            self.sync()
+
+    def _fill(self) -> None:
+        self._labels = self._wanted()
+        self.tree.clear()
+        self.items = {}
+        for key, label in self._labels.items():
+            item = QTreeWidgetItem(self.tree, [label, ""])
+            item.setData(0, ID_ROLE, key)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            self.items[key] = item
 
     def sync(self) -> None:
         with QSignalBlocker(self.tree):
+            if self._labels != self._wanted():
+                self._fill()
             for key, item in self.items.items():
                 item.setCheckState(0, Qt.CheckState.Checked if self.state.visible[key] else Qt.CheckState.Unchecked)
                 item.setIcon(0, _swatch(self.palette_.layer(key)))
@@ -474,14 +501,19 @@ class LayersPanel(QWidget):
         self.state.set_visible(item.data(0, ID_ROLE), item.checkState(0) == Qt.CheckState.Checked)
 
     layerClicked = Signal(object)
+    layersRequested = Signal()
 
     def _clicked(self, item: QTreeWidgetItem) -> None:
         key = item.data(0, ID_ROLE)
-        if key in ("top", "bottom"):
+        if key in {layer.value for layer in self.state.board.layers}:
             self.layerClicked.emit(Layer(key))
 
+    def _show_alone(self, layer: Layer) -> None:
+        self.state.show_copper([layer])
+        self.layerClicked.emit(layer)
+
     def _pick_color(self, key: str) -> None:
-        color = QColorDialog.getColor(self.palette_.layer(key), self, f"Colour of {LAYERS[key].lower()}")
+        color = QColorDialog.getColor(self.palette_.layer(key), self, f"Colour of {self._labels[key]}")
         if color.isValid():
             self.palette_.set_layer(key, color)
             self.colorChanged.emit()
@@ -494,7 +526,11 @@ class LayersPanel(QWidget):
             menu.addAction("Change colour…", lambda: self._pick_color(key))
             menu.addAction("Default colour", lambda: (self.palette_.set_layer(key, None), self.colorChanged.emit()))
             menu.addSeparator()
-        menu.addAction("Show all", lambda: [self.state.set_visible(k, True) for k in LAYERS])
+            for layer in self.state.board.layers:
+                if layer.value == key:
+                    menu.addAction("Show no other copper", lambda x=layer: self._show_alone(x))
+            menu.addAction("Show all copper", lambda: self.state.show_copper(self.state.board.layers))
+        menu.addAction("Show all", lambda: [self.state.set_visible(k, True) for k in self.items])
         menu.exec(self.tree.viewport().mapToGlobal(at))
 
 
@@ -704,6 +740,7 @@ class PropertiesPanel(FormPanel):
             self._size_fields(outline)
         else:
             self._info("Outline", "Not drawn yet")
+        self._info("Copper", plural(len(self.state.board.layers), "layer"))
         self._info(
             "Contents",
             ", ".join(
@@ -838,7 +875,7 @@ class PropertiesPanel(FormPanel):
             layers = {t.layer for t in traces}
             self._choice(
                 "Layer",
-                {layer.label: layer for layer in Layer},
+                {state.board.layer_name(layer): layer for layer in state.board.layers},
                 layers.pop() if len(layers) == 1 else None,
                 lambda layer: state.run("Change layer", lambda: ops.set_trace_layer(state.board, ids, layer)),
             )
@@ -882,7 +919,8 @@ class PropertiesPanel(FormPanel):
         def change(name: str) -> Callable[[object], None]:
             return lambda value: self._edit("Change zone", zone, **{name: value})
 
-        self._choice("Layer", {layer.label: layer for layer in Layer}, zone.layer, change("layer"))
+        board = self.state.board
+        self._choice("Layer", {board.layer_name(x): x for x in board.layers}, zone.layer, change("layer"))
         self._length("Clearance", zone.clearance, change("clearance"), 0)
         self._length("Thinnest copper", zone.min_width, change("min_width"), 1000)
         self._choice("Pads", PAD_CONNECTIONS, zone.connection, change("connection"))

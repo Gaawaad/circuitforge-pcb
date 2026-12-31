@@ -12,12 +12,15 @@ from .geometry import Point, bbox_of, normalize_angle, polygon_problem, rotate
 from .kicad import Node, Stroke, point_list, readable, setting, stroke_of
 from .lettering import text_strokes
 from .model import (
+    INNER_LAYERS,
+    SIDES,
     BoardInfo,
     Component,
     FootprintDef,
     Islands,
     LabelPlace,
     Layer,
+    LayerStack,
     Net,
     Outline,
     PadConnection,
@@ -56,6 +59,12 @@ def copper_sides(names: Iterable[str]) -> set[Layer]:
         elif name in _COPPER:
             sides.add(_COPPER[name])
     return sides
+
+
+def inner_names(names: Iterable[str]) -> list[str]:
+    """KiCad's names of the inner copper layers from top to bottom, whatever order the file has."""
+    found = {int(m[1]): name for name in names if (m := re.fullmatch(r"In(\d+)\.Cu", name))}
+    return [found[n] for n in sorted(found)][: len(INNER_LAYERS)]
 
 
 def part_property(node: Node, name: str) -> Node | None:
@@ -236,7 +245,21 @@ class BoardReader:
         self.nets: dict[str, Net] = {}
         self.numbered = {n.text(0): n.text(1) for n in root.all("net") if len(n.values) > 1}
         names = root.get("layers") or Node()
-        self.layers = [c.text() for c in names.children if c.text().endswith(".Cu")]
+        given = {c.text(): readable(c.text(2)) for c in names.children}
+        inner = inner_names(given)
+        self.stack = LayerStack(tuple("" if given[name] == name else given[name] for name in inner))
+        self.copper = {**_COPPER, **dict(zip(inner, INNER_LAYERS, strict=False))}
+
+    def _copper_layers(self, names: Iterable[str]) -> set[Layer]:
+        found: set[Layer] = set()
+        for name in names:
+            if name == "*.Cu":
+                found |= set(self.stack.layers)
+            elif name == "F&B.Cu":
+                found |= set(SIDES)
+            elif name in self.copper:
+                found.add(self.copper[name])
+        return found
 
     def net(self, node: Node | None) -> str | None:
         """The id of the net named by ``(net 3)``, ``(net 3 "GND")`` or, since KiCad 10, ``(net "GND")``."""
@@ -277,15 +300,11 @@ class BoardReader:
                 )
         elif parts or objects:
             note("The PCB has no closed board edge. Draw one before you make production files.")
-        if len(self.layers) > 2:
-            note(
-                f"This board has {len(self.layers)} copper layers, but CircuitForge has only two. What is on the inner"
-                " layers was left out, so connections are missing. Use the board to look at it, not to have it made."
-            )
         self.footprints.simplified.report(self.target.note, "KiCad")
         changes: dict[str, Any] = {n.id: n for n in self.nets.values()}
         changes |= {o.id: o for o in objects}
         changes[self.target.board.info.id] = self._info()
+        changes[self.stack.id] = self.stack
         self.target.board.apply(changes)
         self._rules()
 
@@ -367,13 +386,13 @@ class BoardReader:
 
     def _tracks(self) -> list[Any]:
         made: list[Any] = []
-        inner = 0
+        lost = 0
         for node in self.root.all("segment", "arc", "gr_line", "gr_arc"):
             layer = node.value("layer")
             if node.name.startswith("gr_") and not layer.endswith(".Cu"):
                 continue
-            if layer not in _COPPER:
-                inner += 1
+            if layer not in self.copper:
+                lost += 1
                 continue
             stroke = stroke_of(node) if node.name != "segment" else None
             ends = (node.child_point("start") or (0, 0), node.child_point("end") or (0, 0))
@@ -382,32 +401,33 @@ class BoardReader:
             net = self.net(node.get("net"))
             for a, b in zip(points, points[1:], strict=False):
                 if a != b:
-                    made.append(Trace(new_id("trc"), _COPPER[layer], a, b, max(width, 1_000), net))
+                    made.append(Trace(new_id("trc"), self.copper[layer], a, b, max(width, 1_000), net))
         special = 0
         for node in self.root.all("via"):
             size, drill = node.child_length("size"), node.child_length("drill")
             if not drill:
                 default = self._default_class().get("via_drill")
                 drill = mm(default) if isinstance(default, (int, float)) and 0 < default < 100 else size // 2
-            if {"blind", "micro", "buried"} & set(node.values) or copper_sides(layers_of(node)) != set(Layer):
+            if {"blind", "micro", "buried"} & set(node.values) or not set(SIDES) <= self._copper_layers(
+                layers_of(node)
+            ):
                 special += 1
-                if not copper_sides(layers_of(node)):
-                    continue
             if 0 < drill < size:
                 at = node.child_point("at") or (0, 0)
                 made.append(Via(new_id("via"), at, size, drill, self.net(node.get("net"))))
-        if inner:
-            self.target.note(f"{inner} traces on inner copper layers were left out.")
+        if lost:
+            self.target.note(f"{lost} traces were left out, because their layer is not in the list of the board.")
         if special:
             self.target.note(
-                f"{special} vias do not go through the whole board in KiCad. CircuitForge has only vias that do, so those"
-                " that reach the top or the bottom became normal vias, and the others were left out."
+                f"{special} vias do not go through the whole board in KiCad. CircuitForge has only vias that do, so"
+                " these became normal vias. They can touch copper on layers that they did not reach before, so check the"
+                " design rules."
             )
         return made
 
     def _zones(self) -> list[Any]:
         made: list[Any] = []
-        keepouts = inner = odd = teardrops = 0
+        keepouts = lost = odd = teardrops = 0
         empty: list[str] = []
         nodes = [*self.root.all("zone"), *(z for f in self.root.all("footprint", "module") for z in f.all("zone"))]
         for node in nodes:
@@ -418,9 +438,9 @@ class BoardReader:
                 teardrops += 1
                 continue
             names = layers_of(node)
-            sides = copper_sides(names)
-            if not sides or len(names) > len(sides & set(Layer)) + ("F&B.Cu" in names):
-                inner += 1
+            layers = self._copper_layers(names)
+            if not layers or any(name.endswith(".Cu") and not self._copper_layers([name]) for name in names):
+                lost += 1
             fill, pads = node.get("fill") or Node(), node.get("connect_pads") or Node()
             net = self.net(node.get("net"))
             if net is None and (name := node.value("net_name")):
@@ -433,11 +453,11 @@ class BoardReader:
                 if polygon_problem(points):
                     odd += 1
                     continue
-                for side in sorted(sides):
+                for layer in (k for k in self.stack.layers if k in layers):
                     made.append(
                         Zone(
                             new_id("zon"),
-                            side,
+                            layer,
                             points,
                             net,
                             clearance=max(0, pads.child_length("clearance", mm(0.5))),
@@ -455,8 +475,8 @@ class BoardReader:
         note = self.target.note
         if keepouts:
             note(f"{keepouts} keep-out areas were left out. CircuitForge does not have them, so mind them yourself.")
-        if inner:
-            note(f"{inner} copper areas lie on inner layers and were left out there.")
+        if lost:
+            note(f"{lost} copper areas lie on layers that the board does not have and were left out there.")
         if odd:
             note(f"{odd} copper areas were left out because of their shape.")
         if empty:

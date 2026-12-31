@@ -10,6 +10,8 @@ from PySide6.QtCore import QPointF, QRectF, QSettings, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QApplication
 
+from ..core.model import Layer
+
 
 @dataclass(frozen=True)
 class Theme:
@@ -30,6 +32,7 @@ class Theme:
     grid: str
     selection: str
     layers: dict[str, str]
+    inner: tuple[str, ...]  # inner copper layers, used in turn
     sheet: dict[str, str]  # schematic colours
 
 
@@ -64,6 +67,7 @@ DARK = Theme(
         "markers": "#ff6b6b",
         "grid": "#2b3340",
     },
+    inner=("#c46fd6", "#8fc04f", "#e2823c", "#2fb3a6", "#e678a0", "#a9a23c", "#8c94f2", "#b98a68"),
     sheet={
         "paper": "#141920",
         "frame": "#3d4757",
@@ -109,6 +113,7 @@ LIGHT = Theme(
         "markers": "#c62828",
         "grid": "#d3d9e0",
     },
+    inner=("#9b3bb0", "#5a8a1e", "#b8540f", "#0f7f74", "#b83a69", "#77700f", "#4f57c9", "#855735"),
     sheet={
         "paper": "#fdfdfb",
         "frame": "#a9b2be",
@@ -142,7 +147,11 @@ class Palette:
 
     def layer(self, layer: str) -> QColor:
         custom = QColor(str(self.settings.value(self._key(layer), "")))
-        return custom if custom.isValid() else QColor(self.theme.layers[layer])
+        if custom.isValid():
+            return custom
+        if layer in self.theme.layers:
+            return QColor(self.theme.layers[layer])
+        return QColor(self.theme.inner[(Layer(layer).number - 1) % len(self.theme.inner)])
 
     def set_layer(self, layer: str, color: QColor | None) -> None:
         if color is None:

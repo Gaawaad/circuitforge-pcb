@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.1.0
+
+Boards with 4 and more copper layers.
+
+- **Board > Copper layers** sets how many copper layers a board has, from 2 to 32, and gives the inner ones names such as GND. Layers can change places, and their copper goes with them. Before copper is deleted with its layer, the window says what is on it, and **Ctrl+Z** brings it back
+- **Route on inner layers.** Choose the layer in the toolbar or in the Layers panel, also in the middle of a trace, which places a via. **V** changes to the layer you worked on before. **Shift+PgDown** and **Shift+PgUp** go one layer down or up
+- **Planes.** Work on an inner layer and choose **Cover the board with a copper zone**. Vias and pins of its net join it, and all others keep their distance
+- **Route missing connections** and **Fix** use free inner layers, bring pads to a plane of their net with a via, and never draw traces through the plane of another net
+- The Layers panel shows inner layers in colours of their own. Right-click one and choose **Show no other copper** to see it alone. The selection filter can choose inner copper too
+- All checks, the connection lines and the copper zones work on every layer
+- Production files hold one Gerber file for each inner layer, in the names of KiCad or Protel, and the drill files say how many layers the holes go through. Comparing Gerber files with the board covers inner layers
+- **Imports keep inner layers** from Altium, KiCad and Proteus, with their traces, areas and names. Internal planes of Altium become copper zones, also divided ones
+- The assistant knows the layers of the board, and does not mistake a layer that is missing for all of them
+- Vias go through the whole board. Blind and buried vias of an imported board become normal ones, and the report counts them
+- Projects are saved in a new format (8). Older projects open as before; older versions of CircuitForge cannot open new ones
+
 ## 3.0.0
 
 Draw your own parts and keep them in your own library.
