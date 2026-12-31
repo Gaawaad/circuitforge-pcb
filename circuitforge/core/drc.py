@@ -203,6 +203,13 @@ def _connections(board: Board, conn: Connectivity, out: _Findings) -> None:
                 out.add("trace-end", text, (trace.id,), point, trace.id, end, found="open", needed="joined")
 
 
+def trace_ends(board: Board, conn: Connectivity | None = None) -> set[str]:
+    """Ids of the traces that have an end in the open."""
+    out = _Findings()
+    _connections(board, conn or analyse(board), out)
+    return {i.objects[0] for i in out.found.values() if i.code == "trace-end"}
+
+
 def _end_name(board: Board, owner: str, at: Point) -> str:
     obj = board.objects.get(owner)
     if isinstance(obj, Component):
@@ -490,4 +497,4 @@ def _silk_edge(strokes: list[tuple[Component, Shape, str]], outline: Outline, ou
             out.add("silk-edge", text, (comp.id,), stroke.points[0], comp.id, what, found="outside", needed="inside")
 
 
-__all__ = ["RULES", "reach_for", "run_drc"]
+__all__ = ["RULES", "reach_for", "run_drc", "trace_ends"]

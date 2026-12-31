@@ -33,6 +33,9 @@ line-length = 120
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 ignore = ["E501", "RUF007", "RUF001", "RUF002", "RUF003", "SIM105", "SIM108"]
 
+[tool.ruff.lint.per-file-ignores]
+"circuitforge/core/repairs.py" = ["B023"]  # each way is tried before the next one is made
+
 [tool.mypy]
 packages = ["circuitforge.core", "circuitforge.ai"]
 check_untyped_defs = true
