@@ -16,7 +16,8 @@ from .geometry import Point
 from .library import builtin_library
 from .model import BoardInfo, Component, Layer, Trace, new_id
 from .project import Project
-from .schematic import GRID, Schematic, Symbol
+from .schematic import GRID, SIM_ID, Schematic, Symbol
+from .simulation import Analysis, Probe, SimSettings
 from .symbols import symbol_library
 from .units import mil, mm
 
@@ -131,6 +132,8 @@ def _draw_schematic(sch: Schematic) -> dict[str, str]:
         sch.apply(sheet_ops.add_wires(at(x, y) for x, y in path))
     for name, x, y in LABELS:
         sch.apply(sheet_ops.add_label(at(x, y), name))
+    probes = (Probe("v", ids["U1"], "3"), Probe("v", ids["U1"], "2"))  # OUT and TIMING
+    sch.apply({SIM_ID: SimSettings(Analysis.TRAN, duration=5.0, probes=probes)})
     sch.revision = 0
     return ids
 

@@ -13,7 +13,7 @@ import math
 import time
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .connectivity import Area, Connectivity, CopperItem, analyse
 from .geometry import (
@@ -65,6 +65,23 @@ def route_missing(board: Board, nets: Collection[str] | None = None, seconds: fl
     # Whatever found no way goes first in a second attempt, before the others take its room.
     second = _attempt(board, nets, tuple(first.failed), stop)
     return second if sum(second.failed.values()) < sum(first.failed.values()) else first
+
+
+def route_again(board: Board, old: Board, nets: Collection[str], seconds: float, narrower: bool = True) -> Routed:
+    """Route nets whose traces were taken away, in the width that they had on the ``old`` board.
+
+    With ``narrower``, what finds no way like that is tried in the width that the rules allow."""
+    stop = time.monotonic() + seconds
+    widths = {n: usual_width(old, n) for n in nets if any(t.net == n for t in old.traces)}
+    strict = Board(dict(board.objects))
+    strict.apply({n.id: replace(n, limits=replace(n.limits, trace_width=widths[n.id])) for n in board.nets if n.id in widths})
+    result = route_missing(strict, nets, seconds * (0.7 if narrower else 1.0))
+    if not result.failed or not narrower:
+        return result
+    copy = Board(dict(board.objects))
+    copy.apply(result.changes)
+    more = route_missing(copy, nets, max(1.0, stop - time.monotonic()))
+    return Routed(result.changes | more.changes, result.done + more.done, more.failed)
 
 
 def _attempt(board: Board, nets: Collection[str] | None, urgent: tuple[str, ...], stop: float) -> Routed:
@@ -539,4 +556,4 @@ def without_copper(board: Board, nets: Collection[str]) -> Board:
     return Board({k: o for k, o in board.objects.items() if k not in gone})
 
 
-__all__ = ["Routed", "route_missing", "usual_width", "via_sizes", "without_copper"]
+__all__ = ["Routed", "route_again", "route_missing", "usual_width", "via_sizes", "without_copper"]

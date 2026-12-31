@@ -31,6 +31,11 @@ if TYPE_CHECKING:
 
 SIDES = ("schematic", "pcb")
 REPAIRS = "These repairs were found. Nothing has been changed yet."
+ARRANGED = "This arrangement was found. Nothing has been changed yet."
+ROUTED = "These traces were found. Nothing has been changed yet."
+TIDIED = "These traces can be drawn better. Nothing has been changed yet."
+#: What each of them is called in the Edit menu.
+LABELS = {REPAIRS: "Repair", ARRANGED: "Arrange parts", ROUTED: "Route", TIDIED: "Tidy traces"}
 
 
 @dataclass(slots=True)
@@ -85,6 +90,10 @@ class Fixer:
 
         self._repair(work, "Looking for repairs and routes…", finish or self._tell)
 
+    def ask(self, action: str, target: str, intro: str, text: str) -> None:
+        """Let the program work out one large change, such as a new arrangement, and show it."""
+        self._plan([Change(action, target)], {}, text, intro, [], self._tell)
+
     def preview(self, changes: Sequence[Change], finish: Finish) -> None:
         """Show what proposed changes would do, and make those that the user picks."""
         cache: Cache = {}
@@ -116,6 +125,9 @@ class Fixer:
             return plan(changes, board, sheet, follow, linked=linked, cache=cache, wanted=lambda: not stop.is_set())
 
         def ready(result: Plan) -> None:
+            if intro and result.empty and result.steps and result.steps[0].problem:
+                finish(Outcome(None, 0, left, result.steps[0].problem))
+                return
             finish(self._show(changes, cache, result, intro, left))
 
         self._run(work, text, ready, finish)
@@ -131,7 +143,7 @@ class Fixer:
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.plan.empty:
             return Outcome(None, usable, left)
         chosen = dialog.plan
-        label = "Repair" if intro == REPAIRS else "Apply AI proposal"
+        label = LABELS.get(intro or "", "Apply AI proposal")
         done = bool(chosen.sheet) and state.sheet.run(label, chosen.sheet)
         if chosen.board:
             done = state.run(label, chosen.board) or done

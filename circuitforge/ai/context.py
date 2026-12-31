@@ -169,7 +169,7 @@ def _symbols() -> str:
     """What add_part can use, for example "Capacitor(1,2)"."""
     rows = []
     for name, symbol in symbol_library().items():
-        if not symbol.power:
+        if not symbol.power and not symbol.virtual:
             pins = [p.number if p.name in ("", p.number) else f"{p.number} {p.name}" for p in symbol.pins]
             rows.append(f"{name}({', '.join(pins)})" if len(pins) <= 8 else f"{name}({len(pins)} pins)")
     return "; ".join(rows)

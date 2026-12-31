@@ -13,10 +13,10 @@ from .ops import OperationError, next_reference
 from .rules import AcceptedIssue
 from .schematic import (
     GRID,
-    ErcSettings,
     Junction,
     Label,
     NoConnect,
+    SETTINGS,
     Schematic,
     SheetObject,
     Symbol,
@@ -350,7 +350,7 @@ def duplicate(sch: Schematic, ids: Iterable[str], dx: int, dy: int) -> SheetChan
 
 
 def delete(sch: Schematic, ids: Iterable[str]) -> SheetChanges:
-    return {k: None for k in ids if k in sch.objects and not isinstance(sch.objects[k], ErcSettings)}
+    return {k: None for k in ids if k in sch.objects and k not in SETTINGS}
 
 
 # -- part data -----------------------------------------------------------------
