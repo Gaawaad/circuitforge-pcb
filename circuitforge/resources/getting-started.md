@@ -94,7 +94,11 @@ While routing:
 
 A trace turns red where it would touch copper of another net, and it cannot be placed there. It shows a warning where it comes closer than the rules allow.
 
-**Board > Route missing connections** finds traces for what is left, and **Board > Tidy traces** looks for shorter ways.
+**Board > Route missing connections** finds traces for what is left, and **Board > Tidy traces** looks for shorter ways and replaces odd angles and sharp corners.
+
+New traces turn in 45° corners. They are as wide as the other traces of their net. For a net without traces, supplies and ground get 0.5 mm and signals 0.25 mm, unless you set a width for the net or its class in the design rules. A trace is narrower next to a pad that is smaller than itself. For a high current, find the width with **Trace width** in the calculators and set it for the net.
+
+Some signals have to arrive at the same time, such as the lines of a fast data bus. Select their traces, right-click and choose **Equal length > New group**. The **Lengths** panel shows how long each one is. **Match lengths** suggests waves for the shorter traces until all are equally long, and **Edit** sets a tolerance or a fixed length.
 
 ## 7. Fill the ground
 
@@ -153,6 +157,8 @@ To solve reported problems, choose **Fix problems**, or type something like "sol
 For a task that takes more than one answer, type the goal and choose **Work on it in steps** or press **Ctrl+Enter**: "make the LED blink at 2 Hz and check it with a simulation", or "size the supply traces for 2 A". The assistant makes a plan, calculates, simulates, tries changes on a copy and checks them. When it asks something, type the answer. The preview at the end shows all changes; nothing is changed before you choose **Apply**. Each step is one request to the AI service, so on a free plan it may have to pause.
 
 Write "Remember: use 0805 resistors" to have a rule followed from then on. When you correct the assistant, it may suggest such a rule itself. **Assistant > What the assistant remembers** shows all of them, to change or delete.
+
+The assistant also learns from what you do with its proposals. When you correct the same thing twice after applying a proposal, for example the footprint of resistors, it keeps to your choice from then on, in all projects. It also learns which kinds of changes you seldom keep. The same window shows what it learned and why. Remove a tick to stop using an entry, or choose **Forget selected** to delete it.
 
 **Explain** in the Messages panel tells you what a problem means, also without a service.
 

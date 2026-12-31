@@ -367,3 +367,12 @@ def test_the_assistant_knows_own_symbols(own):
     assert "MY-CHIP" not in _symbols()
     set_own_symbols({"MY-CHIP": replace(builtin_symbols()["NE555"], name="MY-CHIP")})
     assert "MY-CHIP" in _symbols()
+
+
+def test_names_of_own_parts_are_not_learned(own):
+    from circuitforge.ai.experience import _sentence
+
+    set_own_symbols({"SECRET": replace(builtin_symbols()["NE555"], name="SECRET")})
+    assert "SECRET" in symbol_library() and _sentence("footprint", "NE555", "SOIC-8")
+    with pytest.raises(ValueError):
+        _sentence("footprint", "SECRET", "SOIC-8")

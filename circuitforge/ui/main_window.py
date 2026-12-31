@@ -62,7 +62,7 @@ IMPORT_FILTER = ";;".join([f"Projects of other programs ({_PATTERNS})", *_PROGRA
 OPEN_FILTER = ";;".join(
     [f"All projects (*{SUFFIX} {_PATTERNS})", FILE_FILTER.split(";;")[0], *_PROGRAMS, "All files (*)"]
 )
-LAYOUT_KEY = "window/state-2.5"  # changes when panels or toolbars are rearranged
+LAYOUT_KEY = "window/state-3.2"  # changes when panels or toolbars are rearranged
 
 
 Page = View3DWindow | FabPage
@@ -260,6 +260,7 @@ class MainWindow(QMainWindow):
         for key, title, area in (
             ("explorer", "Project", left),
             ("nets", "Nets", left),
+            ("lengths", "Lengths", left),
             ("library", "Library", left),
             ("properties", "Properties", right),
             ("layers", "Layers", right),
@@ -269,7 +270,7 @@ class MainWindow(QMainWindow):
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(f"dock_{key}")
-            if key in ("nets", "layers"):  # only of use for the PCB
+            if key in ("nets", "lengths", "layers"):  # only of use for the PCB
                 dock.setWidget(getattr(self.pcb, key))
                 self.pcb.bars.append(dock)
             elif key == "simulation":
@@ -286,6 +287,7 @@ class MainWindow(QMainWindow):
             self.addDockWidget(area, dock)
             self.docks[key] = dock
         self.tabifyDockWidget(self.docks["explorer"], self.docks["nets"])
+        self.tabifyDockWidget(self.docks["nets"], self.docks["lengths"])
         # The assistant has the full height of a column of its own, opened when it is wanted.
         self.splitDockWidget(self.docks["properties"], self.docks["assistant"], Qt.Orientation.Horizontal)
         self.splitDockWidget(self.docks["properties"], self.docks["layers"], Qt.Orientation.Vertical)
@@ -1088,6 +1090,7 @@ class MainWindow(QMainWindow):
         self._timer.stop()
         self.state.close()
         self.recovery.close()
+        self.assistant.learner.end_project()
         self.assistant.clear()
         self.simulation.closing()
         self.fixer.close()

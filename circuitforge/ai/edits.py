@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
 from ..core import ops, rule_ops, sheet_ops
+from ..core.corners import is_sharp
 from ..core.geometry import Point, bbox_of, dist, segment_distance
 from ..core.library import footprint_library
 from ..core.model import (
@@ -25,15 +26,18 @@ from ..core.model import (
     Trace,
     Via,
     Zone,
+    natural_key,
     new_id,
 )
 from ..core.netlist import build_netlist
 from ..core.ops import OperationError
+from ..core.routing import CornerMode, ObstacleMap, corner_path, path_shapes
 from ..core.rules import LIMIT_LABELS, NET_LIMITS, NetClass
 from ..core.schematic import Schematic
 from ..core.sheet_edits import find_part, same_connections
 from ..core.sheet_ops import SheetChanges
 from ..core.units import mm
+from ..core.widths import best_width, usual_width
 from .answers import Change
 
 NARROWEST, WIDEST = mm(0.05), mm(20)
@@ -338,11 +342,32 @@ def _width(change: Change) -> int:
 
 
 def _widen(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
-    width = _width(change)
+    width = None if change.width is None else _width(change)
     if (net := find_net(board, change.target)) and not any(t.net == net for t in board.traces):
         raise OperationError(f"{board.net_name(net)} has no traces yet")
     found = [t for t in find_copper(change, board, (Trace,), "trace") if isinstance(t, Trace)]
-    return Edit({t.id: replace(t, width=width) for t in found})
+    if width is not None:
+        return Edit({t.id: replace(t, width=width) for t in found})
+    # Without a width, the program chooses the one that suits each net.
+    best = {n: best_width(board, n) for n in {t.net for t in found if t.net}}
+    thin = [t for t in found if t.net and t.width < best[t.net]]
+    if not thin:
+        raise OperationError("These traces are as wide as is usual for their nets already")
+    obstacles = ObstacleMap(board)
+    changes: Changes = {}
+    for trace in thin:
+        wide = replace(trace, width=best[trace.net or ""])
+        if not any(
+            find(shape, (wide.layer,), wide.net)
+            for shape in path_shapes((wide.start, wide.end), wide.width)
+            for find in (obstacles.blocking, obstacles.crowding)
+        ):
+            changes[wide.id] = wide
+    if not changes:
+        raise OperationError("There is no room for wider traces. Move parts or other traces to make room")
+    nets = {t.net for t in thin if t.id in changes and t.net}
+    said = sorted((f"{board.net_name(n)} {best[n] / 1e6:g} mm" for n in nets), key=natural_key)
+    return Edit(changes, {}, f"Make traces as wide as suits their nets: {', '.join(said)}")
 
 
 def _trace_layer(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
@@ -374,14 +399,32 @@ def _add_trace(change: Change, board: Board, _sheet: Schematic, _follow: bool) -
     points = _corners(change, board)
     if len(points) < 2:
         raise OperationError("A trace needs at least two points")
-    wanted = board.net_limits(net).trace_width or board.rules.limits.trace_width
-    width = wanted if change.width is None else _width(change)
+    width = usual_width(board, net) if change.width is None else _width(change)
     layer = layer_in(change.value) or Layer.TOP
+    points = _at_45(board, points, width, layer, net)
     traces = [Trace(new_id("trc"), layer, a, b, width, net) for a, b in zip(points, points[1:], strict=False) if a != b]
     if not traces:
         raise OperationError("The points of the trace are all the same")
     text = f"Draw a trace of {board.net_name(net)}, {width / 1e6:g} mm wide, on the {layer.value} layer"
     return Edit({t.id: t for t in traces}, {}, text)
+
+
+def _at_45(board: Board, points: list[Point], width: int, layer: Layer, net: str) -> list[Point]:
+    """The same line with a 45° corner in each piece that would run at an odd angle, on the side that is free."""
+    obstacles = ObstacleMap(board)
+    line = points[:1]
+    for a, b in zip(points, points[1:], strict=False):
+
+        def trouble(way: list[Point], line: list[Point] = line) -> tuple[bool, bool, bool]:
+            shapes = path_shapes(way, width)
+            return (
+                any(obstacles.blocking(s, (layer,), net) for s in shapes),
+                any(obstacles.crowding(s, (layer,), net) for s in shapes),
+                len(line) > 1 and len(way) > 1 and is_sharp(line[-2], way[0], way[1]),
+            )
+
+        line += min((corner_path(a, b, CornerMode.DIAGONAL, swap) for swap in (False, True)), key=trouble)[1:]
+    return line
 
 
 def _via_size(change: Change, old: tuple[int, int]) -> tuple[int, int]:

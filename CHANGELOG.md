@@ -12,7 +12,39 @@ Draw your own parts and keep them in your own library.
 - When you change a part that the open design uses, the program asks whether to update it there. It names the wires whose connections changed, and **Ctrl+Z** takes the update back
 - A project keeps a copy of the parts it uses, so it opens on other computers and stays as it is when you change or delete a part in your library
 - **Library** menu: new symbol, new footprint, edit the selected part (**Ctrl+Shift+L**), import and export. Importing adds parts and never replaces yours
-- Versions 2.7 and 2.8 open projects of this version, but lose own footprints that only the schematic uses
+
+## 2.11.0
+
+The assistant learns from what you do with its proposals.
+
+- **It notices what became of every proposal**: what you applied, left out, undid, or corrected by hand later. When you correct the same thing twice, such as the footprint of resistors, it keeps to your choice from then on. After the first time it offers to make it a rule at once
+- It learns footprints for each kind of part, widths of ground, supply and signal traces, sizes of vias, clearance and layer of zones, and where names are printed
+- Kinds of changes that you seldom keep are proposed less, and mistakes that a model made more than once are named to it before it answers. When you change your habits, it follows
+- **Assistant > What the assistant remembers** shows what was learned and why. Each entry can be switched off or deleted, and learning can be switched off as a whole. The chat says when something new was learned
+- What was learned holds for all projects and all AI services. It stays on your computer until you ask something, and names no part, net or project
+- Within a conversation, the assistant also hears when you undo or correct its last changes later
+
+## 2.10.1
+
+Better widths and angles for the traces that the program draws.
+
+- **Fix**, **Fix all**, **Route missing connections** and the assistant choose a width that suits each net. A width that you set for a net or its class comes first, then the width that the net has already. Without either, supplies and ground such as GND, VCC or +5V get 0.5 mm, and signals 0.25 mm. The preview names the widths
+- A trace is narrower next to a pad that is smaller than itself. Where a wide supply trace does not fit all the way, it is wide wherever there is room
+- **Traces run at 45° steps.** Pieces at odd angles near pads are gone, and corners of 90° or sharper are cut off. Only where a connection would not fit otherwise does a piece keep another angle
+- Fixing a trace that is too thin first tries the width that suits the net, and then the least that the rules allow. A net that is routed again keeps its width
+- **Tidy traces** also replaces odd angles and sharp corners of existing traces
+- The assistant can widen thin supply traces without being told a width, and traces that it draws turn at 45°
+
+## 2.10.0
+
+Traces that belong together get the same length.
+
+- **Groups of equal length**: select the traces of a data bus or of another set of signals, right-click and choose **Equal length > New group**, or use the new **Lengths** panel. It shows how long the traces of every net are, and how much is missing
+- **Match lengths** adds waves to the shorter traces until all are as long as the longest one, or as long as you say. The waves have 45° corners, keep every distance of the design rules and are shown before anything changes. Where there is no room, it says how much is missing
+- **Remove waves** draws the traces straight again. Matching once more replaces the old waves, so they do not pile up
+- A new design rule reports traces of a group that are not equally long, and **Fix all** repairs them
+- The length runs along the middle of the traces from pad to pad and includes the way through vias. On a net with more than two pads, the two that are farthest from each other count
+- Projects are saved in file format 7. Older projects still open
 
 ## 2.8.0
 

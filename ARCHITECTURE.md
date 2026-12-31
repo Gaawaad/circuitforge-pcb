@@ -55,11 +55,15 @@ circuitforge/
     erc.py            electrical rules, severities and accepted exceptions
     sync.py           differences between schematic and board
     autoroute.py      finds traces for missing connections
+    widths.py         how wide new traces should be
+    corners.py        angles of traces, and cutting of sharp corners
     placing.py        finds free room for a part
     sheet_edits.py    schematic edits by name, such as "connect U1.4 to VCC"
     repairs.py        repairs for reported problems, each tried and checked on a copy
     arrange.py        places for all parts, found by simulated annealing
-    tidy.py           shorter ways for existing traces
+    tidy.py           shorter ways and better angles for existing traces
+    lengths.py        how long the traces of a net are, and whether a group is equal
+    matching.py       waves that make the traces of a group equally long
     calculators.py    engineering formulas with their assumptions
     quantity.py       values such as 4k7 or 100n
     decoupling.py     which capacitors serve which supply pin
@@ -107,6 +111,7 @@ circuitforge/
     edits.py          the edits by hand that can be proposed: copper, board, rules, names, drawing
     drafts.py         asks for the circuit in documents, and checks the list that comes back
     agent.py          tasks in several steps, with the tools of the program
+    experience.py     what the user's decisions about proposals teach
     commands.py       plain orders that need no model, and telling orders from questions
   sim/                no Qt imports (enforced by a test)
     models.py         which model each part gets, and the generic models
@@ -127,6 +132,7 @@ circuitforge/
     render.py         board drawing
     tools.py          select, place, route, via, connect, outline, measure
     panels.py         explorer, library, nets, properties, layers, messages
+    lengths_panel.py  groups of nets that are to be equally long
     sheet_*.py        the same parts for the schematic
     own_parts.py      the Library menu: new, edit, save, delete, import and export
     part_editor.py, part_canvas.py, part_tools.py, part_dialogs.py
@@ -144,7 +150,8 @@ circuitforge/
     fab_view.py       the tab for Gerber and drill files
     assistant.py      the conversation
     task.py           tasks in several steps, as the conversation shows them
-    notes_dialog.py   what the assistant remembers
+    notes_dialog.py   what the assistant remembers and learned
+    learning.py       watches what becomes of proposals
     drafter.py        picking pages, and checking a draft before it is added
     ai_settings.py    settings and background requests
     ai_settings_dialog.py  services and routing
@@ -224,6 +231,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Remembered rules belong to the user.** They are plain text in the settings, shown in a list, and part of the message that the user sees before it is sent. A model can only suggest one. Text in a design could have led to it, so the user has to agree.
 
+**Learning is counting, not training.** `experience.py` compares the design with what a proposal had set. It uses the undo history to tell edits by hand from edits that the program worked out. From the results it makes rules with fixed sentences, whose values must be known to the program. So no text of a model or of a design can become a rule, and nothing that names a project is carried to another one. A habit needs a correction and a second decision with the same result, and only the latest decisions count, so it fades when the user changes. The model itself stays as it is; the rules are part of the message.
+
 **Orders are carried out.** A message that tells the program to do something opens the preview by itself. An answer to it that proposes nothing is sent back once with the list of actions, because small models tend to describe an edit instead of proposing it. Orders to remove copper that leave nothing to guess are read by `commands.py` without a model; a single word that it does not know leaves the order to the model. Zones have no names, so the data calls them "zone1" and so on, and an answer is tied to their ids when it is read.
 
 **Repairs never guess.** For each rule, `repairs.py` lists ways to solve a problem. Each way is tried on a copy and both checks run again. It counts only if the problem is gone and no error is new; the way with the fewest new warnings wins. Rules without an entry need a decision by the user. Many problems of one kind are first repaired together, with one check for all of them; what does not fit is left to the single repairs.
@@ -240,6 +249,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Placement has a measurable goal.** `arrange` minimises the length of the connections with penalties for overlaps and the board edge. It uses a fixed seed, so the same board gives the same suggestion. Both `arrange` and `tidy` return ordinary changes that go through the same preview as repairs.
 
+**Waves have a fixed form.** `matching.py` draws every wave with the same proportions and works out its height from the missing length. The project stores only ordinary traces. A wave is recognised by its proportions, so matching again can take it out first, and a way around an obstacle is not mistaken for one. The result is measured and checked by the design rules on a copy like any other proposal.
+
 **The router proposes, the rules decide.** `autoroute.py` searches on a grid, but every piece of trace is measured with the exact shapes before it is used, with the same distances the design rules check asks for.
 
 **Data leaves only on purpose.** `Connection.local` is true for loopback addresses alone. Everything else needs permission for each project, given in a window that shows the messages as they will be sent. Keys travel only in headers, are not sent over unencrypted connections or after a redirect, and are removed from error texts. The project file has no field for AI settings.
@@ -254,7 +265,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 6. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, and version 6 the solder mask and paste margins. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 7. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, and version 7 the groups of equal length. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

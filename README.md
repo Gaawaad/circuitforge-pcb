@@ -56,6 +56,10 @@ The pictures show the example that comes with the program, sample files made for
 
 *The simulation with ngspice.*
 
+![A data bus whose shorter traces have waves](docs/screenshot-lengths.png)
+
+*Traces of a data bus, made equally long with waves.*
+
 ![Gerber and drill files in their own tab](docs/screenshot-gerber.png)
 
 *Gerber and drill files of any program, layer by layer.*
@@ -67,6 +71,10 @@ The pictures show the example that comes with the program, sample files made for
 ![The assistant works on a task in steps](docs/screenshot-task.png)
 
 *A task in steps: a plan, a simulation, a change on a copy, and the same simulation again. The numbers come from ngspice. The words are a made-up sample, not the output of a real model.*
+
+<img src="docs/screenshot-learned.png" alt="What the assistant remembers and learned" width="480">
+
+*What the assistant learned from corrections, beside the user's own rules. Every entry can be switched off or deleted.*
 
 ![The assistant beside the board](docs/screenshot-assistant.png)
 
@@ -108,18 +116,19 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Board | Rectangular and polygon outlines, with corners that can be dragged, typed, added and removed |
 | Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
-| Routing | 45°, 90° and free corners, two copper layers, vias while routing, width selection, prevention of short circuits, a warning where a trace comes too close |
+| Routing | 45°, 90° and free corners, two copper layers, vias while routing, width selection, prevention of short circuits, automatic routes with 45° corners and a width that suits the net, a warning where a trace comes too close |
+| Equal lengths | Groups of nets, such as a data bus, whose traces get the same length: the length of every net in view, waves with 45° corners for the shorter ones, a tolerance or a fixed length for each group |
 | Copper zones | Zones of any shape or over the whole board, own clearance, thermal spokes or solid joints, priorities, islands removed or kept; filled again after every edit |
-| Design rules | 30 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
+| Design rules | 31 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
 | Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on both layers, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made. The search runs beside your work, with live progress for every problem |
 | Simulation | Operating point, DC sweep, AC response and behaviour over time with ngspice; probes in the schematic, plots with markers, tables of voltages, currents and power; generic models for common parts or SPICE models of your own; explanations when a circuit cannot be calculated ([more](docs/simulation.md)) |
 | Calculators | Trace width, voltage drop, vias, heat, voltage divider, LED resistor, RC filter and decoupling, each with its formula, assumptions and limits; a look at the capacitors of every supply pin ([more](docs/calculators.md)) |
-| Placement and tidying | Suggested places for all or selected parts, and shorter ways for existing traces; shown with their effect on the rule checks before anything changes |
+| Placement and tidying | Suggested places for all or selected parts, and shorter ways with clean 45° corners for existing traces; shown with their effect on the rule checks before anything changes |
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
 | Circuits from documents (optional, with an AI service) | A draft of the schematic from a PDF, a picture, a Word file or notes, checked by you beside its source before it is added |
-| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve; work in several steps with the calculators, the simulation and the rule checks; a list of your preferences and corrections that it keeps to |
+| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve; work in several steps with the calculators, the simulation and the rule checks; a list of your preferences and corrections that it keeps to; rules that it learns from the proposals you keep, change, undo or leave out |
 | Reports | The check results as a web page or a CSV table |
 | Editing | Undo and redo, multi-selection, a selection filter by kind of object and board side, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
 | View | Zoom, pan, fit, grid and snapping, mm and mil, measuring, layer visibility and colours, dark and light themes |
@@ -137,6 +146,7 @@ Press **F2** in the application for all shortcuts.
 - When a proposed change does not work, the result of trying it is sent back once so that the model can correct itself. A request that is too large is sent again with less data.
 - When the assistant works in steps, every step sends the design with the changes tried so far, and the results of checks, calculations and simulations. The window at the start says so, and the same services get it.
 - What the assistant remembers is stored in the settings of the program, not in the project, and goes along with every question.
+- What it learns from your decisions is kept in the same place, on your computer. It consists of fixed sentences of the program, such as "For the symbol Resistor, use the footprint R_0805". They name no part, net or project. You can read, switch off and delete each one, or switch learning off.
 - With Ollama on your own computer, nothing leaves it. **Never send design data to other computers** makes sure of that.
 - Services have their own terms, limits and prices. On Google Gemini's unpaid tier, Google may use what you send to improve its products and people may read it (terms read on 2026-12-30). The settings say for each service whether its terms allow training with your data, as read on 2026-12-31. Check them yourself before you send something confidential.
 - Limits come from the services where they report them (Groq, Mistral, OpenRouter, and Google once a limit is reached). For Cloudflare and for limits you enter yourself, the program counts, so use elsewhere is not included. Z.ai and NVIDIA do not publish theirs.
@@ -150,7 +160,8 @@ Press **F2** in the application for all shortcuts.
 - A draft holds 150 parts at most, and takes one circuit at a time. Old Word files (`.doc`) have to be saved as `.docx` or PDF first.
 - The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
-- Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals. One run stops after 45 seconds; run it again for the rest.
+- Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals: it makes supplies and ground 0.5 mm wide, going by their names, unless the design rules say otherwise. One run stops after 45 seconds; run it again for the rest.
+- **Match lengths** makes traces equally long, which is not always equally fast: signals travel at a slightly different speed on outer and inner layers. It adds waves but does not move other copper to make room for them. Differential pairs are not supported.
 - The assistant can only add parts from the library, your own parts included. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 
