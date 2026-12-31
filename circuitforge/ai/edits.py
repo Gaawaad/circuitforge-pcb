@@ -13,12 +13,14 @@ from enum import StrEnum
 
 from ..core import ops, rule_ops, sheet_ops
 from ..core.corners import is_sharp
-from ..core.geometry import Point, bbox_of, dist, segment_distance
+from ..core.edge import circle
+from ..core.geometry import Point, bbox_of, dist, point_in_polygon, segment_distance
 from ..core.library import footprint_library
 from ..core.model import (
     Board,
     Changes,
     Component,
+    Cutout,
     Islands,
     LabelPlace,
     Layer,
@@ -498,17 +500,70 @@ def _outline(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> 
     if change.points:
         points = _corners(change, board)
     elif settings:
-        if extra := [k for k in settings if k not in ("width", "height")]:
-            raise _unknown(extra[0], ("width", "height"))
+        if extra := [k for k in settings if k not in ("width", "height", "radius")]:
+            raise _unknown(extra[0], ("width", "height", "radius"))
+        old = board.outline
+        if old and "width" not in settings and "height" not in settings:
+            radius = _length(settings["radius"])
+            text = f"Round the corners of the board, radius {radius / 1e6:g} mm" if radius else "Make the corners sharp"
+            return Edit(ops.round_corners(board, old.id, radius), {}, text)
         x0, y0, x1, y1 = bbox_of(board.outline.points) if board.outline else (0, 0, 0, 0)
         w = _length(settings["width"]) if "width" in settings else x1 - x0
         h = _length(settings["height"]) if "height" in settings else y1 - y0
         points = list(ops.rectangle((x0, y0), (x0 + w, y0 + h)))
     else:
         raise OperationError("The new corners, or the width and height, are missing")
-    changes = ops.set_outline(points)
+    radius = _length(settings["radius"]) if "radius" in settings else 0
     x0, y0, x1, y1 = bbox_of(points)
-    return Edit(changes, {}, f"Make the board {(x1 - x0) / 1e6:g} × {(y1 - y0) / 1e6:g} mm")
+    if (old := board.outline) and old.is_rectangle and not change.points and "radius" not in settings:
+        changes = ops.resize(board, old.id, x1 - x0, y1 - y0)  # the corners stay as round as they are
+    else:
+        changes = ops.set_outline(points, (radius,) * len(points))
+    corners = f", corners with a radius of {radius / 1e6:g} mm" if radius else ""
+    return Edit(changes, {}, f"Make the board {(x1 - x0) / 1e6:g} × {(y1 - y0) / 1e6:g} mm{corners}")
+
+
+def _cutout(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
+    settings = _keys(_settings(change))
+    allowed = ("width", "height", "radius", "diameter")
+    if extra := [k for k in settings if k not in allowed]:
+        raise _unknown(extra[0], allowed)
+    radius = _length(settings["radius"]) if "radius" in settings else 0
+    if change.points:
+        points = tuple(_corners(change, board))
+        radii: tuple[int, ...] = (radius,) * len(points)
+    elif change.x is None or change.y is None:
+        raise OperationError("The middle of the cut-out is missing")
+    elif "diameter" in settings:
+        points, radii = circle(_point(change.x, change.y), _length(settings["diameter"]) // 2)
+    elif "width" in settings and "height" in settings:
+        (x, y), w, h = _point(change.x, change.y), _length(settings["width"]), _length(settings["height"])
+        points = ops.rectangle((x - w // 2, y - h // 2), (x - w // 2 + w, y - h // 2 + h))
+        radii = (radius,) * 4
+    else:
+        raise OperationError("The width and height, the diameter, or the corners of the cut-out are missing")
+    key, changes = ops.add_cutout(points, radii)
+    made = changes[key]
+    assert isinstance(made, Cutout)
+    if (rim := board.rim) and not all(point_in_polygon(p, rim.outer) for p in made.points):
+        raise OperationError("The cut-out has to be inside the board")
+    x0, y0, x1, y1 = bbox_of(made.points)
+    size = f"{(x1 - x0) / 1e6:g} × {(y1 - y0) / 1e6:g} mm"
+    return Edit(changes, {}, f"Cut {size} out of the board at {(x0 + x1) / 2e6:g}, {(y0 + y1) / 2e6:g} mm")
+
+
+def _remove_cutouts(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
+    found = board.cutouts
+    if change.x is not None and change.y is not None:
+        at = _point(change.x, change.y)
+        found = [c for c in found if point_in_polygon(at, c.points)]
+    elif change.target.casefold() not in EVERY and len(found) > 1:
+        raise OperationError("Say which cut-out, by a place in it, or all of them")
+    if not found:
+        raise OperationError("There is no such cut-out")
+    return Edit(
+        {c.id: None for c in found}, {}, "Remove a cut-out" if len(found) == 1 else f"Remove {len(found)} cut-outs"
+    )
 
 
 def _board_part(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
@@ -723,6 +778,8 @@ EDITS: dict[str, Work] = {
     "set_copper_net": _copper_net,
     "remove_selected": _remove_selected,
     "set_board_outline": _outline,
+    "add_cutout": _cutout,
+    "remove_cutouts": _remove_cutouts,
     "add_board_part": _board_part,
     "set_label": _label,
     "rename_part": _rename_part,

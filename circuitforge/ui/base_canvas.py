@@ -86,7 +86,7 @@ class BaseCanvas(QWidget):
         """Select what a selection box found."""
         self.model.select(self.model.selection | ids if add else ids)
 
-    def corner_at(self, screen: QPointF) -> Any:
+    def handle_at(self, screen: QPointF) -> Any:
         return None
 
     def deselect(self) -> None:

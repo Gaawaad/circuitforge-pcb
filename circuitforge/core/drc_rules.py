@@ -105,7 +105,7 @@ RULES = {
             "outside-board",
             "Object crosses the board edge",
             E,
-            "Anything beyond the outline is cut off. Move it inside, or change the outline.",
+            "Anything beyond the outline or over a cut-out is cut off. Move it, or change the edge.",
         ),
         Rule(
             "body-overlap",
@@ -170,6 +170,13 @@ RULES = {
             "Board outline is not usable",
             E,
             "It must be a single closed shape whose sides do not cross.",
+        ),
+        Rule(
+            "cutout-invalid",
+            "Cut-out is not usable",
+            E,
+            "A cut-out is a closed shape inside the board that touches neither the board edge nor another cut-out. "
+            "Move it, change its shape, or delete it.",
         ),
         Rule(
             "courtyard-overlap",

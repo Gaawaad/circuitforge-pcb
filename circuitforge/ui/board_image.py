@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QTransform
 from ..core.fabrication import Fab, LayerArt, holes, layer_art
 from ..core.geometry import BBox
 from ..core.model import Board, Layer
-from .render import NM, piece_path, polygon, shape_path
+from .render import NM, edge_path, piece_path, shape_path
 
 #: mask, copper under the mask, silkscreen
 FINISHES = {
@@ -52,9 +52,9 @@ def board_image(board: Board, side: Layer, box: BBox, finest: float = 40.0) -> Q
     mask = layer_art(board, Fab.TOP_MASK if top else Fab.BOTTOM_MASK)
     silk = layer_art(board, Fab.TOP_SILK if top else Fab.BOTTOM_SILK)
     colors = [QColor(c) for c in FINISHES.get(board.output.mask_color, FINISHES["green"])]
-    outline = QPainterPath()
-    outline.addPolygon(polygon(board.outline.points))
-    outline.closeSubpath()
+    outline = edge_path(board.outline)
+    for cutout in board.cutouts:
+        outline = outline.subtracted(edge_path(cutout))
 
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)

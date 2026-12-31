@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
-from .geometry import Point, Shape, bbox_of
+from .geometry import Point, Shape, bbox_of, edges
 from .model import Board, Component, Layer, PadDef, PadKind
 from .ops import OperationError
 from .zones import Piece, fill_board
@@ -147,9 +147,9 @@ def layer_art(board: Board, fab: Fab) -> LayerArt:
     if fab is Fab.PROFILE:
         if board.outline is None:
             raise OperationError("Draw the board outline first")
-        points = board.outline.points
-        for a, b in zip(points, points[1:] + points[:1], strict=True):
-            art.items.append(Item(Shape((a, b), PROFILE_WIDTH // 2), "Profile"))
+        for shape in (board.outline, *board.cutouts):
+            for side in edges(shape.points):
+                art.items.append(Item(Shape(side, PROFILE_WIDTH // 2), "Profile"))
         return art
     assert fab.side
     kind = fab.file_name.split("_")[1]

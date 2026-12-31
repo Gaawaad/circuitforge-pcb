@@ -52,22 +52,24 @@ class PartSelectTool(SelectTool):
     def _moved(self, dx: int, dy: int) -> pm.ItemChanges:
         return pm.move(self.model.design, self.model.selection, dx, dy)
 
-    def _corner_changes(self, e: ToolEvent) -> pm.ItemChanges:
-        assert isinstance(self.shape, DrawItem)
+    def _pulled(self, e: ToolEvent) -> DrawItem:
+        assert isinstance(self.shape, DrawItem) and self.handle
+        i = self.handle.index
         points = list(self.shape.points)
         closed = len(points) > 2 and points[0] == points[-1]
-        points[self.corner] = self.canvas.to_grid(e.raw)
-        if closed and self.corner in (0, len(points) - 1):
-            points[0] = points[-1] = points[self.corner]
-        return {self.shape.id: replace(self.shape, points=tuple(points))}
+        points[i] = self.canvas.to_grid(e.raw)
+        if closed and i in (0, len(points) - 1):
+            points[0] = points[-1] = points[i]
+        return replace(self.shape, points=tuple(points))
 
     def release(self, e: ToolEvent) -> None:
-        if self.mode != "corner":
+        if self.mode != "handle":
             super().release(e)
             return
         self.mode, self.preview = "", {}
         if self.start and (e.screen - self.start.screen).manhattanLength() >= 5:
-            self.model.run("Move corner", self._corner_changes(e))
+            changed = self._pulled(e)
+            self.model.run("Move corner", {changed.id: changed})
         self.start = None
 
     def double_click(self, e: ToolEvent) -> None:

@@ -326,6 +326,12 @@ def test_unconnected_pads(b):
     assert "R1.2" in issue.text and "R2.1" in issue.text and set(issue.objects) == {r1, r2}
 
 
+def test_a_cutout_that_reaches_the_edge_is_reported():
+    bench = Bench()
+    bench.do(ops.add_cutout(ops.rectangle((mm(35), mm(5)), (mm(45), mm(9))))[1])
+    assert "cutout-invalid" in {i.code for i in run_drc(bench.board).issues}
+
+
 def test_every_rule_has_a_test_and_every_issue_is_complete():
     source = Path(__file__).read_text(encoding="utf-8")
     source += Path(__file__).with_name("test_zones.py").read_text(encoding="utf-8")

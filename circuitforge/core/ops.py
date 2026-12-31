@@ -12,6 +12,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import replace
 
 from .connectivity import copper_items, touching_pairs
+from .edge import Radii, problem_of, rounded
 from .geometry import Point, bbox_of, normalize_angle, polygon_problem, rotate_about
 from .model import (
     INNER_LAYERS,
@@ -19,6 +20,7 @@ from .model import (
     Board,
     Changes,
     Component,
+    Cutout,
     FootprintDef,
     LabelPlace,
     Layer,
@@ -85,12 +87,14 @@ def set_reference(board: Board, comp_id: str, ref: str) -> Changes:
 # -- transforming --------------------------------------------------------------
 
 
-def _moved(obj: object, move) -> Component | Trace | Via | Outline | Zone | None:
+def _moved(obj: object, move) -> Component | Trace | Via | Outline | Cutout | Zone | None:
     if isinstance(obj, (Component, Via)):
         return replace(obj, position=move(obj.position))
     if isinstance(obj, Trace):
         return replace(obj, start=move(obj.start), end=move(obj.end))
-    if isinstance(obj, (Outline, Zone)):
+    if isinstance(obj, (Outline, Cutout)):
+        return replace(obj, corners=tuple(move(p) for p in obj.corners))
+    if isinstance(obj, Zone):
         return replace(obj, points=tuple(move(p) for p in obj.points))
     return None
 
@@ -159,7 +163,7 @@ def pivot(board: Board, ids: Iterable[str]) -> Point | None:
             points.append(obj.position)
         elif isinstance(obj, Trace):
             points += [obj.start, obj.end]
-        elif isinstance(obj, (Outline, Zone)):
+        elif isinstance(obj, (Outline, Cutout, Zone)):
             points += obj.points
     if not points:
         return None
@@ -230,6 +234,8 @@ def duplicate(board: Board, ids: Iterable[str], dx: int, dy: int) -> Changes:
             new = replace(new, id=new_id("via"))
         elif isinstance(new, Zone):
             new = replace(new, id=new_id("zon"))
+        elif isinstance(new, Cutout):
+            new = replace(new, id=new_id("cut"))
         else:
             continue
         changes[new.id] = new
@@ -242,26 +248,83 @@ def delete(board: Board, ids: Iterable[str]) -> Changes:
         obj = board.objects.get(key)
         if isinstance(obj, Net):
             changes.update(delete_net(board, key))
-        elif isinstance(obj, (Component, Trace, Via, Outline, Zone)):
+        elif isinstance(obj, (Component, Trace, Via, Outline, Cutout, Zone)):
             changes[key] = None
     return changes
 
 
-# -- board outline -------------------------------------------------------------
+# -- board outline and cut-outs ------------------------------------------------
 
 
-def set_outline(points: Iterable[Point]) -> Changes:
-    polygon = tuple(points)
-    problem = polygon_problem(polygon)
-    if problem:
-        raise OperationError(f"This is not a usable board outline: {problem}")
-    outline = Outline(polygon)
+def _usable_edge(points: Iterable[Point], radii: Iterable[int], what: str) -> tuple[tuple[Point, ...], Radii]:
+    corners, sizes = tuple(points), tuple(radii)
+    if sizes and len(sizes) != len(corners):
+        raise OperationError("Every corner needs a radius")
+    if any(r < 0 for r in sizes):
+        raise OperationError("A radius cannot be negative")
+    if not any(sizes):
+        sizes = ()
+    if problem := polygon_problem(corners) or problem_of(rounded(corners, sizes)):
+        raise OperationError(f"This is not a usable {what}: {problem}")
+    return corners, sizes
+
+
+def set_outline(points: Iterable[Point], radii: Iterable[int] = ()) -> Changes:
+    outline = Outline(*_usable_edge(points, radii, "board outline"))
     return {outline.id: outline}
+
+
+def add_cutout(points: Iterable[Point], radii: Iterable[int] = ()) -> tuple[str, Changes]:
+    cutout = Cutout(new_id("cut"), *_usable_edge(points, radii, "cut-out"))
+    return cutout.id, {cutout.id: cutout}
 
 
 def rectangle(a: Point, b: Point) -> tuple[Point, ...]:
     x0, y0, x1, y1 = bbox_of((a, b))
     return ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+
+
+def set_corners(board: Board, key: str, points: Iterable[Point], radii: Iterable[int] | None = None) -> Changes:
+    """New corners for the outline, a cut-out or a zone. Without ``radii`` the corners stay as round as they are."""
+    shape, corners = board.objects[key], tuple(points)
+    if isinstance(shape, Zone):
+        return {key: replace(shape, points=_usable_zone(corners))}
+    assert isinstance(shape, (Outline, Cutout))
+    if radii is None:
+        radii = shape.radii if len(corners) == len(shape.corners) else ()
+    what = "board outline" if isinstance(shape, Outline) else "cut-out"
+    corners, sizes = _usable_edge(corners, radii, what)
+    return {key: replace(shape, corners=corners, radii=sizes)}
+
+
+def round_corners(board: Board, key: str, radius: int, which: Collection[int] | None = None) -> Changes:
+    """Make all corners of the outline or a cut-out this round, or only some. A radius of zero makes them sharp."""
+    shape = board.objects[key]
+    assert isinstance(shape, (Outline, Cutout))
+    radii = [radius if which is None or i in which else r for i, r in enumerate(shape.radius_list)]
+    return set_corners(board, key, shape.corners, radii)
+
+
+def resize(board: Board, key: str, width: int, height: int) -> Changes:
+    """Another size for the outline or a cut-out. The lower left stays, and ends that are half circles stay so."""
+    shape = board.objects[key]
+    assert isinstance(shape, (Outline, Cutout))
+    x0, y0, x1, y1 = bbox_of(shape.corners)
+    w, h = max(1, x1 - x0), max(1, y1 - y0)
+    corners = [(x0 + round((x - x0) * width / w), y0 + round((y - y0) * height / h)) for x, y in shape.corners]
+    full = shape.is_rectangle and shape.radii and 2 * min(shape.radii) >= min(w, h) - 1
+    return set_corners(board, key, corners, (min(width, height) // 2,) * 4 if full else shape.radii)
+
+
+def outline_around(board: Board, margin: int, grid: int = 1) -> tuple[Point, ...]:
+    """The corners of a rectangle around all parts and copper."""
+    ids = [o.id for o in board.objects.values() if isinstance(o, (Component, Trace, Via))]
+    box = board.bbox(ids) if ids else None
+    if box is None:
+        raise OperationError("There are no parts on the board yet")
+    x0, y0 = ((v - margin) // grid * grid for v in box[:2])
+    x1, y1 = (-(-(v + margin) // grid) * grid for v in box[2:])
+    return rectangle((x0, y0), (x1, y1))
 
 
 # -- copper zones --------------------------------------------------------------
@@ -279,20 +342,12 @@ def add_zone(points: Iterable[Point], layer: Layer, net: str | None) -> tuple[st
     return zone.id, {zone.id: zone}
 
 
-def set_corners(board: Board, key: str, points: Iterable[Point]) -> Changes:
-    """New corners for the outline or a zone."""
-    zone = board.objects[key]
-    if isinstance(zone, Zone):
-        return {key: replace(zone, points=_usable_zone(points))}
-    return set_outline(points)
-
-
 def board_zone(board: Board, layer: Layer, net: str | None) -> tuple[str, Changes]:
     """A zone over the whole board, as for a ground plane."""
     outline = board.outline
     if outline is None:
         raise OperationError("Draw the board outline first")
-    return add_zone(outline.points, layer, net)
+    return add_zone(outline.corners, layer, net)
 
 
 # -- nets ----------------------------------------------------------------------
