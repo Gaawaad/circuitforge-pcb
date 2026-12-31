@@ -5,7 +5,8 @@ a line to :data:`IMPORTERS`. The menu, the file dialog, **Open**, the command
 line and the report take everything from here.
 
 Files are told apart by their content. Names only choose what a dialog shows,
-because several programs share extensions such as ``.brd`` and ``.sch``.
+because several programs share extensions such as ``.brd`` and ``.sch``. Files of
+programs that are not here yet are named by :mod:`recognise`.
 """
 
 from __future__ import annotations
@@ -36,27 +37,6 @@ IMPORTERS: tuple[Importer, ...] = (
     Importer("Proteus 8", (proteus.SUFFIX,), proteus.is_proteus, proteus_import.load),
 )
 
-_OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
-
 
 def find_importer(path: Path) -> Importer | None:
     return next((i for i in IMPORTERS if i.recognises(path)), None)
-
-
-def known_program(path: Path) -> str | None:
-    """The program that made a file which CircuitForge knows but cannot open yet."""
-    try:
-        with path.open("rb") as file:
-            start = file.read(400)
-    except OSError:
-        return None
-    suffix = path.suffix.lower()
-    if start.lstrip().startswith((b"(kicad_pcb", b"(kicad_sch", b"(kicad_symbol_lib")) or suffix == ".kicad_pro":
-        return "KiCad"
-    if (start.startswith(_OLE) and suffix in (".pcbdoc", ".schdoc")) or suffix == ".prjpcb":
-        return "Altium Designer"
-    if b"<eagle" in start:
-        return "EAGLE"
-    if suffix in (".dsn", ".lyt") and (b"ISIS" in start or b"ARES" in start):
-        return "Proteus 7 or older"
-    return None

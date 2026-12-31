@@ -30,6 +30,7 @@ from ..core.gerber_set import looks_like_fabrication
 from ..core.imported import REPORT
 from ..core.model import BoardInfo
 from ..core.project import SUFFIX, Project, ProjectError
+from ..core.recognise import explain
 from ..core.units import Unit
 from .ai_settings import AISettings
 from .assistant import AssistantPanel
@@ -760,13 +761,11 @@ class MainWindow(QMainWindow):
             self.show_fab().open([path])
             return True
         if importer is None:
-            program = importers.known_program(path)
             able = " and ".join(i.program for i in importers.IMPORTERS)
             self._error(
                 "Import a project",
-                f"{path.name} was made by {program}. {APP_NAME} cannot open those files yet."
-                if program
-                else f"{path.name} is damaged, or not a project that {APP_NAME} can open. It opens projects of {able}.",
+                explain(path)
+                or f"{path.name} is damaged, or not a project that {APP_NAME} can open. It opens projects of {able}, and Gerber and drill files.",
             )
             return False
         if not self.confirm_discard():
@@ -804,7 +803,9 @@ class MainWindow(QMainWindow):
             ImportReportDialog(self.state.project.editor, self).show()
 
     def open_path(self, path: Path) -> bool:
-        if importers.find_importer(path) or importers.known_program(path) or looks_like_fabrication(path):
+        if path.suffix.lower() != SUFFIX and (
+            importers.find_importer(path) or looks_like_fabrication(path) or explain(path)
+        ):
             return self.import_path(path)
         if not self.confirm_discard():
             return False
