@@ -42,6 +42,8 @@ The pictures show the example that comes with the program, sample files made for
 
 *Fix all on a large board, one of KiCad's demo projects. The bar shows what is being worked on, and how many repairs are found and still to go.*
 
+*The board in this picture is the "video" demo by the [KiCad project](https://gitlab.com/kicad/code/kicad/-/tree/master/demos), licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) and shown here after its import into CircuitForge. This picture is under the same licence.*
+
 ![The simulation of the example](docs/screenshot-simulation.png)
 
 *The simulation with ngspice.*
