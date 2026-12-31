@@ -207,13 +207,13 @@ def _members(name: str, data: bytes, depth: int = 0) -> Iterator[tuple[str, byte
         return
     if data[257:262] == b"ustar" and depth < 3:
         with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-            for count, member in enumerate(tar):
+            for count, entry in enumerate(tar):
                 if count >= _MOST_FILES:
                     break
-                if member.isfile() and member.size <= _LARGEST and not _junk(member.name):
-                    content = tar.extractfile(member)
+                if entry.isfile() and entry.size <= _LARGEST and not _junk(entry.name):
+                    content = tar.extractfile(entry)
                     if content:
-                        yield from _members(member.name, content.read(), depth + 1)
+                        yield from _members(entry.name, content.read(), depth + 1)
         return
     yield name, data
 
@@ -626,7 +626,7 @@ def compare(files: FabSet, board: Board, tolerance: int = 30_000) -> Comparison:
         fab = layer.role.fab
         if fab is None or layer.drawing is None:
             continue
-        moved = [[(x + dx, y + dy) for x, y in ring] for piece in layer.pieces() for ring in piece.rings()]
+        moved: list[Ring] = [[(x + dx, y + dy) for x, y in ring] for piece in layer.pieces() for ring in piece.rings()]
         slack = tolerance
         if fab is Fab.PROFILE:
             # Only the middle of the line matters, and programs draw it with any width.

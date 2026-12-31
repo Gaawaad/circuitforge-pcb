@@ -575,6 +575,12 @@ class BoardReader:
         thickness = (self.root.get("general") or Node()).child_length("thickness", mm(1.6))
         if mm(0.1) <= thickness <= mm(10):
             board.apply({board.output.id: replace(board.output, thickness=thickness)})
+        setup = self.root.get("setup") or Node()
+        if setup.get("pad_to_mask_clearance"):
+            mask = min(mm(1), max(0, setup.child_length("pad_to_mask_clearance")))
+            paste = min(mm(1), max(0, -setup.child_length("pad_to_paste_clearance")))
+            export = replace(board.output.export, mask_margin=mask, paste_margin=paste)
+            board.apply({board.output.id: replace(board.output, export=export)})
         limits = setting(self.settings, "board", "design_settings", "rules")
         if not isinstance(limits, dict):
             return

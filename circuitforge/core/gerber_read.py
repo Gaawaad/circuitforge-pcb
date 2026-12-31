@@ -15,6 +15,7 @@ import math
 import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from . import areas
 from .areas import Ring
@@ -297,12 +298,13 @@ def _primitive(code: int, v: list[float], unit: int) -> Iterator[tuple[bool, flo
         yield bool(v[0]), turn(5), [_polygon(mm(4), max(3, min(100, int(v[1]))), 0, mm(2), mm(3))]
     elif code == 6:
         at, size = (mm(0), mm(1)), mm(2)
+        moire: list[Ring]
         for _ in range(max(0, min(100, int(v[5])))):
             if size <= 0:
                 break
             inner = size - 2 * mm(3)
-            ring = areas.minus([circle(size, at)], [circle(inner, at)] if inner > 0 else [])
-            yield True, turn(8), ring
+            moire = areas.minus([circle(size, at)], [circle(inner, at)] if inner > 0 else [])
+            yield True, turn(8), moire
             size = inner - 2 * mm(4)
         yield True, turn(8), [_box(mm(7), mm(6), *at)]
         yield True, turn(8), [_box(mm(6), mm(7), *at)]
@@ -406,7 +408,7 @@ class _Reader:
         self.marks, done = self.open.pop()
         done(made)
 
-    def _names(self) -> dict[str, str]:
+    def _names(self) -> dict[str, Any]:
         get = self.attributes.get
         pin = get(".P", ())
         return {
@@ -573,6 +575,7 @@ class _Reader:
         return self.unit
 
     def _length(self, text: str) -> int:
+        value: float
         if "." in text:
             value = float(text)
         else:
@@ -704,8 +707,8 @@ class _Reader:
                 best = (off, cx, cy, first, sweep)
         if best is None:
             return [self.at, to]
-        _, cx, cy, first, sweep = best
-        r0, r1 = math.hypot(ax - cx, ay - cy), math.hypot(to[0] - cx, to[1] - cy)
+        _, mx, my, first, sweep = best
+        r0, r1 = math.hypot(ax - mx, ay - my), math.hypot(to[0] - mx, to[1] - my)
         radius = max(r0, r1)
         if min(r0, r1) < 1:
             return [self.at, to]  # an arc without a centre: some files forget to go back to straight lines
@@ -714,7 +717,7 @@ class _Reader:
         made = [self.at]
         for k in range(1, count):
             r, t = r0 + (r1 - r0) * k / count, first + sweep * k / count
-            made.append((round(cx + r * math.cos(t)), round(cy + r * math.sin(t))))
+            made.append((round(mx + r * math.cos(t)), round(my + r * math.sin(t))))
         return [*made, to]
 
     def _flash(self, at: Point) -> None:
