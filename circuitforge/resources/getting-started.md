@@ -96,6 +96,8 @@ A trace turns red where it would touch copper of another net, and it cannot be p
 
 **Board > Route missing connections** finds traces for what is left, and **Board > Tidy traces** looks for shorter ways.
 
+Some signals have to arrive at the same time, such as the lines of a fast data bus. Select their traces, right-click and choose **Equal length > New group**. The **Lengths** panel shows how long each one is. **Match lengths** suggests waves for the shorter traces until all are equally long, and **Edit** sets a tolerance or a fixed length.
+
 ## 7. Fill the ground
 
 A copper zone fills the free space of a layer and joins every pad of its net, which saves most ground traces.

@@ -48,6 +48,10 @@ The pictures show the example that comes with the program, sample files made for
 
 *The simulation with ngspice.*
 
+![A data bus whose shorter traces have waves](docs/screenshot-lengths.png)
+
+*Traces of a data bus, made equally long with waves.*
+
 ![Gerber and drill files in their own tab](docs/screenshot-gerber.png)
 
 *Gerber and drill files of any program, layer by layer.*
@@ -104,8 +108,9 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
 | Routing | 45°, 90° and free corners, two copper layers, vias while routing, width selection, prevention of short circuits, a warning where a trace comes too close |
+| Equal lengths | Groups of nets, such as a data bus, whose traces get the same length: the length of every net in view, waves with 45° corners for the shorter ones, a tolerance or a fixed length for each group |
 | Copper zones | Zones of any shape or over the whole board, own clearance, thermal spokes or solid joints, priorities, islands removed or kept; filled again after every edit |
-| Design rules | 30 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
+| Design rules | 31 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
 | Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on both layers, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made. The search runs beside your work, with live progress for every problem |
 | Simulation | Operating point, DC sweep, AC response and behaviour over time with ngspice; probes in the schematic, plots with markers, tables of voltages, currents and power; generic models for common parts or SPICE models of your own; explanations when a circuit cannot be calculated ([more](docs/simulation.md)) |
 | Calculators | Trace width, voltage drop, vias, heat, voltage divider, LED resistor, RC filter and decoupling, each with its formula, assumptions and limits; a look at the capacitors of every supply pin ([more](docs/calculators.md)) |
@@ -147,6 +152,7 @@ Press **F2** in the application for all shortcuts.
 - The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
 - Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals. One run stops after 45 seconds; run it again for the rest.
+- **Match lengths** makes traces equally long, which is not always equally fast: signals travel at a slightly different speed on outer and inner layers. It adds waves but does not move other copper to make room for them. Differential pairs are not supported.
 - The assistant can only add parts from the built-in library. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 

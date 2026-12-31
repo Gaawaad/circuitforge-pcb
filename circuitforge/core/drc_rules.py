@@ -52,6 +52,13 @@ RULES = {
             "A loose end does nothing useful and can act as an antenna. Finish the trace or delete it.",
         ),
         Rule(
+            "length-mismatch",
+            "Traces of a group are not equally long",
+            W,
+            "Signals that belong together arrive at different times. Match the lengths in the Lengths panel, which adds "
+            "waves to the shorter traces, or allow a larger difference for the group.",
+        ),
+        Rule(
             "trace-width",
             "Trace is too narrow",
             E,

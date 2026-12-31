@@ -17,9 +17,11 @@ from ..core.autoroute import route_missing
 from ..core.checks import Issue, Severity
 from ..core.effects import Effect, check_board, compare_boards, compare_sheets
 from ..core.library import builtin_library
+from ..core.matching import match_group
 from ..core.model import Board, Changes, Component, IntegrityError, Layer, natural_key
 from ..core.ops import OperationError
 from ..core.repairs import Repair, repair, repair_all, route_nets, update_board
+from ..core.rule_ops import add_length_group
 from ..core.schematic import Schematic, Symbol
 from ..core.sheet_ops import SheetChanges
 from ..core.tidy import tidy
@@ -146,6 +148,8 @@ def _try(
             edit = _arranged(change, board, sheet, seconds, wanted)
         elif change.action == "tidy_traces":
             edit = _tidied(change, board, seconds, wanted)
+        elif change.action == "match_lengths":
+            edit = _matched(change, board, wanted)
         elif change.action in _WITHOUT_SHEET and not _in_schematic(change.target, sheet, board):
             edit = _WITHOUT_SHEET[change.action](change, board)
         elif change.action in _ON_SHEET:
@@ -256,6 +260,45 @@ def _tidied(change: Change, board: Board, seconds: float, wanted: Callable[[], b
         nets = {net}
     found = tidy(board, nets, seconds, wanted)
     return Edit(found.changes, {}, found.text)
+
+
+def _matched(change: Change, board: Board, wanted: Callable[[], bool]) -> Edit:
+    groups, target = board.rules.length_groups, change.target.strip()
+    if group := next((g for g in groups if g.name.casefold() == target.casefold()), None):
+        found = match_group(board, group, wanted)
+        return Edit(found.changes, {}, found.text)
+    if target.casefold() in EVERYTHING:
+        if not groups:
+            raise OperationError("There are no length groups yet")
+        return _all_matched(board, wanted)
+    nets = []
+    for name in target.replace(",", " ").split():
+        net = find_net(board, name)
+        if net is None:
+            raise OperationError(f"There is no length group and no net {name} on the board")
+        nets.append(net)
+    key, changes = add_length_group(board, nets, change.value or "")
+    copy = Board(dict(board.objects))
+    copy.apply(changes)
+    group = copy.rules.length_group(key)
+    assert group
+    found = match_group(copy, group, wanted)
+    return Edit(changes | found.changes, {}, found.text)
+
+
+def _all_matched(board: Board, wanted: Callable[[], bool]) -> Edit:
+    copy, texts, problems = Board(dict(board.objects)), [], []
+    for group in board.rules.length_groups:
+        try:
+            found = match_group(copy, group, wanted)
+        except OperationError as exc:
+            problems.append(str(exc))
+            continue
+        copy.apply(found.changes)
+        texts.append(f"{group.name}: {found.text}")
+    if not texts:
+        raise OperationError(". ".join(problems))
+    return Edit(_difference(board.objects, copy.objects), {}, ". ".join(texts))
 
 
 # -- edits of the board --------------------------------------------------------

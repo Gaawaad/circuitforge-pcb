@@ -41,8 +41,15 @@ REPAIRS = "These repairs were found. Nothing has been changed yet."
 ARRANGED = "This arrangement was found. Nothing has been changed yet."
 ROUTED = "These traces were found. Nothing has been changed yet."
 TIDIED = "These traces can be drawn better. Nothing has been changed yet."
+MATCHED = "These waves make the traces equally long. Nothing has been changed yet."
 #: What each of them is called in the Edit menu.
-LABELS = {REPAIRS: "Repair", ARRANGED: "Arrange parts", ROUTED: "Route", TIDIED: "Tidy traces"}
+LABELS = {
+    REPAIRS: "Repair",
+    ARRANGED: "Arrange parts",
+    ROUTED: "Route",
+    TIDIED: "Tidy traces",
+    MATCHED: "Match lengths",
+}
 AI_LABEL = "Apply AI proposal"
 #: A result that is there after this many seconds is shown at once. Later the user may be
 #: busy with something else, so the bar offers it instead of a window that opens by itself.
