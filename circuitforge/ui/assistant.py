@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
@@ -149,6 +148,31 @@ class _Input(QPlainTextEdit):
             self.panel.close_button.click()
         else:
             super().keyPressEvent(event)
+
+
+class VoiceDialog(QDialog):
+    """Says where a recording goes, before the first one."""
+
+    def __init__(self, text: str, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Voice input")
+        self.text = QLabel(text)
+        self.text.setWordWrap(True)
+        self.text.setMinimumWidth(380)
+        self.always = QCheckBox("Do not ask again for these services")
+        cancel, start = QPushButton("Cancel"), QPushButton("Start speaking")
+        cancel.clicked.connect(self.reject)
+        start.clicked.connect(self.accept)
+        start.setDefault(True)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(cancel)
+        row.addWidget(start)
+        column = QVBoxLayout(self)
+        column.setSpacing(12)
+        column.addWidget(self.text)
+        column.addWidget(self.always)
+        column.addLayout(row)
 
 
 class AssistantPanel(QWidget):
@@ -322,7 +346,6 @@ class AssistantPanel(QWidget):
         return foot
 
     def restyle(self) -> None:
-        self.setStyleSheet(chat.style(self._theme))
         for tool in self._tools:
             tool.restyle(self._theme)
         self._show_aloud()
@@ -452,21 +475,13 @@ class AssistantPanel(QWidget):
         text += " The text then appears in the chat, where you can check it before you send it."
         if training := [n for c, n in zip(hearers, names, strict=True) if self.ai.trains(c.provider)]:
             text += f"\n\nThe terms of {' and '.join(training)} allow learning from what is sent."
-        box = QMessageBox(QMessageBox.Icon.Question, "Voice input", text, parent=self.window_)
-        box.setStandardButtons(QMessageBox.StandardButton.Cancel)
-        # Made here, because Python would not hear of the end of a button that the box makes.
-        yes = QPushButton("Start speaking")
-        box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
-        always = QCheckBox("Do not ask again for these services")
-        box.setCheckBox(always)
-        chosen: list[bool] = []
-        yes.clicked.connect(lambda: chosen.append(True))
-        box.exec()
-        remember = always.isChecked()
-        box.deleteLater()
-        if not chosen:
+        dialog = VoiceDialog(text, self.window_)
+        agreed = dialog.exec() == QDialog.DialogCode.Accepted
+        always = dialog.always.isChecked()
+        dialog.deleteLater()
+        if not agreed:
             return False
-        if remember:
+        if always:
             settings.setValue("chat/hearers", " ".join(dict.fromkeys([*known, *(c.provider for c in hearers)])))
         return True
 

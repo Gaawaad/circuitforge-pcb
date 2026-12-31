@@ -152,7 +152,11 @@ class Palette:
 
 
 def apply_style(app: QApplication, theme: Theme) -> None:
-    app.setStyle("Fusion")
+    from .chat import style as chat_style
+
+    if not app.property("fusion"):  # once, because every widget is made ready again for a new style
+        app.setStyle("Fusion")
+        app.setProperty("fusion", True)
     # Windows gives panel titles a larger font than the space Qt reserves for them.
     app.setFont(app.font(), "QDockWidgetTitle")
     pal = QPalette()
@@ -177,7 +181,8 @@ def apply_style(app: QApplication, theme: Theme) -> None:
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
         pal.setColor(QPalette.ColorGroup.Disabled, role, QColor(theme.muted))
     app.setPalette(pal)
-    app.setStyleSheet(f"""
+    app.setStyleSheet(
+        f"""
         QToolBar {{ background: {theme.panel}; border: none; border-bottom: 1px solid {theme.border}; spacing: 3px; padding: 3px; }}
         QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 3px; }}
         QToolButton:hover {{ background: {theme.border}; }}
@@ -199,7 +204,9 @@ def apply_style(app: QApplication, theme: Theme) -> None:
         QLabel[role="muted"] {{ color: {theme.muted}; }}
         QLabel[role="error"] {{ color: {theme.error}; }}
         QLabel[role="heading"] {{ font-weight: 600; }}
-    """)
+    """
+        + chat_style(theme)
+    )
 
 
 # -- icons ---------------------------------------------------------------------

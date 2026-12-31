@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -348,8 +349,7 @@ class _Card(QFrame):
         theme = part.view.theme
         line = QHBoxLayout()
         line.setSpacing(8)
-        mark = _label("✓" if row.good else "!")
-        mark.setStyleSheet(f"color: {theme.success if row.good else theme.warning}; font-weight: 600;")
+        mark = _label("✓" if row.good else "!", "good" if row.good else "bad")
         line.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
         why = f' &nbsp;<i style="color:{theme.muted}">{escape(row.why)}</i>' if row.why else ""
         line.addWidget(part.words(f"{escape(row.title)}{why}"), 1)
@@ -698,10 +698,13 @@ def _text_of(widget: QWidget) -> str:
 
 
 def style(theme: Theme) -> str:
-    """The rounded look of the chat."""
+    """The rounded look of the chat, as a part of the style of the whole application.
+
+    A style of its own on the panel would be a second one to keep in step whenever the application gets a new one.
+    """
     quiet, line = theme.panel, theme.border
     said = _mix(theme.accent, theme.window, 0.26)
-    return f"""
+    rules = f"""
         #conversation, #conversation_body, Words {{ background: transparent; }}
         Words {{ color: {theme.text}; border: none; }}
         QScrollBar:vertical {{ background: transparent; width: 9px; margin: 2px; }}
@@ -713,6 +716,8 @@ def style(theme: Theme) -> str:
         #said {{ background: {said}; border-radius: 14px; border-bottom-right-radius: 4px; }}
         #step {{ background: {quiet}; border: 1px solid {line}; border-radius: 8px; }}
         QLabel[role="pill"] {{ background: {line}; color: {theme.text}; border-radius: 7px; padding: 1px 6px; }}
+        QLabel[role="good"] {{ color: {theme.success}; font-weight: 600; }}
+        QLabel[role="bad"] {{ color: {theme.warning}; font-weight: 600; }}
         QLabel[role="online"] {{ color: {theme.text}; font-weight: 600; }}
         QLabel[role="private"] {{ color: {theme.accent}; font-weight: 600; }}
         QLabel[role="greeting"] {{ font-size: 13pt; font-weight: 600; }}
@@ -734,6 +739,12 @@ def style(theme: Theme) -> str:
         QToolButton#send:hover {{ background: {_mix(theme.accent, theme.text, 0.85)}; }}
         QToolButton#send:focus {{ border: 2px solid {theme.text}; }}
     """
+    return re.sub(r"([^{}]+)(\{[^{}]*\})", lambda rule: _inside(rule[1]) + rule[2], rules)
+
+
+def _inside(selectors: str) -> str:
+    """The same selectors, for the chat only."""
+    return ", ".join(f"AssistantPanel {s.strip()}" for s in selectors.split(","))
 
 
 def _mix(one: str, other: str, share: float) -> str:

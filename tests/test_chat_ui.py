@@ -12,13 +12,13 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QPushButton
 from test_ai import KEY, change, reply, said
-from test_assistant import K, bench  # noqa: F401
+from test_assistant import NO, YES, K, bench  # noqa: F401
 from test_task_ui import say, turn
 from test_ui import app, ui  # noqa: F401
 
 from circuitforge.ai import hearing, http
 from circuitforge.ai.providers import AIError, Connection
-from circuitforge.ui import chat, voice
+from circuitforge.ui import chat, fixing, voice
 from circuitforge.ui.chat_character import Mood
 
 LEFT = Qt.MouseButton.LeftButton
@@ -31,6 +31,12 @@ def parts(bench, kind):  # noqa: F811
 def press(part, words):
     [button] = [t for t in part.findChildren(chat.Tool) if t.text() == words]
     QTest.mouseClick(button, LEFT)
+
+
+def cut_off(bench):  # noqa: F811
+    """Texts that are lower than what they hold."""
+    texts = [w for p in bench.panel.view.parts for w in p.findChildren(chat.Words) if w.isVisible()]
+    return [w.toPlainText() for w in texts if w.height() < w.document().size().height() - 1]
 
 
 # -- what a conversation looks like ---------------------------------------------
@@ -124,6 +130,27 @@ def test_long_words_wrap_and_nothing_is_cut_off(bench):  # noqa: F811
             assert words.document().idealWidth() <= words.width() + 1
             assert words.height() >= words.document().size().height() - 1
         assert part.geometry().right() < view.viewport().width()
+
+
+def test_a_whole_task_is_shown_without_cutting_anything(bench, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: YES)
+    bench.w.resize(1500, 960)
+    bench.w.show_assistant()
+    bench.use("groq")
+    say(
+        bench,
+        turn("calculate", "Size it.", target="led", done=0),
+        turn("change", "Use this.", changes=[change("set_value", "R3", value="560")]),
+        turn("finish", "The LED now gets about **12 mA** from 9 V, which is within its limits. R3 is 560 Ω.", done=2),
+    )
+    bench.panel.input.setPlainText("Pick a resistor for the LED at 9 V and change it")
+    bench.panel.work_typed()
+    bench.wait()
+    QTest.qWait(80)
+    assert not cut_off(bench)
+    bench.w.chat.pin(True)
+    QTest.qWait(80)
+    assert not cut_off(bench)
 
 
 def test_an_example_goes_into_the_message(bench):  # noqa: F811
@@ -243,23 +270,22 @@ def test_the_user_is_asked_before_a_recording_goes_out(bench, monkeypatch):  # n
     mic, shown = Microphone(monkeypatch, bench.panel), []
     from circuitforge.ui import assistant
 
-    monkeypatch.setattr(assistant.QMessageBox, "exec", lambda box: shown.append(box.text()))  # closed without a choice
+    monkeypatch.setattr(assistant.VoiceDialog, "exec", lambda d: shown.append(d.text.text()) or NO)
     bench.use("groq", "gemini")
     QTest.mouseClick(bench.panel.voice_button, LEFT)
     assert "Groq" in shown[0] and "Google Gemini allow learning" in shown[0] and not mic.running
 
-    def agree(box):
-        box.checkBox().setChecked(True)
-        [yes] = [b for b in box.findChildren(QPushButton) if b.text() == "Start speaking"]
-        yes.click()
+    def agree(dialog):
+        dialog.always.setChecked(True)
+        return YES
 
-    monkeypatch.setattr(assistant.QMessageBox, "exec", agree)
+    monkeypatch.setattr(assistant.VoiceDialog, "exec", agree)
     QTest.mouseClick(bench.panel.voice_button, LEFT)
     assert mic.running
     bench.panel._stop_hearing()
-    monkeypatch.setattr(assistant.QMessageBox, "exec", lambda _box: pytest.fail("asked again"))
+    monkeypatch.setattr(assistant.VoiceDialog, "exec", lambda _d: pytest.fail("asked again"))
     QTest.mouseClick(bench.panel.voice_button, LEFT)
-    assert mic.running and len(shown) == 1
+    assert mic.running
 
 
 def test_each_service_gets_the_recording_in_its_own_form():
