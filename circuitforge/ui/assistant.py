@@ -255,7 +255,7 @@ class AssistantPanel(QWidget):
         memory = self._tool("memory", "What the assistant remembers", self.edit_notes)
         self.clear_button = self._tool("new_chat", "New chat", self.clear)
         self.clear_button.setToolTip("Start a new conversation")
-        self.pin_button = self._tool("pin", "Pin to the side", lambda: None)
+        self.pin_button = self._tool("dock", "Pin to the side", lambda: None)
         settings = self._tool("settings", "AI settings", self.edit_settings)
         self.close_button = self._tool("close", "Close the chat", lambda: None)
         row = QHBoxLayout(head)
@@ -365,7 +365,7 @@ class AssistantPanel(QWidget):
     def pinned_now(self, on: bool) -> None:
         """Told by the window that holds the chat."""
         self.pinned = on
-        self.pin_button.name = "float" if on else "pin"
+        self.pin_button.name = "float" if on else "dock"
         self.pin_button.call("Show above the design" if on else "Pin to the side")
         self.pin_button.restyle(self._theme)
         self.close_button.setVisible(not on)  # a panel has a button of its own

@@ -443,3 +443,10 @@ def test_windows_records_or_says_why_not():
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' own voice")
 def test_windows_has_a_program_that_reads_aloud():
     assert voice._speaking_program()
+
+
+def test_the_chat_icons_share_no_name_with_the_other_icons():
+    from circuitforge.ui.chat_icons import CHAT_ICONS
+    from circuitforge.ui.theme import ICONS
+
+    assert not set(CHAT_ICONS) & set(ICONS), "The chat would show the other picture"
