@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
     QTabBar,
     QTabWidget,
     QToolBar,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .. import APP_NAME, __version__
@@ -278,7 +280,7 @@ class MainWindow(QMainWindow):
                 for workspace in self.workspaces.values():
                     stack.addWidget(getattr(workspace, key))
                 self._stacks.append((stack, key))
-                dock.setWidget(stack)
+                dock.setWidget(self._below_fix_bar(stack) if key == "messages" else stack)
             self.addDockWidget(area, dock)
             self.docks[key] = dock
         self.tabifyDockWidget(self.docks["explorer"], self.docks["nets"])
@@ -293,6 +295,15 @@ class MainWindow(QMainWindow):
         self.resizeDocks([self.docks["explorer"], self.docks["properties"]], [270, 290], Qt.Orientation.Horizontal)
         self.resizeDocks([self.docks["properties"], self.docks["layers"]], [440, 320], Qt.Orientation.Vertical)
         self.resizeDocks([self.docks["messages"]], [130], Qt.Orientation.Vertical)
+
+    def _below_fix_bar(self, stack: QWidget) -> QWidget:
+        box = QWidget()
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.fixer.bar)
+        column.addWidget(stack, 1)
+        return box
 
     def add_action(
         self,
@@ -569,6 +580,7 @@ class MainWindow(QMainWindow):
             sheet.selectionChanged,
         ):
             signal.connect(self._refresh)
+        self.fixer.connect_panels()
         for signal in (state.analysisChanged, sheet.checked):
             signal.connect(lambda: self.counts.setText("" if self.page else self.active.counts()))
         for workspace in self.workspaces.values():

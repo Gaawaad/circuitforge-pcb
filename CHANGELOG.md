@@ -15,6 +15,10 @@ Opens KiCad projects, and Gerber and drill files of any program.
 - **Large boards are quick to work on.** Moving around, zooming, pointing, dragging and routing no longer redraw the whole board for every movement of the mouse
 - The rule check of a large board runs in the background, so the window does not freeze after an edit or while a project opens. The Messages panel says when a check is still running
 - Copper zones on large boards are filled several times faster, with the same result
+- **Fixing no longer blocks the window.** A bar above the list of problems shows what is being worked on, and the list shows for every problem whether it is waiting, being worked on, repaired or not repairable, and why. You can go on editing meanwhile. Repairs that no longer fit your edits are left out
+- **Fix all works through every problem in one go**, without a time limit. **Stop** keeps what was found so far. Vias, traces and part names with the same problem are repaired together instead of one by one
+- When most vias of a board are smaller than its rules allow, the bar offers to take their sizes as the rules
+- Leaving out a repair in the preview no longer works the others out again
 - The Nets panel no longer takes seconds to fill on boards with hundreds of nets
 
 ## 2.3.0

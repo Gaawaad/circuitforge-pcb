@@ -24,6 +24,7 @@ class Theme:
     accent_text: str
     error: str
     warning: str
+    success: str
     canvas: str
     board: str
     grid: str
@@ -44,6 +45,7 @@ DARK = Theme(
     accent_text="#14171c",
     error="#ff6b6b",
     warning="#f0b429",
+    success="#5fc98b",
     canvas="#0f1217",
     board="#171d25",
     grid="#2b3340",
@@ -88,6 +90,7 @@ LIGHT = Theme(
     accent_text="#ffffff",
     error="#c62828",
     warning="#a86400",
+    success="#1f7a43",
     canvas="#dfe3e8",
     board="#fbfcfd",
     grid="#d3d9e0",

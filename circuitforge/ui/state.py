@@ -122,7 +122,7 @@ class AppState(QObject):
         self._timer.timeout.connect(self._analyse_soon)
         self._job: _Analysis | None = None
         self._slow = False
-        self._giving_way = False
+        self._busy: set[str] = set()  # what is being calculated beside the window
         self._watch = QTimer(self, interval=25)
         self._watch.timeout.connect(self._collect)
         self.open_project(self.project, None, "Untitled")
@@ -261,7 +261,7 @@ class AppState(QObject):
         self._timer.stop()
         self._job = _Analysis(self.doc, check)
         self._watch.start()
-        self._give_way(True)
+        self.give_way("analysis", True)
 
     def _drop_job(self) -> None:
         if self._job is None:
@@ -269,14 +269,22 @@ class AppState(QObject):
         pacing.cancel(self._job.thread)
         self._job = None
         self._watch.stop()
-        self._give_way(False)
+        self.give_way("analysis", False)
 
-    def _give_way(self, on: bool) -> None:
-        """Let the analysis run only while the window has nothing to do."""
+    @property
+    def giving_way(self) -> bool:
+        """Whether calculations beside the window have to wait while the window is busy."""
+        return bool(self._busy)
+
+    def give_way(self, name: str, on: bool) -> None:
+        """Let the calculation called ``name`` run only while the window has nothing to do."""
         loop = QAbstractEventDispatcher.instance()
-        if loop is None or on == self._giving_way:
+        if loop is None or on == (name in self._busy):
             return
-        self._giving_way = on
+        before = bool(self._busy)
+        (self._busy.add if on else self._busy.discard)(name)
+        if bool(self._busy) == before:
+            return
         if on:
             loop.awake.connect(pacing.hold)
             loop.aboutToBlock.connect(pacing.release)

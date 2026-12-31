@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from ..ai.http import Transport, send
 from ..ai.keys import KeyStore
 from ..ai.providers import PROVIDERS, AIError, Connection, Message, Trouble, Usage, connect
+from ..core import pacing
 from .widgets import ChoiceCombo, plural
 
 log = logging.getLogger("circuitforge")
@@ -49,17 +50,26 @@ class Job(QObject):
         super().__init__(parent)
         self._work, self._doing = work, doing
         self._wanted = True
+        self.thread = threading.Thread(target=self._run, name="Background work", daemon=True)
 
     def start(self) -> None:
-        threading.Thread(target=self._run, name="Background work", daemon=True).start()
+        self.thread.start()
 
     def abandon(self) -> None:
         """Ignore whatever comes. A request that was sent cannot be called back."""
         self._wanted = False
+        self.cancel()
+
+    def cancel(self) -> None:
+        """Ask a calculation to end. It may still have a result."""
+        pacing.cancel(self.thread)
 
     def _run(self) -> None:
+        pacing.finished()  # the number of an earlier thread may be in use again
         try:
             result, signal = self._work(), self.done
+        except pacing.Cancelled:
+            result, signal = AIError(Trouble.ANSWER, "Stopped."), self.failed
         except AIError as exc:
             result, signal = exc, self.failed
         except Exception as exc:  # shown to the user instead of vanishing with the thread
@@ -67,6 +77,8 @@ class Job(QObject):
             log.error("Unexpected error while %s: %s", self._doing, type(exc).__name__)
             text = f"Something unexpected went wrong while {self._doing} ({type(exc).__name__})."
             result, signal = AIError(Trouble.ANSWER, text), self.failed
+        finally:
+            pacing.finished()
         try:
             if self._wanted:
                 signal.emit(result)
