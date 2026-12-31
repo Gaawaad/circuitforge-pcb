@@ -6,7 +6,7 @@ Opens KiCad projects, and Gerber and drill files of any program.
 
 - **KiCad projects** open with **File > Import a project**: schematic with all its sheets, symbols, connections, board, footprints, pads, traces, vias, copper areas, silkscreen, net classes and limits. KiCad 6 to 10 are supported. The KiCad files are only read, never changed, and a report lists what was changed, simplified or left out
 - **Gerber and drill files** open in their own tab with **File > Open Gerber and drill files** (Ctrl+7), as single files, folders or ZIP and TAR archives. The program recognises which layer each file is, and you can correct it. Click a place to see what is there
-- **Compare with the board** shows on every layer where the files differ from the open board, for example before you order from an older package
+- **Compare with my board** shows on every layer where the files differ from the open board, for example before you order from an older package
 - **The 3D view is a tab** beside the schematic and the PCB instead of a window of its own. It can be closed and opened again with Ctrl+3
 - Files of about 40 other programs are recognised, by their content where possible. The message says what the file is and which way there is to open it
 - The solder mask and paste margins can differ from the presets, because KiCad projects bring their own

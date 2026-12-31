@@ -132,7 +132,7 @@ Press **Ctrl+Shift+E**. The dialog lists what is unfinished and writes:
 - a parts list and a placement file for assembly
 - fabrication and assembly drawings as PDF
 
-To check the files yourself, press **Ctrl+7**, open the ZIP and choose **Compare with the board**. It says for every layer whether the files are the same as your design.
+To check the files yourself, press **Ctrl+7**, open the ZIP and choose **Compare with my board**. It says for every layer whether the files are the same as your design.
 
 Before you order, open the ZIP in the board maker's online preview and compare it with the 3D view. Assembly services count part angles in different ways, so check the rotation of every part in their preview too. The **Placement** tab corrects them.
 
@@ -178,7 +178,7 @@ KiCad 6 and newer can be opened. Open an older project in a new KiCad and save i
 1. Press **Ctrl+7** and open the files, a folder or a ZIP. Files of any program work.
 2. **Top**, **Bottom** and **All** choose the side. The list turns single layers on and off. If a layer was not recognised, choose what it is under **This file is**.
 3. Click a place to see what is there.
-4. **Compare with the board** marks where the files differ from the open project.
+4. **Compare with my board** marks where the files differ from the open project.
 
 The files are only shown. They hold shapes, not parts, so they cannot be edited as a board.
 
