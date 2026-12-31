@@ -2,33 +2,57 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection. An optional AI assistant can use a service of your choice.
 
-Version 2.5 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 2.6 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
-![The example schematic](docs/screenshot-schematic.png)
+## What it looks like
 
-![The example board](docs/screenshot.png)
+The pictures show the example that comes with the program, and sample files made for this page.
+
+![The PCB editor with the example board](docs/screenshot.png)
+
+*The PCB editor. The bar below the board sets what can be selected.*
+
+![The schematic of the example](docs/screenshot-schematic.png)
+
+*The schematic, with the pins of the selected part and the nets they belong to.*
 
 ![The example board in 3D](docs/screenshot-3d.png)
 
+*The finished board in 3D.*
+
+![A draft from a PDF beside the page that it came from](docs/screenshot-draft.png)
+
+*A circuit from a document, checked beside its source before it is added. This draft is a made-up sample, not the output of a real model.*
+
+![Choosing the page of a PDF and the part of it to send](docs/screenshot-pick.png)
+
+*Only the ticked pages are read, or the part of a page that you mark.*
+
+![Problems being repaired while the window stays usable](docs/screenshot-checks.png)
+
+*Fix all shows for every problem whether it is waiting, being worked on or solved.*
+
 ![The simulation of the example](docs/screenshot-simulation.png)
+
+*The simulation with ngspice.*
+
+![Gerber and drill files in their own tab](docs/screenshot-gerber.png)
+
+*Gerber and drill files of any program, layer by layer.*
 
 ![The calculators](docs/screenshot-calculators.png)
 
-![The assistant panel with a made-up sample answer](docs/screenshot-assistant.png)
+*The calculators, with their formulas and limits.*
 
-*The answer in this picture is a made-up sample, not the output of a real model.*
+![The assistant beside the board](docs/screenshot-assistant.png)
 
-![A draft from a PDF, beside the page that it came from](docs/screenshot-draft.png)
-
-*This draft is a made-up sample too.*
-
-![Design rule violations after a careless change](docs/screenshot-checks.png)
+*The assistant. The answer in this picture is a made-up sample, not the output of a real model.*
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-2.5.2.exe`. The same program is also available as `CircuitForge-2.5.2-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-2.6.0.exe`. The same program is also available as `CircuitForge-2.6.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -43,7 +67,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open the example board**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 2.5
+## What works in 2.6
 
 | Area | Features |
 | --- | --- |
