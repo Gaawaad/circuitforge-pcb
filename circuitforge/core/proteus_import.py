@@ -17,7 +17,17 @@ from pathlib import Path
 from typing import Any
 
 from . import proteus
-from .converting import Connection, Converter, corners, direction, middle, outlines, sorted_names, without_repeats
+from .converting import (
+    Connection,
+    Converter,
+    board_edges,
+    corners,
+    direction,
+    middle,
+    outlines,
+    sorted_names,
+    without_repeats,
+)
 from .geometry import BBox, Point, bbox_of, bbox_union, point_in_polygon, polygon_problem
 from .imported import Imported
 from .lettering import text_strokes
@@ -30,7 +40,6 @@ from .model import (
     Layer,
     LayerStack,
     Net,
-    Outline,
     PadDef,
     PadKind,
     PadShape,
@@ -318,14 +327,9 @@ class _Converter(Converter):
             self.note(f"{other} drawings or texts on other layers of the PCB, such as text in copper, were left out.")
         made: list[Any] = []
         if outlines:
-            made.append(Outline(outlines[0]))
+            made += board_edges(outlines, self.note)
         elif layout.parts or layout.tracks:
             self.note("The PCB has no closed board edge. Draw one before you make production files.")
-        if len(outlines) > 1:
-            self.note(
-                "Only the largest shape on the board edge layer is used. Other shapes there, such as cut-outs, were left"
-                " out."
-            )
         shapes = _silk(silk)
         if shapes:
             x, y = shapes[0].points[0]

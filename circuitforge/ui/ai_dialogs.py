@@ -212,7 +212,7 @@ class BoardPicture(QWidget):
             view.fit(box, self.width(), self.height() - 20, 12)
             view.y += 20
             visible = {key: key not in ("courtyard", "text", "grid") for key in EVERY_LAYER}
-            self.renderer.draw_board_area(p, view, self.board.outline)
+            self.renderer.draw_board_area(p, view, self.board.outline, self.board.cutouts)
             area = view.visible_box(self.width(), self.height())
             self.renderer.draw_objects(
                 p,

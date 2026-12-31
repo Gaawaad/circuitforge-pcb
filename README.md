@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection. An optional AI assistant can use a service of your choice.
 
-Version 3.1 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 3.2 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -13,6 +13,10 @@ The pictures show the example that comes with the program, sample files made for
 ![The PCB editor with the example board](docs/screenshot.png)
 
 *The PCB editor. The bar below the board sets what can be selected.*
+
+![A board with rounded corners, a slot, a round and a rectangular cut-out](docs/screenshot-edge.png)
+
+*Rounded corners and cut-outs. The handles change size and radius.*
 
 ![The schematic of the example](docs/screenshot-schematic.png)
 
@@ -82,7 +86,7 @@ The pictures show the example that comes with the program, sample files made for
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-3.1.0.exe`. The same program is also available as `CircuitForge-3.1.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-3.2.1.exe`. The same program is also available as `CircuitForge-3.2.1-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -97,7 +101,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.1
+## What works in 3.2
 
 | Area | Features |
 | --- | --- |
@@ -114,13 +118,13 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Schematic to PCB | Parts and connections appear on the PCB when its tab opens. Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
 | PCB to schematic | References and values changed on the board can be taken back |
 | Finding parts | **Show in schematic** and **Show in PCB** go from the selected parts to the same parts on the other side and highlight them |
-| Board | 2 to 32 copper layers with names of your own; rectangular and polygon outlines, with corners that can be dragged, typed, added and removed |
+| Board | 2 to 32 copper layers with names of your own; rectangular, round and free outlines with rounded corners; cut-outs as rectangles, circles, slots or any shape; sides, corners and radii that can be dragged or typed |
 | Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
 | Routing | 45°, 90° and free corners, on every copper layer, vias while routing, width selection, prevention of short circuits, automatic routes with 45° corners and a width that suits the net, a warning where a trace comes too close |
 | Equal lengths | Groups of nets, such as a data bus, whose traces get the same length: the length of every net in view, waves with 45° corners for the shorter ones, a tolerance or a fixed length for each group |
 | Copper zones | Zones of any shape or over the whole board, own clearance, thermal spokes or solid joints, priorities, islands removed or kept; filled again after every edit |
-| Design rules | 31 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
+| Design rules | 32 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, cut-outs, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
 | Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on all layers, with vias to inner planes, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made. The search runs beside your work, with live progress for every problem |
 | Simulation | Operating point, DC sweep, AC response and behaviour over time with ngspice; probes in the schematic, plots with markers, tables of voltages, currents and power; generic models for common parts or SPICE models of your own; explanations when a circuit cannot be calculated ([more](docs/simulation.md)) |
 | Calculators | Trace width, voltage drop, vias, heat, voltage divider, LED resistor, RC filter and decoupling, each with its formula, assumptions and limits; a look at the capacitors of every supply pin ([more](docs/calculators.md)) |
@@ -169,13 +173,13 @@ Press **F2** in the application for all shortcuts.
 - **Vias go through the whole board.** Blind and buried vias, which end inside it, become normal vias when a board is imported, and the report counts them. Check such a board with the design rules.
 - A new inner layer has no thickness or material of its own yet, and impedance is not calculated. The 3D view shows only the outside.
 - KiCad import: long holes become round, and unusual pad shapes become rectangles. Keep-out areas, texts and pictures on the board are left out. The report names every part concerned. It was tested with sample projects that come with KiCad 6 to 10, compared with KiCad's own netlists and Gerber files.
-- Altium import: the same limits as for KiCad apply to long holes and keep-out areas. Lines that cut copper out of an internal plane are left out, so CircuitForge fills copper there; the report counts them. Cut-outs in the board and in copper areas, 3D models and rules for special cases are left out too. Square holes become round. The report names what is concerned. It was tested with 14 boards and 7 schematics ([more](docs/altium-format.md)). Boards saved by CircuitMaker or CircuitStudio are untested.
+- Altium import: the same limits as for KiCad apply to long holes and keep-out areas. Lines that cut copper out of an internal plane are left out, so CircuitForge fills copper there; the report counts them. Cut-outs in copper areas, 3D models and rules for special cases are left out too. Square holes become round. The report names what is concerned. It was tested with 14 boards and 7 schematics ([more](docs/altium-format.md)). Boards saved by CircuitMaker or CircuitStudio are untested.
 - Gerber and drill files are shown and compared, not turned into a board that can be edited. They hold shapes, not parts. Drill files that do not state their number format are read in the way that fits the board.
 - The simulation uses generic, simplified models unless you add a manufacturer's model. Results show how a circuit works in principle, not its exact limits. Traces, tolerances and noise are not part of it.
 - The calculators are first estimates with simple formulas. The trace width formula is IPC-2221, not the newer IPC-2152.
 - **Arrange parts** makes connections short and keeps the rules. It does not know about heat, noise, fast signals, the best place for a decoupling capacitor, or where a connector should face. Connectors and mounting holes stay where they are unless you select them.
 - The design rules check covers geometry only. It does not know how much current a trace carries, how hot it gets, or whether a signal arrives cleanly.
-- The checks do not cover slots, solder mask openings or castellated edges.
+- The checks do not cover the width of slots, solder mask openings or castellated edges.
 - Presets repeat figures that were read from the manufacturers' pages on 2026-12-29. They are the least a process accepts and can change, so check the page before ordering.
 - Routing refuses traces and vias that would touch another net. It only warns about ones that come too close.
 - A schematic is one A4 sheet. There are no hierarchical sheets, buses, or parts split into several symbols (an LM358 is one symbol with both amplifiers).
@@ -184,7 +188,8 @@ Press **F2** in the application for all shortcuts.
 - Libraries of other programs cannot be imported. A symbol has one drawing; parts split into several symbols are not possible. Generic symbols carry no ratings.
 - Connections are only changed in the schematic. Nets edited on the board for parts that have a symbol are replaced at the next update.
 - The schematic cannot be printed or exported as PDF yet, and there is no free text on the board.
-- Holes are round. There are no slots, blind or buried vias.
+- Holes of pads are round. Slots are cut-outs without copper on their wall; there are no plated slots, and no blind or buried vias.
+- Sharp inner corners of a cut-out come out a little round, because they are milled. Ask your board maker for the smallest slot.
 - Zones are filled whole; there are no hatched fills and no areas that keep copper out.
 - Assembly services count part angles in different ways. The placement file offers two conventions and corrections per footprint, but compare it with the service's preview.
 - Built-in 3D bodies are typical sizes for a package. Collision checks are only as good as those sizes, and treat a model file as the box around it.

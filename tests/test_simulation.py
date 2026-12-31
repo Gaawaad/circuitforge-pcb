@@ -309,6 +309,8 @@ def test_settings_are_saved():
     assert from_dict(raw).schematic.sim == settings
     old = to_dict(build_example())
     old["format_version"] = 4
+    old["board"]["outline"] = old["board"]["outline"]["corners"]
+    del old["board"]["cutouts"]
     del old["schematic"]["simulation"]
     assert from_dict(old).schematic.sim == SimSettings()
 
