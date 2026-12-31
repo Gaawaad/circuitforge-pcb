@@ -8,7 +8,7 @@ Version 2.6 covers the path from a circuit to manufacturing files: draw the sche
 
 ## What it looks like
 
-The pictures show the example that comes with the program, and sample files made for this page.
+The pictures show the example that comes with the program, sample files made for this page, and one large board from KiCad's demo projects.
 
 ![The PCB editor with the example board](docs/screenshot.png)
 
@@ -33,6 +33,10 @@ The pictures show the example that comes with the program, and sample files made
 ![Problems being repaired while the window stays usable](docs/screenshot-checks.png)
 
 *Fix all shows for every problem whether it is waiting, being worked on or solved.*
+
+![Fix all at work on a large board, with a progress bar above the list of problems](docs/screenshot-fixing.png)
+
+*Fix all on a large board, one of KiCad's demo projects. The bar shows what is being worked on, and how many repairs are found and still to go.*
 
 ![The simulation of the example](docs/screenshot-simulation.png)
 
