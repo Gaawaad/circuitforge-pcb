@@ -67,7 +67,7 @@ On first start, choose **Open the example board**, or press **F1** for the [gett
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
 | AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve |
 | Reports | The check results as a web page or a CSV table |
-| Editing | Undo and redo, multi-selection, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
+| Editing | Undo and redo, multi-selection, a selection filter by kind of object and board side, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
 | View | Zoom, pan, fit, grid and snapping, mm and mil, measuring, layer visibility and colours, dark and light themes |
 
 Press **F2** in the application for all shortcuts.

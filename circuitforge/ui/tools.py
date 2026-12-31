@@ -125,7 +125,10 @@ class SelectTool(Tool):
         if corner is not None and not e.extend:
             (self.shape, self.corner), self.mode = corner, "corner"
             return
-        hits = self.canvas.hits(e.raw)
+        under = self.canvas.hits(e.raw)
+        hits = self.canvas.pickable(under)
+        if under and not hits:
+            self.state.message.emit(self.state.left_out_text, False)
         # The outline and zones only move when they were selected on purpose.
         current = next((h for h in hits if h.id in self.model.selection), None)
         target = current or (hits[0] if hits else None)
@@ -206,8 +209,7 @@ class SelectTool(Tool):
             self.state.run(f"Move {what} corner", lambda: ops.set_corners(self.state.board, key, changed.points))
         elif mode == "window":
             if moved:
-                found = self.canvas.selection_in(self.start.raw, e.raw)
-                state.select(state.selection | found if e.extend else found)
+                self.canvas.pick(self.canvas.selection_in(self.start.raw, e.raw), e.extend)
             elif not e.extend:
                 state.select(())
         elif mode == "pressed" and not moved and self.was_selected:
@@ -216,7 +218,7 @@ class SelectTool(Tool):
 
     def _click_again(self, e: ToolEvent) -> None:
         """Click on something already selected: toggle, narrow down, or step to what lies beneath."""
-        hits = self.canvas.hits(e.raw)
+        hits = self.canvas.pickable(self.canvas.hits(e.raw))
         state = self.model
         index = next((i for i, h in enumerate(hits) if h.id in state.selection), None)
         if index is None:

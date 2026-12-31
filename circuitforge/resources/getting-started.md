@@ -189,6 +189,7 @@ The files are only shown. They hold shapes, not parts, so they cannot be edited 
 - Wires and traces attached to a part follow it when it moves. Turn this off under **Edit > Traces and wires follow moved parts**.
 - **Ctrl+1** shows the schematic and **Ctrl+2** the PCB, **Ctrl+3** the 3D view, **Ctrl+4** the assistant, **Ctrl+5** the simulation, **Ctrl+6** the calculators and **Ctrl+7** the production files. The same parts stay selected.
 - Drag a selection box to the right to select what is fully inside it, or to the left to select everything it touches.
+- **Select** below the board sets what can be selected on the PCB: everything, only components, traces, vias or zones, or only the copper of one side. The buttons beside it switch each kind and side by itself. It works on what is selected already, too: press **Ctrl+A**, then choose **Traces only**. Vias belong to both sides, so they are left out when only one side is on.
 - Click the same spot again to reach an object underneath.
 - **H** highlights a net, **G** and **U** change the PCB grid and units, **M** measures on the PCB, and **F2** lists all shortcuts.
 - The library footprints are generic. Compare them with the datasheet of the part you will buy.

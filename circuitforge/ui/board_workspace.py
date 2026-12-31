@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QInputDialog, QLabel, QMenu, QMenuBar, QToolBar
 
@@ -24,6 +25,7 @@ from .fixing import ARRANGED, ROUTED, TIDIED
 from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
 from .render import Renderer
 from .rules_dialog import DesignRulesDialog
+from .selection_filter import KINDS, PRESETS, SIDES
 from .state import GRIDS_MIL, GRIDS_MM, TRACE_WIDTHS, TRACE_WIDTHS_MIL, VIA_SIZES
 from .tools import (
     ConnectTool,
@@ -119,6 +121,7 @@ class BoardWorkspace(Workspace):
             action.setCheckable(True)
             self.tool_group.addAction(action)
             board.addAction(action)
+        board.addMenu(self._filter_menu())
         board.addSeparator()
         board.addAction(add("top", "Work on &top copper", lambda: self.set_layer(Layer.TOP), "PgUp"))
         board.addAction(add("bottom", "Work on &bottom copper", lambda: self.set_layer(Layer.BOTTOM), "PgDown"))
@@ -176,6 +179,33 @@ class BoardWorkspace(Workspace):
         for key in ("update_pcb", "update_sheet", "link"):
             board.addAction(self.window.actions_[key])
 
+    def _filter_menu(self) -> QMenu:
+        """What can be selected: ready-made choices, then every kind and side by itself."""
+        state = self.state
+        self.filter_menu = QMenu("Selection &filter", self.window)
+        for name, preset in PRESETS.items():
+            tip = "Copper of one side: traces and zones, without vias" if "copper" in name else ""
+            self.filter_menu.addAction(
+                self.action(f"filter_{name}", name, lambda f=preset: state.set_filter(f), tip=tip)
+            )
+        for group in (KINDS, SIDES):
+            self.filter_menu.addSeparator()
+            for key, label in group.items():
+                if group is KINDS:
+                    tip = f"Whether {label.lower()} can be selected"
+                else:
+                    tip = f"Whether what is on the {label.lower()} side can be selected. Vias need both sides"
+                self.filter_menu.addAction(
+                    self.action(
+                        f"select_{key}",
+                        label,
+                        lambda on, k=key: state.set_filter(state.filter.switched(k, on)),
+                        tip=tip,
+                        checkable=True,
+                    )
+                )
+        return self.filter_menu
+
     def build_toolbars(self) -> None:
         state = self.state
         tools = QToolBar("PCB tools", objectName="toolbar_pcb")
@@ -188,10 +218,26 @@ class BoardWorkspace(Workspace):
         for key in ("drc", "drc_rules", "update_pcb"):
             tools.addAction(self.window.actions_[key])
         self.window.addToolBar(tools)
+
+        chooser = QToolBar("Selection filter", objectName="toolbar_filter")
+        text = QLabel(" Select ")
+        text.setProperty("role", "muted")
+        chooser.addWidget(text)
+        self.filter_combo = ChoiceCombo(PRESETS)
+        self.filter_combo.setPlaceholderText("Custom")
+        self.filter_combo.setToolTip("What can be selected. Also applies to what is selected now")
+        self.filter_combo.setAccessibleName("Selection filter")
+        self.filter_combo.picked.connect(state.set_filter)
+        chooser.addWidget(self.filter_combo)
+        for group in (KINDS, SIDES):
+            chooser.addSeparator()
+            for key in group:
+                chooser.addAction(self.window.actions_[f"select_{key}"])
+        self.window.addToolBar(Qt.ToolBarArea.BottomToolBarArea, chooser)  # below the board, as wide as it needs
         self.window.addToolBarBreak()
 
         bar = QToolBar("Routing options", objectName="toolbar_options")
-        self.bars += [tools, bar]
+        self.bars += [tools, chooser, bar]
 
         def label(text: str) -> None:
             widget = QLabel(f" {text} ")
@@ -257,6 +303,9 @@ class BoardWorkspace(Workspace):
         state = self.state
         self.layer_combo.show_value(state.active_layer)
         self.corner_combo.show_value(state.corner_mode)
+        self.filter_combo.show_value(state.filter)
+        for key in (*KINDS, *SIDES):
+            self.window.actions_[f"select_{key}"].setChecked(getattr(state.filter, key))
         self.unit_combo.show_value(state.units)
         nets = [("(no net)", None), *((n.name, n.id) for n in state.board.nets)]
         if nets != [(self.net_combo.itemText(i), self.net_combo.itemData(i)) for i in range(self.net_combo.count())]:
@@ -414,7 +463,7 @@ class BoardWorkspace(Workspace):
 
     def select_all(self) -> None:
         if not self.tool_takes("select_all"):
-            self.state.select(
+            self.state.pick(
                 k
                 for k, o in self.state.board.objects.items()
                 if not isinstance(o, (BoardInfo, DesignRules)) and k != "outline"
@@ -434,7 +483,7 @@ class BoardWorkspace(Workspace):
             self.window.show_message("Select a trace, via or pad with a net first", True)
             return
         board = self.state.board
-        self.state.select(o.id for o in (*board.traces, *board.vias) if o.net == net)
+        self.state.pick(o.id for o in (*board.traces, *board.vias) if o.net == net)
 
     def toggle_highlight(self) -> None:
         net = self._selected_net() or self.state.active_net
@@ -456,9 +505,10 @@ class BoardWorkspace(Workspace):
     def context_menu(self, e: ToolEvent, at) -> None:
         state, board = self.state, self.state.board
         hits = self.canvas.hits(e.raw)
-        if hits and not any(h.id in state.selection for h in hits):
-            pad = hits[0].pad
-            state.select({hits[0].id}, (hits[0].id, pad.number) if pad else None)
+        picks = self.canvas.pickable(hits)
+        if picks and not any(h.id in state.selection for h in picks):
+            pad = picks[0].pad
+            state.select({picks[0].id}, (picks[0].id, pad.number) if pad else None)
         menu = QMenu(self.window)
         pad = next((h.pad for h in hits if h.pad), None)
         if pad:
@@ -474,7 +524,7 @@ class BoardWorkspace(Workspace):
                 )
             sub.addSeparator()
             sub.addAction("New net…", lambda: self._new_net(key))
-        shape = board.objects[hits[0].id] if hits else None
+        shape = board.objects[picks[0].id] if picks else None
         if isinstance(shape, (Outline, Zone)):
             self._corner_menu(menu, shape, e)
         if state.selection:
@@ -489,6 +539,8 @@ class BoardWorkspace(Workspace):
         else:
             for key_ in ("tool_route", "tool_connect", "tool_via", "place", "fit"):
                 menu.addAction(self.window.actions_[key_])
+        menu.addSeparator()
+        menu.addMenu(self.filter_menu)
         menu.exec(at)
         menu.deleteLater()
 
