@@ -101,6 +101,7 @@ circuitforge/
     proposals.py      tries proposed changes on a copy
     edits.py          the edits by hand that can be proposed: copper, board, rules, names, drawing
     drafts.py         asks for the circuit in documents, and checks the list that comes back
+    agent.py          tasks in several steps, with the tools of the program
     commands.py       plain orders that need no model, and telling orders from questions
   sim/                no Qt imports (enforced by a test)
     models.py         which model each part gets, and the generic models
@@ -110,6 +111,7 @@ circuitforge/
     engine.py         finds and runs ngspice
     raw.py            reads its result file
     simulate.py       results by net and part name, measurements, explained failures
+    report.py         results in words, for the assistant
   ui/
     state.py          the open project, selection and options, with change signals
     base_canvas.py    view control, events and tool dispatch for both canvases
@@ -133,6 +135,8 @@ circuitforge/
                       the OpenGL view and its tab
     fab_view.py       the tab for Gerber and drill files
     assistant.py      the conversation
+    task.py           tasks in several steps, as the conversation shows them
+    notes_dialog.py   what the assistant remembers
     drafter.py        picking pages, and checking a draft before it is added
     ai_settings.py    settings and background requests
     ai_settings_dialog.py  services and routing
@@ -207,6 +211,10 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **Proposals are judged by the rule checks.** `plan` accepts a fixed list of edits, checks what it is given, and applies them to a copy with the same operations the tools use. The preview compares both rule checks before and after. A plan with errors is described to the model once, which may answer with a better one. Approval submits ordinary changes, which can be undone.
 
 **A model lists, the program draws.** For a circuit from a document, the model only names parts, pins and nets, and where it saw them. `drafts.py` checks the list against the symbols, forgives slips in its form, and sends mistakes back once. `drafting.py` places the parts, finds ways for the wires, and then compares the connections of its drawing with the list; where they differ, it uses labels instead of wires. Text in a document is data, so orders in it are not followed, and the worst that they can do is a wrong draft, which the user checks. PDFium is not safe to use from two threads at once, so all calls share a lock.
+
+**The agent is a loop in the program, not in the model.** `agent.py` asks the model for one tool at a time, uses it, and asks again. Every request stands for itself: it carries the goal, the plan, a log of the results and the design as it now is. So a task fits services that take little, and another service can go on with it. The number of steps is limited, and doing the same again ends the task. The tools are the ones a user has: `plan` for changes, the calculators and ngspice. They work on a copy. Each change is kept with the objects as they were before it, so the preview shows what was tried, and nothing is worked out a second time.
+
+**Remembered rules belong to the user.** They are plain text in the settings, shown in a list, and part of the message that the user sees before it is sent. A model can only suggest one. Text in a design could have led to it, so the user has to agree.
 
 **Orders are carried out.** A message that tells the program to do something opens the preview by itself. An answer to it that proposes nothing is sent back once with the list of actions, because small models tend to describe an edit instead of proposing it. Orders to remove copper that leave nothing to guess are read by `commands.py` without a model; a single word that it does not know leaves the order to the model. Zones have no names, so the data calls them "zone1" and so on, and an answer is tied to their ids when it is read.
 

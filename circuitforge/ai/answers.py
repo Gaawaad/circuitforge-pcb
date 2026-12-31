@@ -74,6 +74,7 @@ EACH = ("remove_part", "flip_part", "rotate_part", "set_value", "set_footprint",
 EACH_PIN = ("disconnect_pin", "mark_unused", "connect_pin")
 SELECTION = ("selected", "selection", "the selection", "selected parts", "selected objects")
 MOST = 25  # findings or changes in one answer
+LONGEST_NOTE = 200  # characters of a rule to remember
 MOST_APART = 60  # changes after lists are taken apart
 
 _TEXT = {"type": "string"}
@@ -130,6 +131,7 @@ SCHEMA = _object(
                 }
             ),
         },
+        "remember": _TEXTS,
     }
 )
 
@@ -176,6 +178,7 @@ class Answer:
     reply: str = ""
     findings: list[Finding] = field(default_factory=list)
     changes: list[Change] = field(default_factory=list)
+    remember: tuple[str, ...] = ()  # rules that the user may want to keep
     #: False when the model wrote plain text instead of the agreed form.
     checked: bool = True
 
@@ -220,16 +223,30 @@ def parse(text: str, context: Context) -> Answer:
             raise BadAnswer("it is not valid JSON")
         return Answer(text.strip(), checked=False)
     _complete(value, SCHEMA)
-    for raw in value["changes"] if isinstance(value.get("changes"), list) else ():
-        if isinstance(raw, dict):
-            _tidy(raw)
+    tidy_changes(value)
     if found := problems(value, SCHEMA):
         raise BadAnswer("; ".join(found[:5]))
     findings = [_finding(raw, context) for raw in value["findings"][:MOST]]
-    changes = [c for raw in value["changes"][:MOST] for c in _changes(raw, context)][:MOST_APART]
+    changes = read_changes(value["changes"], context)
     if not value["reply"].strip() and not findings and not changes:
         raise BadAnswer("it is empty")
-    return Answer(value["reply"].strip(), findings, changes)
+    return Answer(value["reply"].strip(), findings, changes, short_rules(value["remember"]))
+
+
+def tidy_changes(value: dict[str, Any]) -> None:
+    for raw in value["changes"] if isinstance(value.get("changes"), list) else ():
+        if isinstance(raw, dict):
+            _tidy(raw)
+
+
+def read_changes(raws: list[dict[str, Any]], context: Context) -> list[Change]:
+    return [c for raw in raws[:MOST] for c in _changes(raw, context)][:MOST_APART]
+
+
+def short_rules(values: list[str]) -> tuple[str, ...]:
+    """Rules to remember, in the form in which they are kept."""
+    found = (" ".join(v.split()).strip("“”\"' ") for v in values)
+    return tuple(dict.fromkeys(f for f in found if f and len(f) <= LONGEST_NOTE))[:3]
 
 
 def _complete(value: Any, schema: dict[str, Any]) -> None:

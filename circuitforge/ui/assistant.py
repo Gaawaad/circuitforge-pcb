@@ -23,12 +23,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..ai.answers import Answer, Change, Finding
-from ..ai.commands import asks_for_edit, read_order
+from ..ai.answers import LONGEST_NOTE, Answer, Change, Finding
+from ..ai.commands import asks_for_edit, read_note, read_order, wants_steps
 from ..ai.context import Context, Design, Scope, Target, build_context
 from ..ai.edits import EDITS
 from ..ai.prompts import NOTHING_DONE, Exchange, Task, messages
-from ..ai.proposals import plan, shortcomings
+from ..ai.proposals import Cache, plan, shortcomings
 from ..ai.providers import AIError, Message, Trouble
 from ..ai.router import KIND_OF, KINDS, Candidate, Kind, Measured, Routed, Router, line_up
 from ..core.checks import Issue, Severity
@@ -39,10 +39,12 @@ from ..core.ops import OperationError
 from ..core.report import values
 from .ai_dialogs import DataDialog, Receiver
 from .ai_meter import LimitsPanel
-from .ai_settings import AISettings, Job
+from .ai_settings import MOST_NOTES, AISettings, Job
 from .ai_settings_dialog import AISettingsDialog
 from .drafter import Drafter, about_papers
 from .fixing import SIDES, Outcome, describe
+from .notes_dialog import NotesDialog
+from .task import Worker
 from .widgets import ChoiceCombo, plural
 
 if TYPE_CHECKING:
@@ -67,7 +69,8 @@ WELCOME = (
         "Remove the copper zones without a net.",
         "Review the selected circuit.",
         "Which traces may need wider copper?",
-        "Why is this net still unrouted?",
+        "Make the LED blink at 2 Hz and check it with a simulation.",
+        "Remember: use 0805 resistors.",
     ),
 )
 
@@ -85,7 +88,7 @@ class _Request:
 
 
 class _Input(QPlainTextEdit):
-    """Enter sends, Shift+Enter starts a new line."""
+    """Enter sends, Ctrl+Enter starts work in steps, Shift+Enter starts a new line."""
 
     def __init__(self, panel: AssistantPanel) -> None:
         super().__init__()
@@ -108,7 +111,10 @@ class _Input(QPlainTextEdit):
     def keyPressEvent(self, event: QKeyEvent) -> None:
         enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
         if enter and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-            self.panel.send_typed()
+            if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                self.panel.work_typed()
+            else:
+                self.panel.send_typed()
         else:
             super().keyPressEvent(event)
 
@@ -120,7 +126,8 @@ class AssistantPanel(QWidget):
         self.history: list[Exchange] = []
         self._blocks: list[str] = []
         self._targets: list[Target] = []  # what the links in the conversation lead to
-        self._proposals: list[list[Change]] = []
+        self._proposals: list[tuple[list[Change], Cache | None]] = []
+        self._offers: list[str] = []  # rules that the assistant suggests to remember
         #: (provider, address) -> whether it may get this project
         self._decided: dict[tuple[str, str], bool] = {}
         self._job: Job | None = None
@@ -128,6 +135,7 @@ class AssistantPanel(QWidget):
         self._waiting = WAITING
         self._design: object = self.state.sheet.design
         self.drafter = Drafter(self)
+        self.worker = Worker(self)
         self.setAcceptDrops(True)
 
         self.service = QLabel()
@@ -165,11 +173,21 @@ class AssistantPanel(QWidget):
                 "Draft a schematic from a PDF, a picture, a Word file or your notes. You check it before it is added",
                 self.drafter.open,
             ),
+            (
+                "task",
+                "Work on it in steps",
+                "Type a task first. The assistant plans it, calculates, simulates, tries changes on a copy and checks "
+                "them. You see the result before anything changes (Ctrl+Enter)",
+                self.work_typed,
+            ),
         ):
             button = QPushButton(text)
             button.setToolTip(tip)
             button.clicked.connect(lambda _c=False, s=slot: s())
-            quick.addWidget(button, len(self.quick) // 2, len(self.quick) % 2, 1, 2 if key == "draft" else 1)
+            wide = key in ("draft", "task")
+            quick.addWidget(
+                button, len(self.quick) // 2 + (key == "task"), 0 if wide else len(self.quick) % 2, 1, 2 if wide else 1
+            )
             self.quick[key] = button
         self.scope = ChoiceCombo(SCOPES, Scope.AUTO)
         self.scope.setToolTip(
@@ -208,7 +226,16 @@ class AssistantPanel(QWidget):
 
     def send_typed(self) -> None:
         text = self.input.toPlainText().strip()
-        if text and not self._job and not self.window_.fixer.busy and (sides := wants_repairs(text)):
+        if text and not self._job and self.worker.waiting:
+            self.input.clear()
+            self.worker.reply(text)
+        elif text and not self._job and (note := read_note(text)):
+            self.input.clear()
+            self._add(_user(text))
+            self.remember(note)
+        elif text and not self._job and self.ai.connected and wants_steps(text):
+            self.work_typed()
+        elif text and not self._job and not self.window_.fixer.busy and (sides := wants_repairs(text)):
             self.input.clear()
             self.fix_problems(text, sides, typed=True)
         elif text and not self._job and not self.window_.fixer.busy and (order := read_order(text, self.state.board)):
@@ -217,6 +244,23 @@ class AssistantPanel(QWidget):
         elif text and not self._job and about_papers(text):
             self.drafter.open()
         elif text and not self._job and self._ask(Task.CHAT, text, self._scope()):
+            self.input.clear()
+
+    def work_typed(self) -> None:
+        """Take what is typed as a task for several steps."""
+        text = self.input.toPlainText().strip()
+        if self._job:
+            return
+        if not text:
+            self._note(
+                "Type a task first, for example “Make the LED blink at 2 Hz and check it with a simulation” or “Size "
+                "the supply traces for 2 A”."
+            )
+            self.input.setFocus()
+        elif self.worker.waiting:
+            self.input.clear()
+            self.worker.reply(text)
+        elif self.worker.start(text):
             self.input.clear()
 
     def _carry_out(self, text: str, order: Change) -> None:
@@ -321,7 +365,7 @@ class AssistantPanel(QWidget):
         context = build_context(self.design(), scope, limit, focus, adding=task is not Task.EXPLAIN)
         said = f"{question}\n{ALREADY_TRIED}" if task is Task.FIX else question
         request = _Request(task, question, said, context, candidates)
-        request.messages = messages(task, said, context, self.history)
+        request.messages = messages(task, said, context, self.history, self.ai.notes)
         return request
 
     def _ask(self, task: Task, question: str, scope: Scope, focus: Sequence[Issue] = ()) -> bool:
@@ -354,7 +398,7 @@ class AssistantPanel(QWidget):
             return False
         if not asked:
             self._add(_user(question))
-        history, stop = list(self.history), threading.Event()
+        history, notes, stop = list(self.history), self.ai.notes, threading.Event()
         board, sheet = self.window_.fixer.copies()
         follow, linked = self.state.follow, self.window_.link.automatic
 
@@ -382,7 +426,7 @@ class AssistantPanel(QWidget):
             pause=pause,
             wanted=lambda: not stop.is_set(),
         )
-        job = Job(lambda: router.ask(task, request.said, request.context, history, review), self)
+        job = Job(lambda: router.ask(task, request.said, request.context, history, review, notes), self)
         self._start(job, request.candidates, lambda result: self._answered(job, request, result))
         return True
 
@@ -492,7 +536,10 @@ class AssistantPanel(QWidget):
             job.start()
 
     def _send_or_stop(self) -> None:
-        if self._job:
+        if self._job and self.worker.running:
+            self._drop_job()
+            self.worker.stopped()
+        elif self._job:
             self._drop_job()
             self._note("Stopped waiting. The service may still count the question.")
         else:
@@ -522,6 +569,11 @@ class AssistantPanel(QWidget):
         if job is not self._job:
             return
         self._drop_job()
+        self.show_error(error)
+        if self.worker.running:
+            self.worker.stopped("The task ended early.")
+
+    def show_error(self, error: AIError) -> None:
         links = error.trouble in (
             Trouble.BLIND,
             Trouble.KEY,
@@ -542,6 +594,7 @@ class AssistantPanel(QWidget):
         self._look_up_limits(routed.candidate)
         self.history.append(Exchange(request.question, _short(result.answer)))
         self._add(self._answer(routed, request))
+        self.offer_to_remember(result.answer.remember)
         ordered = request.task is Task.CHAT and _is_order(request.question)
         if (request.task is Task.FIX or ordered) and result.answer.changes:
             self.preview(result.answer.changes, ordered)
@@ -586,7 +639,8 @@ class AssistantPanel(QWidget):
 
     def clear(self) -> None:
         self._drop_job()
-        self._blocks, self.history, self._targets, self._proposals = [], [], [], []
+        self._blocks, self.history, self._targets, self._proposals, self._offers = [], [], [], [], []
+        self.worker.forget()
         self.drafter.readings.clear()
         self.rebuild()
 
@@ -619,9 +673,7 @@ class AssistantPanel(QWidget):
         parts = [f"<p>{_rich(answer.reply)}</p>"] if answer.reply else []
         parts += [self._finding(f) for f in answer.findings]
         if answer.changes:
-            self._proposals.append(answer.changes)
-            link = f'<a href="cf:changes:{len(self._proposals) - 1}">Preview {plural(len(answer.changes), "proposed change")}…</a>'
-            parts.append(f"<p><b>{link}</b></p>")
+            parts.append(self.proposal(answer.changes))
         model, name = routed.candidate.model, routed.candidate.name
         notes = [f"Written by {model} on {name}. AI can be wrong, so check before you rely on it."]
         if routed.skipped:
@@ -639,6 +691,12 @@ class AssistantPanel(QWidget):
             notes.append(f"Left: {usage.left}.")
         parts.append(f'<p style="color:{muted}; font-size:small">{escape(" ".join(notes))}</p>')
         return "".join(parts)
+
+    def proposal(self, changes: list[Change], cache: Cache | None = None) -> str:
+        """A link that opens the preview."""
+        self._proposals.append((changes, cache))
+        words = f"Preview {plural(len(changes), 'proposed change')}…"
+        return f'<p><b><a href="cf:changes:{len(self._proposals) - 1}">{words}</a></b></p>'
 
     def _still_reported(self) -> str:
         """The rule checks have the last word, whatever the answer says."""
@@ -691,7 +749,14 @@ class AssistantPanel(QWidget):
             case ["cf", "draft", number] if number.isdecimal():
                 self.drafter.review(int(number))
             case ["cf", "changes", number] if number.isdecimal() and int(number) < len(self._proposals):
-                self.preview(self._proposals[int(number)])
+                changes, cache = self._proposals[int(number)]
+                self.preview(changes, cache=cache)
+            case ["cf", "remember", number] if number.isdecimal() and int(number) < len(self._offers):
+                self.remember(self._offers[int(number)])
+            case ["cf", "notes"]:
+                self.edit_notes()
+            case ["cf", "task", what]:
+                self.worker.follow(what)
 
     def show_target(self, target: Target) -> None:
         window, state = self.window_, self.state
@@ -734,10 +799,10 @@ class AssistantPanel(QWidget):
             self.window_.sheet.zoom_selection()
         return bool(ids)
 
-    def preview(self, changes: list[Change], ordered: bool = False) -> None:
+    def preview(self, changes: list[Change], ordered: bool = False, cache: Cache | None = None) -> None:
         """Show what changes would do. ``ordered`` also says so when the user then does not want them."""
         if not self.window_.fixer.busy:
-            self.window_.fixer.preview(changes, lambda outcome: self._previewed(outcome, ordered))
+            self.window_.fixer.preview(changes, lambda outcome: self._previewed(outcome, ordered), cache)
 
     def _done(self, outcome: Outcome) -> None:
         steps = "".join(f"<li>{escape(s)}</li>" for s in outcome.steps)
@@ -751,6 +816,50 @@ class AssistantPanel(QWidget):
             self._done(outcome)
         elif outcome.problem or ordered:
             self._note(outcome.problem or "Nothing was changed.")
+        self._learn(outcome)
+
+    # -- what the user decided and wants to be remembered -------------------
+
+    def _learn(self, outcome: Outcome) -> None:
+        """The model hears with the next question what became of its proposal."""
+        if not self.history or outcome.problem:
+            return
+        if outcome.applied:
+            said = f"The user applied: {'; '.join(outcome.steps)}."
+            if outcome.declined:
+                said += f" The user did not want: {'; '.join(outcome.declined)}."
+        else:
+            said = "The user looked at the changes and did not apply them."
+        last = self.history[-1]
+        self.history[-1] = Exchange(last.question, f"{last.answer}\n({said[:600]})")
+
+    def offer_to_remember(self, rules: Sequence[str]) -> None:
+        """Nothing is kept before the user agrees, because text in a design could have led to it."""
+        known = {n.casefold() for n in self.ai.notes}
+        for rule in rules:
+            if rule.casefold() not in known:
+                self._offers.append(rule)
+                link = f'<a href="cf:remember:{len(self._offers) - 1}">Remember this</a>'
+                self._add(f"<p>For later tasks: “{escape(rule)}” {link}</p>")
+
+    def remember(self, rule: str) -> None:
+        notes = self.ai.notes
+        if rule.casefold() in (n.casefold() for n in notes):
+            text = "That is remembered already."
+        elif len(notes) >= MOST_NOTES:
+            text = f"There is only room for {MOST_NOTES} notes. Remove one first."
+        else:
+            self.ai.set_notes([*notes, rule])
+            text = f"Remembered: “{rule[:LONGEST_NOTE]}” It goes along with every question from now on."
+        self._add(
+            f'<p style="color:{self._theme.muted}">{escape(text)} <a href="cf:notes">What the assistant remembers</a></p>'
+        )
+
+    def edit_notes(self) -> None:
+        dialog = NotesDialog(self.ai.notes, self.window_)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.ai.set_notes(dialog.notes)
+        dialog.deleteLater()
 
     # -- settings and data ------------------------------------------------
 

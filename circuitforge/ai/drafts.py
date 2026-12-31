@@ -18,6 +18,7 @@ from ..core.ops import next_reference
 from ..core.schematic import SymbolDef
 from ..core.symbols import block_symbol, is_supply, symbol_library
 from .answers import BadAnswer, _complete, _json, _object, problems
+from .prompts import preferences
 from .providers import AIError, Message, Picture, Provider, Trouble, Usage
 
 OTHER = "Other"
@@ -120,6 +121,7 @@ class Material:
     sheets: list[Sheet] = field(default_factory=list)
     left_out: list[str] = field(default_factory=list)
     earlier: str = ""  # a draft that the user wants corrected, as JSON
+    preferences: tuple[str, ...] = ()  # what the user wants to be remembered
 
     @property
     def pictures(self) -> list[Picture]:
@@ -154,10 +156,12 @@ class Material:
             room -= len(sheet.text)
             if sheet.text or sheet.picture:
                 sheets.append(sheet)
-        return Material(self.notes, sheets, list(dict.fromkeys(left_out)), self.earlier)
+        return Material(self.notes, sheets, list(dict.fromkeys(left_out)), self.earlier, self.preferences)
 
     def messages(self) -> list[Message]:
         rows = [f"What the user wants:\n{self.notes or 'Draft the circuit in these documents.'}"]
+        if self.preferences:
+            rows.append(preferences(self.preferences))
         shown = 0
         for sheet in self.sheets:
             if sheet.picture:

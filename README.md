@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection. An optional AI assistant can use a service of your choice.
 
-Version 2.6 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 2.7 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -50,13 +50,17 @@ The pictures show the example that comes with the program, sample files made for
 
 *The calculators, with their formulas and limits.*
 
+![The assistant works on a task in steps](docs/screenshot-task.png)
+
+*A task in steps: a plan, a simulation, a change on a copy, and the same simulation again. The numbers come from ngspice. The words are a made-up sample, not the output of a real model.*
+
 ![The assistant beside the board](docs/screenshot-assistant.png)
 
 *The assistant. The answer in this picture is a made-up sample, not the output of a real model.*
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-2.6.0.exe`. The same program is also available as `CircuitForge-2.6.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-2.7.0.exe`. The same program is also available as `CircuitForge-2.7.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -71,7 +75,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open the example board**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 2.6
+## What works in 2.7
 
 | Area | Features |
 | --- | --- |
@@ -99,7 +103,7 @@ On first start, choose **Open the example board**, or press **F1** for the [gett
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
 | Circuits from documents (optional, with an AI service) | A draft of the schematic from a PDF, a picture, a Word file or notes, checked by you beside its source before it is added |
-| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve |
+| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve; work in several steps with the calculators, the simulation and the rule checks; a list of your preferences and corrections that it keeps to |
 | Reports | The check results as a web page or a CSV table |
 | Editing | Undo and redo, multi-selection, a selection filter by kind of object and board side, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
 | View | Zoom, pan, fit, grid and snapping, mm and mil, measuring, layer visibility and colours, dark and light themes |
@@ -115,6 +119,8 @@ Press **F2** in the application for all shortcuts.
 - Documents and pictures are asked about separately. The window shows the pages, or the parts of them that you marked, as they are sent, with the names of the files. Nothing of your design goes along.
 - The data holds parts, connections, positions, rules and reported problems. It never holds file names, the title or the author. Values, net names and properties that you wrote are part of it.
 - When a proposed change does not work, the result of trying it is sent back once so that the model can correct itself. A request that is too large is sent again with less data.
+- When the assistant works in steps, every step sends the design with the changes tried so far, and the results of checks, calculations and simulations. The window at the start says so, and the same services get it.
+- What the assistant remembers is stored in the settings of the program, not in the project, and goes along with every question.
 - With Ollama on your own computer, nothing leaves it. **Never send design data to other computers** makes sure of that.
 - Services have their own terms, limits and prices. On Google Gemini's unpaid tier, Google may use what you send to improve its products and people may read it (terms read on 2026-12-30). The settings say for each service whether its terms allow training with your data, as read on 2026-12-31. Check them yourself before you send something confidential.
 - Limits come from the services where they report them (Groq, Mistral, OpenRouter, and Google once a limit is reached). For Cloudflare and for limits you enter yourself, the program counts, so use elsewhere is not included. Z.ai and NVIDIA do not publish theirs.
@@ -124,11 +130,12 @@ Press **F2** in the application for all shortcuts.
 
 - **The assistant can be wrong**, also when it sounds certain. It sees an extract of the design as text. Treat its answers as hints for an engineer.
 - **A draft from a document needs checking.** Models misread small print and crossing lines, and small models on your own computer do so more often. The checks find open pins and names that do not fit, but not a wrong value or a wrong connection that looks right. This was tested with simulated answers, not with real models.
+- **Work in steps** was tested with simulated answers and the real simulator, not with real models. Small models may plan badly or give up early. A task ends after 15 steps and can then be continued.
 - A draft holds 150 parts at most, and takes one circuit at a time. Old Word files (`.doc`) have to be saved as `.docx` or PDF first.
 - The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
 - Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals. One run stops after 45 seconds; run it again for the rest.
-- The assistant can only add parts from the built-in library. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings.
+- The assistant can only add parts from the built-in library. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 
 - KiCad import: boards with inner copper layers lose what is on them, long holes become round, and unusual pad shapes become rectangles. Keep-out areas, texts and pictures on the board are left out. The report names every part concerned. It was tested with sample projects that come with KiCad 6 to 10, compared with KiCad's own netlists and Gerber files.

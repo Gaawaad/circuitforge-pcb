@@ -67,8 +67,9 @@ class DataDialog(QDialog):
         ask: bool,
         parent: QWidget | None = None,
         local_first: bool = False,
+        steps: int = 1,
     ) -> None:
-        """``context`` is design data, or the pages that the user picked."""
+        """``context`` is design data, or the pages that the user picked. ``steps`` is how often it is sent at most."""
         super().__init__(parent)
         papers = isinstance(context, Material)
         size = sum(len(m.text) for m in messages)
@@ -94,7 +95,12 @@ class DataDialog(QDialog):
             ]
         if context.left_out:
             details.append(f"Left out to keep it short: {', '.join(context.left_out)}.")
-        if ask:
+        if steps > 1:
+            details.append(
+                f"The assistant works in up to {steps} steps. With each one, the design data after its changes and the "
+                "results of checks, calculations and simulations go to the same services."
+            )
+        elif ask:
             details.append(
                 "If the list has mistakes, it is sent back once."
                 if papers
@@ -288,6 +294,7 @@ class ProposalDialog(QDialog):
         self.list = QListWidget()
         self.list.setWordWrap(True)
         self.plan = ready or self._make(None)
+        self._offered = ["" if s.problem else s.text for s in self.plan.steps]
         for step in self.plan.steps:
             item = QListWidgetItem(_row_text(step))
             flags = Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled
@@ -358,6 +365,12 @@ class ProposalDialog(QDialog):
     def chosen_steps(self) -> list[str]:
         chosen = self._chosen()
         return [s.text for n, s in enumerate(self.plan.steps) if n in chosen and not s.problem]
+
+    @property
+    def declined_steps(self) -> list[str]:
+        """Changes that would work, but that the user left out."""
+        chosen = self._chosen()
+        return [t for n, t in enumerate(self._offered) if t and n not in chosen]
 
     def _chosen(self) -> set[int]:
         rows = range(self.list.count())

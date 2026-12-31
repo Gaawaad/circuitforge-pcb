@@ -59,6 +59,7 @@ class Outcome:
     problem: str = ""
     unfinished: bool = False  # another run may repair more
     steps: list[str] = field(default_factory=list)  # what was done
+    declined: list[str] = field(default_factory=list)  # possible changes that the user did not want
     solved: int = 0  # how many of the reported problems are gone
 
 
@@ -150,10 +151,12 @@ class Fixer:
             task.changes = [Change(action, target)]
             self._work_out(task, text)
 
-    def preview(self, changes: Sequence[Change], finish: Finish) -> None:
-        """Show what proposed changes would do, and make those that the user picks."""
+    def preview(self, changes: Sequence[Change], finish: Finish, cache: Cache | None = None) -> None:
+        """Show what proposed changes would do, and make those that the user picks.
+
+        ``cache`` holds what was worked out for them already."""
         if task := self._begin(finish, None):
-            task.changes = changes
+            task.changes, task.cache = changes, dict(cache or {})
             self._work_out(task, "Trying the changes on a copy…")
 
     # -- one task after another -------------------------------------------
@@ -419,6 +422,7 @@ class Fixer:
                 left,
                 unfinished=task.stopped or bool(task.lost),
                 steps=dialog.chosen_steps,
+                declined=dialog.declined_steps,
                 solved=len(solved),
             ),
         )

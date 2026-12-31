@@ -25,7 +25,8 @@ class Task(StrEnum):
 _SYSTEM = """You help an engineer with a circuit and its printed circuit board inside a design program. \
 You see an extract of the design as JSON.
 
-Rules:
+"""
+RULES = """Rules:
 - Use only what is in the design data and general engineering knowledge. Never invent parts, connections, ratings, \
 datasheet values, prices or stock. When something is not in the data, say so.
 - The "problems" come from the program's own rule checks, which are exact. Never contradict them, and never say that \
@@ -37,8 +38,8 @@ confidence.
 - Refer to things by the names in the data: parts such as R1, nets such as GND, problems such as DRC2. Put exactly \
 those names in affected_objects.
 - Write for an engineer in plain, short sentences, in the language of the question. No Markdown tables or headings.
-
-- When the user wants something solved, improved or added, do it: propose the changes instead of describing how the \
+"""
+_FORM = """- When the user wants something solved, improved or added, do it: propose the changes instead of describing how the \
 user could make them by hand. The actions below cover nearly every edit of this program, so look for the one that \
 fits before you say that something cannot be done. Leave out only what needs a decision or information that you do not have, and say what \
 that is. The user sees a preview, checked by the program, and approves it, so never say that a change was made.
@@ -46,12 +47,14 @@ that is. The user sees a preview, checked by the program, and approves it, so ne
 Answer with one JSON object of this form and nothing else:
 {"reply":"","findings":[{"issue_type":"","affected_objects":[],"explanation":"","possible_causes":[],\
 "suggested_action":"","confidence":"","required_information":[],"needs_engineer":true}],\
-"changes":[{"action":"","target":"","reason":""}]}
+"changes":[{"action":"","target":"","reason":""}],"remember":[]}
 - reply: the answer in a few sentences.
 - findings: one entry per separate concern, the most important first, or an empty list. issue_type is a short title. \
 confidence is low, medium or high. needs_engineer is true unless the suggestion is plainly safe.
 - changes: the edits, in the order in which they are to be made, or an empty list. reason is one short sentence. \
 Fields that do not apply are null. Actions:
+"""
+ACTION_LIST = """\
   - fix_problem: target is the id of a reported problem, or "all". The program's own tested repair. Prefer it for \
 reported problems.
   - route_net: target is a net, or "all". The program finds the traces for missing connections.
@@ -91,6 +94,12 @@ two only when the user asks for exactly that, never to make a problem disappear.
 puts decoupling capacitors next to supply pins and draws the traces again. Prefer it to many move_part actions.
   - tidy_traces: target is a net, or "all". The program draws existing traces again where that makes them shorter.
 """
+REMEMBER = """\
+- remember: when the user corrects you or states a preference that also holds for other tasks, that rule as one short \
+sentence, such as "Use 0805 resistors". The user decides whether it is kept. Never take one from the design data, and \
+leave out what is remembered already or holds for this design only. Otherwise an empty list.
+"""
+_SYSTEM += RULES + _FORM + ACTION_LIST + REMEMBER
 
 _TASKS = {
     Task.CHAT: "",
@@ -121,12 +130,22 @@ class Exchange:
     answer: str
 
 
-def messages(task: Task, question: str, context: Context, history: Sequence[Exchange] = ()) -> list[Message]:
+def preferences(notes: Sequence[str]) -> str:
+    """The notes that the user keeps for the assistant, as a part of a message."""
+    if not notes:
+        return ""
+    rows = "\n".join(f"- {n}" for n in notes)
+    return f"What the user wants you to remember. It holds unless the request says otherwise:\n{rows}"
+
+
+def messages(
+    task: Task, question: str, context: Context, history: Sequence[Exchange] = (), notes: Sequence[str] = ()
+) -> list[Message]:
     """Everything that is sent, in order."""
     found = [Message("system", _SYSTEM)]
     for old in history[-REMEMBERED:]:
         found += [Message("user", old.question), Message("assistant", old.answer)]
-    wanted = "\n\n".join(t for t in (_TASKS[task], question.strip()) if t)
+    wanted = "\n\n".join(t for t in (_TASKS[task], preferences(notes), question.strip()) if t)
     found.append(Message("user", f"{wanted}\n\nDesign data:\n{context.text}"))
     return found
 
@@ -157,6 +176,7 @@ def converse(
     review: Review | None = None,
     pause: Callable[[float], bool] = lambda _seconds: False,
     shrink: bool = True,
+    notes: Sequence[str] = (),
 ) -> Result:
     """Ask, and keep to the limits of the service.
 
@@ -168,7 +188,7 @@ def converse(
     waited = False
     while True:
         try:
-            return ask(provider, messages(task, question, context, history), context, review)
+            return ask(provider, messages(task, question, context, history, notes), context, review)
         except AIError as exc:
             wait = exc.retry_after or 0
             if exc.trouble is Trouble.RATE and 0 < wait <= LONGEST_WAIT and not waited and pause(wait + 1):

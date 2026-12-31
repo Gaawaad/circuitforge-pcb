@@ -44,6 +44,7 @@ from ..sim.deck import Deck, build_deck, find_supplies, sweepable
 from ..sim.engine import MISSING, SimulationError, Stopped, engine_version, find_engine
 from ..sim.library import Library, ModelError, read_library
 from ..sim.models import MODEL, PINS, choices, property_of
+from ..sim.report import report, rounded
 from ..sim.simulate import Results, measure, simulate
 from .ai_settings import Job
 from .plot import CURVE_COLORS, Line, Pane, Plot, value_text
@@ -419,7 +420,7 @@ class SimPanel(QWidget):
             "• Traces, wires and temperature differences between parts are not part of the calculation.",
         ]
         self.notes.setPlainText("\n".join(lines))
-        engine = self._engine()
+        engine = self.engine_path()
         name = (engine_version(engine) or "This program is not ngspice:") if engine else ""
         self.engine.setText(f"Engine: {name} {engine}" if engine else MISSING)
         if self._job is None:
@@ -554,7 +555,7 @@ class SimPanel(QWidget):
 
     # -- running ----------------------------------------------------------
 
-    def _engine(self) -> Path | None:
+    def engine_path(self) -> Path | None:
         return find_engine(str(self.settings.value(ENGINE_SETTING) or "")) or find_engine()
 
     def run_or_stop(self) -> None:
@@ -570,7 +571,7 @@ class SimPanel(QWidget):
             return
         self.sheet.check_now()
         self.refresh()
-        engine = self._engine()
+        engine = self.engine_path()
         if engine is None:
             self._say(MISSING, True)
             return
@@ -730,11 +731,11 @@ class SimPanel(QWidget):
         self.values_note.setText(texts[results.analysis] if results else "Press Run to calculate the circuit.")
         self.nets.setRowCount(len(nets))
         for row, (name, volts) in enumerate(sorted(nets, key=lambda n: natural_key(n[0]))):
-            self._put(self.nets, row, (name, format_quantity(_rounded(volts), "V", 4)))
+            self._put(self.nets, row, (name, format_quantity(rounded(volts), "V", 4)))
         self.parts.setRowCount(len(parts))
         for row, p in enumerate(parts):
-            current = "–" if p.current is None else format_quantity(_rounded(p.current), "A", 4)
-            power = "–" if p.power is None else format_quantity(_rounded(p.power), "W", 3)
+            current = "–" if p.current is None else format_quantity(rounded(p.current), "A", 4)
+            power = "–" if p.power is None else format_quantity(rounded(p.power), "W", 3)
             self._put(self.parts, row, (p.ref, current, power, p.model))
 
     @staticmethod
@@ -802,32 +803,8 @@ class SimPanel(QWidget):
 
     def report(self) -> str:
         """The results in words, for the assistant."""
-        results = self.results
-        assert results
-        lines = [f"Simulation with ngspice: {results.analysis.label}."]
-        if results.analysis is Analysis.TRAN:
-            lines[0] += f" {format_quantity(results.settings.duration, 's')} were calculated."
-        for _, curve in self._curves():
-            if results.analysis is Analysis.AC:
-                values = curve.decibels()
-                picks = [0, len(values) // 4, len(values) // 2, 3 * len(values) // 4, -1]
-                shown = ", ".join(f"{format_quantity(curve.x[k], 'Hz')}: {values[k]:.1f} dB" for k in picks)
-            else:
-                m = measure(curve)
-                shown = ", ".join(
-                    f"{n} {format_quantity(v, curve.unit)}"
-                    for n, v in (("low", m.low), ("high", m.high), ("mean", m.mean))
-                )
-                if results.analysis is Analysis.TRAN and m.frequency:
-                    shown += f", frequency {format_quantity(m.frequency, 'Hz')}"
-            lines.append(f"{curve.label}: {shown}")
-        if results.analysis is not Analysis.AC:
-            volts = ", ".join(f"{n} {format_quantity(_rounded(v), 'V')}" for n, v in results.net_voltages()[:40])
-            lines.append(f"Voltages at the end: {volts}")
-            hot = sorted((p for p in results.part_points() if p.power), key=lambda p: -abs(p.power or 0))[:15]
-            lines.append("Power at the end: " + ", ".join(f"{p.ref} {format_quantity(p.power or 0, 'W')}" for p in hot))
-        lines += ["Assumptions: " + "; ".join(dict.fromkeys(results.deck.notes))]
-        return "\n".join(lines)
+        assert self.results
+        return report(self.results, [curve for _, curve in self._curves()])
 
     def explain(self) -> None:
         if self.results:
@@ -919,11 +896,6 @@ class ModelsDialog(QDialog):
             return
         text = data.decode("utf-8-sig", "replace") if b"\0" not in data[:4] else data.decode("utf-16", "replace")
         self.edit.setPlainText("\n\n".join(t for t in (self.text(), f"* {path.name}\n{text.strip()}") if t))
-
-
-def _rounded(value: float) -> float:
-    """Leaves out what is only an error of the calculation."""
-    return 0.0 if abs(value) < 2e-11 else value
 
 
 def _safe(text: str) -> str:

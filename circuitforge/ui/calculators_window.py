@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
 
 from ..core.calculators import CALCULATORS, Calculator, InputError, Row
 from ..core.decoupling import advice, supply_pins
-from ..core.quantity import parse_quantity
 from ..core.units import mm
 from .sheet_dialogs import make_table
 from .widgets import ChoiceCombo
@@ -32,7 +31,6 @@ from .widgets import ChoiceCombo
 if TYPE_CHECKING:
     from .main_window import MainWindow
 
-_SCALE = {"mm": 1e-3, "um": 1e-6}
 _SHOWN = {"um": "µm"}
 
 
@@ -120,20 +118,12 @@ class CalculatorPage(QWidget):
                 continue
             wrong = True
             try:
-                if field.unit in _SCALE:
-                    value = float(widget.text().replace(",", ".")) * _SCALE[field.unit]
-                elif field.unit in ("K", "K/W"):
-                    value = float(widget.text().replace(",", "."))
-                else:
-                    value = parse_quantity(widget.text(), field.unit)
+                values[field.key] = field.read(widget.text())
                 wrong = False
-            except ValueError as exc:
-                raise InputError(f"{field.label}: type a number such as {field.default}") from exc
             finally:
                 widget.setProperty("invalid", wrong)
                 widget.style().unpolish(widget)
                 widget.style().polish(widget)
-            values[field.key] = value
         return values
 
     def calculate(self) -> None:
