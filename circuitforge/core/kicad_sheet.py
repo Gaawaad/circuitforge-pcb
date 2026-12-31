@@ -130,6 +130,7 @@ class SheetReader:
         self.off_board: list[str] = []
         self._files: dict[Path, Node] = {}
         self._missing: list[str] = []
+        self._other_names: set[str] = set()
         #: (strength, depth, text) of the names of a net, by a member of its group
         self._claims: list[tuple[int, int, str, Hashable]] = []
         self._labels: list[tuple[Hashable, Point, str, int]] = []
@@ -628,6 +629,8 @@ class SheetReader:
                         name, n = f"{base}_{n}", n + 1
                     owner[name.casefold()] = root
                     names[root] = name
+            if names.get(root, text) != text:
+                self._other_names.add(f"{text}: {names[root]}")
                 text = names[root]
             made = Label(new_id("lbl"), at, text, angle)
             self.target.sheet.objects[made.id] = made
@@ -636,6 +639,12 @@ class SheetReader:
 
     def _report(self) -> None:
         note = self.target.note
+        if self._other_names:
+            note(
+                "These nets had more than one name. In CircuitForge every label shows the name that counts in KiCad.",
+                sorted_names(self._other_names),
+                check=False,
+            )
         if self._missing:
             note("These sheets were not found beside the project, so what is on them is missing.", self._missing)
         if self._unknown:

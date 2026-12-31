@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 from collections.abc import Hashable, Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from .geometry import Point, bbox_of, polygon_area, polygon_problem
@@ -204,7 +204,9 @@ class Converter:
             while name.casefold() in taken:
                 name += "_"
             taken.add(name.casefold())
-            changes[net_id] = Net(net_id, name)
+            net = self.board.objects[net_id]
+            assert isinstance(net, Net)
+            changes[net_id] = replace(net, name=name)
         self.board.apply(changes)
 
     def _bring_in_step(self, library: dict[str, FootprintDef] | None = None) -> None:
