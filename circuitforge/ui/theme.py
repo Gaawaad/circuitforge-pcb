@@ -24,6 +24,7 @@ class Theme:
     accent_text: str
     error: str
     warning: str
+    success: str
     canvas: str
     board: str
     grid: str
@@ -44,6 +45,7 @@ DARK = Theme(
     accent_text="#14171c",
     error="#ff6b6b",
     warning="#f0b429",
+    success="#5fc98b",
     canvas="#0f1217",
     board="#171d25",
     grid="#2b3340",
@@ -88,6 +90,7 @@ LIGHT = Theme(
     accent_text="#ffffff",
     error="#c62828",
     warning="#a86400",
+    success="#1f7a43",
     canvas="#dfe3e8",
     board="#fbfcfd",
     grid="#d3d9e0",
@@ -256,6 +259,11 @@ ICONS: dict[str, Callable[[QPainter], None]] = {
         _lines((12, 3), (20, 7), (20, 16), (12, 21), (4, 16), (4, 7), (12, 3)),
         _lines((4, 7), (12, 11.5), (20, 7)),
         _lines((12, 11.5), (12, 21)),
+    ),
+    "layers": _all(
+        _lines((12, 3), (21, 8), (12, 13), (3, 8), (12, 3)),
+        _lines((3, 12), (12, 17), (21, 12)),
+        _lines((3, 16), (12, 21), (21, 16)),
     ),
     "calculator": _all(
         _rect(5, 3, 14, 18),

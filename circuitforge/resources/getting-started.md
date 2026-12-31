@@ -107,7 +107,7 @@ For a zone of any other shape, press **N**, click the corners and press **Enter*
 
 ## 8. Check and save
 
-The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters. **Fix** looks for a repair of the chosen line and **Fix all** for repairs of everything, such as routes for missing connections. You see the result before anything changes.
+The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters. **Fix** looks for a repair of the chosen line and **Fix all** for repairs of everything, such as routes for missing connections. A bar above the list shows the progress, and the list shows which problems are waiting, being worked on, repaired or not repairable. You can go on working meanwhile, and **Stop** keeps what was found. You see the result before anything changes.
 
 - **Rules** sets the limits. Start from your manufacturer's preset, and give supplies wider traces with a net class.
 - **Accept** keeps a violation and notes your reason.
@@ -120,7 +120,7 @@ The previous save is kept next to the project as a `.bak` file. If the applicati
 
 ## 9. Look at it in 3D
 
-Press **Ctrl+3**. Drag to turn the board, drag with the right button to move it, and use the wheel to zoom. The window follows your changes.
+Press **Ctrl+3**. Drag to turn the board, drag with the right button to move it, and use the wheel to zoom. The view has its own tab beside the schematic and the PCB, and follows your changes. Close the tab with its cross.
 
 Parts are drawn as typical bodies of their package. To show the real part, select its footprint in the list and choose a STEP or STL file, for example from the manufacturer's website. A part whose model file is missing appears as a clear red box.
 
@@ -131,6 +131,8 @@ Press **Ctrl+Shift+E**. The dialog lists what is unfinished and writes:
 - a ZIP with the Gerber and drill files, which is what a board maker asks for
 - a parts list and a placement file for assembly
 - fabrication and assembly drawings as PDF
+
+To check the files yourself, press **Ctrl+7**, open the ZIP and choose **Compare with my board**. It says for every layer whether the files are the same as your design.
 
 Before you order, open the ZIP in the board maker's online preview and compare it with the 3D view. Assembly services count part angles in different ways, so check the rotation of every part in their preview too. The **Placement** tab corrects them.
 
@@ -165,10 +167,27 @@ You can also build a board directly. On the **PCB** tab, place footprints from t
 
 Projects of Proteus 8.6 and 8.13 were tested. Simulation models are not taken over.
 
+## Open a KiCad project
+
+1. Choose **File > Import a project** and pick the `.kicad_pro` file. Keep the schematic and board files beside it.
+2. Read the report. **Please check** lists what may need your attention, for example long holes or inner copper layers.
+3. Compare the schematic and the PCB with KiCad, then press **Ctrl+S** to save a CircuitForge project. The KiCad files stay as they are.
+
+KiCad 6 and newer can be opened. Open an older project in a new KiCad and save it there first.
+
+## Look at Gerber and drill files
+
+1. Press **Ctrl+7** and open the files, a folder or a ZIP. Files of any program work.
+2. **Top**, **Bottom** and **All** choose the side. The list turns single layers on and off. If a layer was not recognised, choose what it is under **This file is**.
+3. Click a place to see what is there.
+4. **Compare with my board** marks where the files differ from the open project.
+
+The files are only shown. They hold shapes, not parts, so they cannot be edited as a board.
+
 ## Good to know
 
 - Wires and traces attached to a part follow it when it moves. Turn this off under **Edit > Traces and wires follow moved parts**.
-- **Ctrl+1** shows the schematic and **Ctrl+2** the PCB, **Ctrl+3** the 3D view, **Ctrl+4** the assistant, **Ctrl+5** the simulation and **Ctrl+6** the calculators. The same parts stay selected.
+- **Ctrl+1** shows the schematic and **Ctrl+2** the PCB, **Ctrl+3** the 3D view, **Ctrl+4** the assistant, **Ctrl+5** the simulation, **Ctrl+6** the calculators and **Ctrl+7** the production files. The same parts stay selected.
 - Drag a selection box to the right to select what is fully inside it, or to the left to select everything it touches.
 - Click the same spot again to reach an object underneath.
 - **H** highlights a net, **G** and **U** change the PCB grid and units, **M** measures on the PCB, and **F2** lists all shortcuts.

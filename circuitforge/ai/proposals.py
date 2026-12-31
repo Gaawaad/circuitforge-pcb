@@ -26,6 +26,7 @@ from ..core.tidy import tidy
 from ..core.units import mm
 from .answers import Change
 
+BUILDS_ON = "It builds on a change that is not chosen"
 NARROWEST, WIDEST = mm(0.05), mm(20)
 EVERYTHING = ("", "*", "all", "everything", "all nets", "all problems")
 
@@ -42,6 +43,15 @@ class Edit:
     board: Changes = field(default_factory=dict)
     sheet: SheetChanges = field(default_factory=dict)
     text: str = ""  # better than what is known before trying
+    #: The objects that it changes, as they were. With this, the edit is also used when other steps
+    #: before it are left out, as long as they did not touch the same objects.
+    before: dict[str, object] | None = None
+
+    def fits(self, board: Board, sheet: Schematic) -> bool:
+        return all(
+            (board.objects.get(k) if k in self.board else sheet.objects.get(k)) == v
+            for k, v in (self.before or {}).items()
+        )
 
 
 #: What each step does, by its number and the numbers of the steps made before it.
@@ -99,16 +109,24 @@ def plan(
     for number, change in enumerate(changes):
         use = chosen is None or number in chosen
         found = cache.get((number, frozenset(made)))
-        if found is None and not use:
-            found = next((v for (n, _), v in cache.items() if n == number), None)
+        if found is None:
+            known = next((v for (n, _), v in cache.items() if n == number), None)
+            if not use:
+                found = known
+            elif known and known[0] and known[0].before is not None:  # worked out once, which can take long
+                found = known if known[0].fits(copy, sheet) else (None, replace(known[1], problem=BUILDS_ON))
         if found is None:
             found = _try(change, copy, sheet, follow, linked, seconds, wanted)
             cache[number, frozenset(made)] = found
         edit, step = found
         steps.append(step)
         if use and edit is not None:
-            copy.apply(edit.board)
-            sheet.apply(edit.sheet)
+            try:
+                copy.apply(edit.board)
+                sheet.apply(edit.sheet)
+            except IntegrityError:  # only possible for an edit that was made for other steps before it
+                steps[-1] = replace(step, problem=BUILDS_ON)
+                continue
             made.add(number)
     result = Plan(steps, copy, sheet)
     before, after = check_board(board), check_board(copy)
@@ -172,16 +190,26 @@ def shortcomings(result: Plan) -> str:
     return "\n".join(rows)
 
 
-def from_repairs(done: Iterable[Repair]) -> tuple[list[Change], Cache]:
-    """Repairs that were already worked out, in the form that the preview takes."""
+def from_repairs(done: Iterable[Repair], board: Board, sheet: Schematic) -> tuple[list[Change], Cache]:
+    """Repairs that were already worked out for a design, in the form that the preview takes."""
     changes: list[Change] = []
     cache: Cache = {}
+    on_board: dict[str, object] = dict(board.objects)
+    on_sheet: dict[str, object] = dict(sheet.objects)
     for number, step in enumerate(done):
-        action = "fix_problem" if step.issue else "route_net"
+        action = "fix_problem" if step.issue or step.issues else "route_net"
         reason = f"Solves: {step.issue.text}" if step.issue else ""
-        change = Change(action, "" if step.issue else "all", reason, issue=step.issue)
+        if step.issues:
+            reason = f"Solves {len(step.issues)} reported problems"
+        change = Change(action, "" if step.issue or step.issues else "all", reason, issue=step.issue)
         changes.append(change)
-        cache[number, frozenset(range(number))] = Edit(step.board, step.sheet), Step(change, step.text)
+        before = {k: on_board.get(k) for k in step.board} | {k: on_sheet.get(k) for k in step.sheet}
+        cache[number, frozenset(range(number))] = (
+            Edit(step.board, step.sheet, before=before),
+            Step(change, step.text),
+        )
+        on_board.update(step.board)
+        on_sheet.update(step.sheet)
     return changes, cache
 
 

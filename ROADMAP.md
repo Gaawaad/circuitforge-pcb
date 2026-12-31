@@ -130,7 +130,7 @@ Asked for by the user on 2026-12-31: "the AI assistant recommends but not solves
 | Proposals that fail are corrected once | Done | `test_unusable_changes_are_sent_back_once` |
 | Small limits of free plans | Done | `test_the_limits_of_a_service_are_kept`, `test_a_short_pause_of_the_service_is_waited_for` |
 
-## Version 2.3: calculators and simulation (this version)
+## Version 2.3: calculators and simulation
 
 Acceptance: a user can calculate a circuit with ngspice, see curves and values at probes, understand a failure, use the calculators, and accept or refuse a suggested placement. Nothing in it needs AI or a connection.
 
@@ -149,6 +149,30 @@ Acceptance: a user can calculate a circuit with ngspice, see curves and values a
 | Tidying of existing traces | Done | `test_tidied_traces_are_shorter_and_as_wide`, `test_tidy_traces_and_nothing_to_do` |
 | Models of real parts from manufacturers in the library | Open, because their licences seldom allow passing them on | |
 
+## Version 2.4: KiCad projects, production files and several AI services (this version)
+
+Acceptance: a user can open a KiCad project and get the same connections and the same copper, open the Gerber and drill files of any program, see what each layer is, and compare them with a board. Large boards stay quick, one press repairs all that can be repaired, and the assistant goes on when an AI service is at its limit.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| KiCad schematics, with several sheets, units and buses | Done | `test_all_sheets_and_units_of_the_schematic_are_joined`; netlists compared with KiCad's own for its sample projects, outside this repository |
+| KiCad boards, with net classes and limits | Done | `test_the_board_keeps_its_places_sides_and_copper`, `test_rules_and_production_settings_come_along`, `test_board_and_schematic_belong_together` |
+| Original untouched, report of what was changed | Done | `test_any_file_opens_the_whole_project_and_stays_as_it_is`, `test_what_cannot_be_kept_is_reported` |
+| Gerber and drill files of any program | Done | `test_shapes_have_the_right_area`, `test_macros`, `test_drill_files_in_different_forms`; about 310 files of some 20 programs compared with gerbv, outside this repository |
+| Each layer recognised, and correctable | Done | `test_layers_are_known_by_their_names`, `test_the_kind_of_a_file_can_be_corrected` |
+| Comparison with the board | Done | `test_our_own_files_are_the_same_as_the_board`, `test_a_moved_trace_is_found`, `test_comparing_with_the_board` |
+| Files of other programs recognised by content | Done | `test_programs_are_told_apart_by_content`, `test_files_that_many_programs_write` |
+| 3D view as a tab | Done | `test_the_3d_view_is_a_tab_that_can_be_closed` |
+| Large boards stay quick, also when zooming out | Done | `test_a_large_board_is_checked_in_the_background`, `test_moving_the_view_gives_the_same_picture`, `test_zooming_out_fast_leaves_nothing_empty` |
+| Fix all beside the user's work, with the state of every problem and no time limit | Done | `test_the_window_stays_usable_and_shows_every_step`, `test_stopping_keeps_what_was_found`, `test_the_reason_is_shown_for_what_is_not_repaired` |
+| Repairs fitted to edits made meanwhile | Done | `test_repairs_are_fitted_to_a_changed_design`, `test_a_change_meanwhile_is_kept` |
+| Several AI services, the next one when one cannot answer | Done | `test_the_order_and_what_makes_it_move_on`, `test_the_order_can_be_changed`; with simulated services, not with real accounts |
+| Limits of the AI services in view while they work | Done | `test_limits_are_shown_while_working`, `test_limits_in_answers_are_understood` |
+| Design data only to the services the user allows | Done | `test_all_that_is_sent_can_be_seen_first`, `test_refused_services_are_offered_again_after_the_settings`, `test_nothing_is_sent_after_stop` |
+| Damaged files do no harm | Done | `test_damaged_files_never_do_more_than_fail_politely`, `test_a_small_file_cannot_fill_the_memory` |
+| Long holes, inner layers, keep-out areas | Planned for 3.0 | |
+| A board that can be edited, rebuilt from Gerber files | Open; it would be a guess | |
+
 ## Later versions
 
 | Version | Scope |
@@ -156,22 +180,22 @@ Acceptance: a user can calculate a circuit with ngspice, see curves and values a
 | 2.1 | Done: open Proteus 8 projects |
 | 2.2 | Done: repairs of reported problems, routing of missing connections, an assistant that wires and adds parts |
 | 2.3 | Done: engineering calculators, simulation with ngspice, placement suggestions for a whole board, tidying of traces |
-| 2.4 (proposed, next) | Open other projects, part 2: recognise files by their content, import KiCad projects, read Gerber and drill files |
-| 2.5 (proposed) | Open other projects, part 3: Altium |
+| 2.4 | Done: KiCad projects, Gerber and drill files, recognising files by their content, the 3D view as a tab, speed on large boards, Fix all with live progress, several AI services with limits in view |
+| 2.5 (proposed, next) | Open other projects, part 3: Altium |
 | 2.6 (proposed) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
 | 2.7 (proposed) | Assistant as an agent: work through a task in several steps, and learn from corrections |
-| 3.0 | Multilayer boards, differential pairs, library editors, variants, KiCad export |
+| 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open. The agent can use the calculators and the simulation of 2.3 as tools.
 
-### Notes for 2.4 and 2.5: files of other programs
+### Notes for 2.5 and later: files of other programs
 
-The user has projects in Proteus, Altium Designer and KiCad, so these come first. Proteus was done first, as the user asked. [docs/file-formats.md](docs/file-formats.md) holds the full list of formats, with what can be expected of each.
+The user has projects in Proteus, Altium Designer and KiCad, so these come first. Proteus came with 2.1 and KiCad with 2.4. [docs/file-formats.md](docs/file-formats.md) holds the full list of formats, with what can be expected of each.
 
 - **Recognising** looks at the content, not only at the name. `.brd`, `.sch`, `.pcb`, `.prj` and `.lib` are used by many programs.
 - **Importing** creates a new CircuitForge project and a report of everything that was changed, simplified or left out. The original file is never written to.
-- **Gerber and drill files** (CircuitForge writes them since 1.3) open as a picture of each layer to compare with the design. They hold shapes, not parts, so a board rebuilt from them is a guess and is marked as one.
+- **Gerber and drill files** open since 2.4 as a picture of each layer to compare with the design. They hold shapes, not parts, so a board rebuilt from them would be a guess and would be marked as one.
 - Boards with more than two copper layers can be shown but not edited before 3.0.
 
 ### Notes for 2.6 and 2.7: documents and an agent

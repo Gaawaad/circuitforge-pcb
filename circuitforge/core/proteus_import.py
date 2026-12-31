@@ -10,19 +10,18 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter, defaultdict
-from collections.abc import Hashable, Iterable, Iterator
+from collections.abc import Hashable
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from . import proteus
-from .geometry import BBox, Point, bbox_of, bbox_union, point_in_polygon, polygon_area, polygon_problem
-from .imported import Imported, Note
+from .converting import Connection, Converter, corners, direction, middle, outlines, sorted_names, without_repeats
+from .geometry import BBox, Point, bbox_of, bbox_union, point_in_polygon, polygon_problem
+from .imported import Imported
 from .lettering import text_strokes
-from .library import builtin_library
 from .model import (
-    Board,
     BoardInfo,
     Component,
     FootprintDef,
@@ -40,12 +39,11 @@ from .model import (
     natural_key,
     new_id,
 )
-from .netlist import Netlist, build_netlist, on_wire
+from .netlist import on_wire
 from .project import Project
 from .proteus import BoardPart, Device, DevicePin, Drawing, Line, Place, Sheet, SheetPart
-from .schematic import GRID, Label, NoConnect, PinDef, PinType, Schematic, Symbol, SymbolDef, SymbolShape, Wire
+from .schematic import GRID, Label, NoConnect, PinDef, PinType, Symbol, SymbolDef, SymbolShape, Wire
 from .symbols import symbol_library
-from .sync import Kind, plan_board_update
 from .units import mm
 
 _PIN_TYPES = {
@@ -71,23 +69,6 @@ def convert(source: proteus.ProteusProject, title: str) -> Imported:
     return _Converter(source, title).run()
 
 
-class _Groups:
-    """Which things are joined."""
-
-    def __init__(self) -> None:
-        self.parent: dict[Hashable, Hashable] = {}
-
-    def find(self, key: Hashable) -> Hashable:
-        self.parent.setdefault(key, key)
-        while self.parent[key] != key:
-            self.parent[key] = self.parent[self.parent[key]]
-            key = self.parent[key]
-        return key
-
-    def join(self, a: Hashable, b: Hashable) -> None:
-        self.parent[self.find(a)] = self.find(b)
-
-
 @dataclass(slots=True)
 class _Unit:
     """One drawing of a part on a sheet. A part such as a double op-amp has several."""
@@ -98,25 +79,8 @@ class _Unit:
     device: Device
 
 
-@dataclass(slots=True)
-class _Connection:
-    """A pin as Proteus joins it."""
-
-    symbol: str
-    pin: str
-    at: Point
-    group: Hashable
-    away: int  # direction in which a label leads away from the part
-
-
 def _shift(place: Place, by: Point) -> Place:
     return replace(place, x=place.x + by[0], y=place.y + by[1])
-
-
-def _direction(v: Point) -> int:
-    if abs(v[0]) >= abs(v[1]):
-        return 0 if v[0] >= 0 else 180
-    return 90 if v[1] > 0 else 270
 
 
 def _readable(name: str) -> str:
@@ -131,30 +95,17 @@ def _pads(text: str) -> list[str]:
     return [p for p in (p.strip() for p in re.split(r"[,/]", text)) if p and p != "*"]
 
 
-def _listed(names: Iterable[str]) -> list[str]:
-    return sorted(set(names), key=natural_key)
+class _Converter(Converter):
+    program = "Proteus"
 
-
-class _Converter:
     def __init__(self, source: proteus.ProteusProject, title: str) -> None:
+        super().__init__(title)
         self.source = source
-        self.title = title
-        self.notes: list[Note] = []
-        self.library = builtin_library()
-        self.sheet = Schematic()
-        self.board = Board()
         #: listed part -> symbol id
         self.symbol_of: dict[int, str] = {}
         self.footprint_of: dict[int, FootprintDef] = {}
-        self.renamed: dict[str, str] = {}
-        self.refs: set[str] = set()
         self.pad_net: dict[tuple[int, str], str] = {}  # (listed part, pad) -> net on the PCB
-        self.connections: list[_Connection] = []
-        self.groups = _Groups()
         self.group_names: dict[Hashable, str] = {}
-
-    def note(self, text: str, places: Iterable[str] = (), check: bool = True) -> None:
-        self.notes.append(Note(text, list(places), check))
 
     def run(self) -> Imported:
         if self.source.layout:
@@ -178,24 +129,6 @@ class _Converter:
 
     # -- names --------------------------------------------------------------------------------
 
-    def _ref(self, wanted: str, prefix: str, copy: bool = False) -> str:
-        """A reference that CircuitForge accepts: it ends in a number and is used once."""
-        wanted = wanted.strip()
-        base, n = wanted, 1
-        if not wanted:
-            base = prefix
-        elif wanted[-1].isdigit():
-            if wanted.casefold() not in self.refs:
-                self.refs.add(wanted.casefold())
-                return wanted
-            base, n = wanted + "_", 2
-        while f"{base}{n}".casefold() in self.refs:
-            n += 1
-        self.refs.add(f"{base}{n}".casefold())
-        if wanted and not copy:
-            self.renamed[wanted] = f"{base}{n}"
-        return f"{base}{n}"
-
     # -- the board -----------------------------------------------------------------------------
 
     def _board(self, layout: proteus.Layout) -> None:
@@ -213,7 +146,7 @@ class _Converter:
         simplified: set[str] = set()
         mirrored = []
         owners = self._owners(layout.parts)
-        boards = _outlines([line for d in layout.drawings if d.layer == proteus.EDGE_LAYER for line in d.drawing.lines])
+        boards = outlines([line for d in layout.drawings if d.layer == proteus.EDGE_LAYER for line in d.drawing.lines])
         if len(boards) > 1 and (kept := _one_of_a_panel(layout, boards, owners)):
             layout, boards = kept
             owners = self._owners(layout.parts)
@@ -254,10 +187,10 @@ class _Converter:
             self.note(
                 "These pads have a shape that CircuitForge does not have. They became rectangles of the same size, so"
                 " check them before you order the board.",
-                _listed(simplified),
+                sorted_names(simplified),
             )
         if mirrored:
-            self.note("These parts are mirrored in Proteus and were put on the bottom side.", _listed(mirrored))
+            self.note("These parts are mirrored in Proteus and were put on the bottom side.", sorted_names(mirrored))
 
         inner = 0
         for track in layout.tracks:
@@ -276,7 +209,7 @@ class _Converter:
         left_out = 0
         for zone in layout.zones:
             layer = _copper(zone.layer)
-            points = _without_repeats(zone.points)
+            points = without_repeats(zone.points)
             if layer is None or polygon_problem(points):
                 left_out += 1
                 continue
@@ -341,7 +274,7 @@ class _Converter:
             w, h = pad.width // 2, pad.height // 2
             points += [(x - w, y - h), (x + w, y + h)]
         silk = _silk(package.silk) if package else []
-        points += [q for s in silk for q in _corners(s.points, s.radius)]
+        points += [q for s in silk for q in corners(s.points, s.radius)]
         box: BBox = bbox_of(points or [(0, 0)], mm(0.25))
         name = part.package if part.package not in self.library else f"{part.package} (Proteus)"
         prefix = re.sub(r"[\d_]+$", "", part.ref) or "U"
@@ -445,7 +378,7 @@ class _Converter:
         if len(sheets) > 1:
             self.note(f"The schematic has {len(sheets)} sheets. They are next to each other on one sheet.", check=False)
         if missing:
-            self.note("These parts could not be read and were left out.", _listed(missing))
+            self.note("These parts could not be read and were left out.", sorted_names(missing))
         if gaps:
             self.note(f"{gaps} objects on the schematic could not be read. Compare it with Proteus.")
         if generators:
@@ -490,7 +423,7 @@ class _Converter:
             rotation, mirrored = _quarter(spot)
             made: Any = Symbol(new_id("sym"), "", name, _supply(name, ground), at, rotation, mirrored)
         else:
-            made = Label(new_id("lbl"), at, name, _direction((spot.x - at[0], spot.y - at[1])))
+            made = Label(new_id("lbl"), at, name, direction((spot.x - at[0], spot.y - at[1])))
         self.sheet.objects[made.id] = made
 
     def _name(self, listed: Hashable, group: list[_Unit]) -> str:
@@ -563,7 +496,7 @@ class _Converter:
                     self.groups.join(("pin", key, number), place)
                     if wire:
                         self.groups.join(("pin", key, number), ("wire", unit.sheet, wire))
-                    self.connections.append(_Connection(key, number, at, ("pin", key, number), 0))
+                    self.connections.append(Connection(key, number, at, ("pin", key, number), 0))
         body = bbox_union([bbox_of(s.points, s.radius) for s in shapes] + [bbox_of([(p.x, p.y)]) for p in pins]) or (
             0,
             0,
@@ -626,7 +559,7 @@ class _Converter:
                 group = ("pin", symbol.id, pad)
                 self.groups.join(group, ("name", name.casefold()))
                 self.group_names.setdefault(("name", name.casefold()), name)
-                self.connections.append(_Connection(symbol.id, pad, at, group, 0))
+                self.connections.append(Connection(symbol.id, pad, at, group, 0))
                 label = Label(new_id("lbl"), at, name, 270)
                 self.sheet.objects[label.id] = label
         self.sheet.objects[symbol.id] = symbol
@@ -639,7 +572,7 @@ class _Converter:
         node, base = local(unit, self._node(pin)), local(unit, (pin.place.x, pin.place.y))
         way = (base[0] - node[0], base[1] - node[1])
         length = max(abs(way[0]), abs(way[1])) if pin.visible else 0
-        return node, _direction(way), length
+        return node, direction(way), length
 
     def _touched(self, sheet: int, at: Point) -> bool:
         return ("at", sheet, at) in self.groups.parent
@@ -655,7 +588,7 @@ class _Converter:
         # Pins that Proteus joins without a wire: several pins of one part with the same name.
         listed_of = {symbol: listed for listed, symbol in self.symbol_of.items()}
         sizes = Counter(self.groups.find(c.group) for c in self.connections)
-        members: dict[tuple[str, str], list[_Connection]] = defaultdict(list)
+        members: dict[tuple[str, str], list[Connection]] = defaultdict(list)
         for c in self.connections:
             if net := self.pad_net.get((listed_of.get(c.symbol, 0), c.pin), ""):
                 members[c.symbol, net].append(c)
@@ -689,81 +622,8 @@ class _Converter:
             self.note(
                 "These pins are connected on the PCB but have no wire in the schematic. They got a label with the name"
                 " of the net.",
-                _listed(added),
+                sorted_names(added),
             )
-
-    def _label(self, c: _Connection, name: str) -> None:
-        symbol = self.sheet.objects[c.symbol]
-        assert isinstance(symbol, Symbol)
-        pin = next(p for p in symbol.symbol.pins if p.number == c.pin)
-        x, y = symbol.to_sheet((pin.x, pin.y))
-        dx, dy = {0: (-1, 0), 90: (0, -1), 180: (1, 0), 270: (0, 1)}[pin.angle]
-        far = symbol.to_sheet((pin.x + dx, pin.y + dy))
-        made = Label(new_id("lbl"), (x, y), name, _direction((far[0] - x, far[1] - y)))
-        self.sheet.objects[made.id] = made
-
-    def _repair(self) -> None:
-        """Make the drawing connect exactly what Proteus connects.
-
-        In Proteus two wires can touch without a connection, which means a
-        connection in CircuitForge. Such nets are joined by labels instead.
-        """
-        wanted: dict[Hashable, set[tuple[str, str]]] = defaultdict(set)
-        for c in self.connections:
-            wanted[self.groups.find(c.group)].add((c.symbol, c.pin))
-        group_of = {pin: group for group, pins in wanted.items() for pin in pins}
-        redrawn: set[Hashable] = set()
-        wrong: set[Hashable] = set()
-        for _ in range(6):
-            netlist = build_netlist(self.sheet)
-            wrong = set()
-            keep = set()
-            for net in netlist.nets:
-                mixed = {group_of[p.key] for p in net.pins if p.key in group_of}
-                mixed |= {self.groups.find(("line", w.id)) for w in net.wires}
-                if len(mixed) > 1:
-                    # The largest net stays as it is, unless it runs through a pin of another one.
-                    if not mixed & redrawn:
-                        keep.add(max(mixed, key=lambda g: (len(wanted[g]), str(g))))
-                    wrong |= mixed
-            for group, pins in wanted.items():
-                if len({id(netlist.by_pin.get(pin)) for pin in pins}) > 1:
-                    wrong.add(group)
-                    keep.discard(group)
-            todo = wrong - redrawn - keep
-            if not todo:
-                break
-            for wire in self.sheet.wires:
-                if self.groups.find(("line", wire.id)) in todo:
-                    del self.sheet.objects[wire.id]
-            for c in self.connections:
-                group = self.groups.find(c.group)
-                if group in todo and (len(wanted[group]) > 1 or group in self.names):
-                    self._label(c, self._net_name(group, c))
-            redrawn |= todo
-        self.sheet.revision += 1
-        if redrawn:
-            self.note(
-                "On these nets, wires touch in Proteus without being connected. CircuitForge would connect them, so"
-                " labels took the place of the wires.",
-                _listed(self.names.get(g, "") for g in redrawn if g in self.names),
-                check=False,
-            )
-        if wrong:
-            self.note(
-                "These connections may differ from Proteus. Compare them before you go on.",
-                _listed(self._pin_name(p) for g in wrong for p in wanted[g])[:60],
-            )
-
-    def _pin_name(self, pin: tuple[str, str]) -> str:
-        symbol = self.sheet.objects[pin[0]]
-        assert isinstance(symbol, Symbol)
-        return f"{symbol.ref}.{pin[1]}"
-
-    def _net_name(self, group: Hashable, c: _Connection) -> str:
-        if group not in self.names:
-            self.names[group] = f"N_{self._pin_name((c.symbol, c.pin)).replace('.', '_')}"
-        return self.names[group]
 
     # -- both together ------------------------------------------------------------------------------
 
@@ -794,10 +654,10 @@ class _Converter:
             self.note(
                 "The PCB holds these parts more than once, as on a panel. The copies have no symbol in the schematic, so"
                 " remove those you do not need.",
-                _listed(copies),
+                sorted_names(copies),
             )
         if only_board and self.sheet.parts:
-            self.note("These parts are on the PCB but not in the schematic.", _listed(only_board))
+            self.note("These parts are on the PCB but not in the schematic.", sorted_names(only_board))
         if not self.board.components:
             return
         absent = [s.ref for s in self.sheet.parts if not s.footprint]
@@ -807,43 +667,7 @@ class _Converter:
                 absent,
                 check=False,
             )
-        netlist = build_netlist(self.sheet)
-        self._rename_nets(netlist)
-        plan = plan_board_update(self.sheet, self.board, False, netlist=netlist, skip_problems=True)
-        moves = [d for d in plan.differences if d.kind is Kind.NET and d.text.startswith("Move from ")]
-        fresh = [d.subject for d in moves if d.text.startswith("Move from (no net) ")]
-        moved = [f"{d.subject}: {d.text}" for d in moves if d.subject not in fresh]
-        self.board.apply(plan.changes)
-        if fresh:
-            self.note("These pads had no net on the PCB and got the one from the schematic.", fresh)
-        if moved:
-            self.note(
-                "The PCB and the schematic disagree about these pads in Proteus too. The schematic was followed.", moved
-            )
-
-    def _rename_nets(self, netlist: Netlist) -> None:
-        """Give the nets on the PCB their names from the schematic, for further copies of the board too."""
-        votes: dict[str, Counter[str]] = defaultdict(Counter)
-        for comp in self.board.components:
-            symbol = self.sheet.objects.get(comp.symbol or "")
-            if isinstance(symbol, Symbol):
-                pins = {symbol.pad_for(p.number): p.number for p in symbol.symbol.pins}
-                for pad, net_id in comp.pad_nets:
-                    if found := netlist.by_pin.get((symbol.id, pins.get(pad, ""))):
-                        votes[net_id][found.name] += 1
-        names = {n.id: n.name for n in self.board.nets}
-        taken = {n.casefold() for i, n in names.items() if i not in votes}
-        changes: dict[str, Any] = {}
-        for net_id, count in sorted(votes.items(), key=lambda kv: -kv[1].total()):
-            name = max(count, key=lambda n: (count[n], n))
-            while name.casefold() in taken:
-                name += "_"
-            taken.add(name.casefold())
-            changes[net_id] = Net(net_id, name)
-        self.board.apply(changes)
-
-
-# -- helpers -------------------------------------------------------------------------------------------
+        self._bring_in_step()
 
 
 def _turn(place: Place) -> float:
@@ -891,11 +715,6 @@ def _pad(number: str, x: int, y: int, turn: float, style: proteus.PadStyle | Non
         return PadDef(number, x, y, style.drill, style.drill, PadShape.CIRCLE, PadKind.HOLE, style.drill)
     kind = PadKind.THROUGH if style.drill else PadKind.SMD
     return PadDef(number, x, y, width, height, shape, kind, style.drill)
-
-
-def _corners(points: tuple[Point, ...], radius: int) -> Iterator[Point]:
-    x0, y0, x1, y1 = bbox_of(points, radius)
-    yield from ((x0, y0), (x1, y1))
 
 
 def _text_lines(text: proteus.Text) -> list[Line]:
@@ -947,42 +766,17 @@ def _side_by_side(sheets: list[Sheet]) -> list[Point]:
     return [(x + dx, y + dy) for x, y in offsets]
 
 
-def _without_repeats(points: tuple[Point, ...]) -> tuple[Point, ...]:
-    kept: list[Point] = []
-    for p in points:
-        if not kept or p != kept[-1]:
-            kept.append(p)
-    if len(kept) > 1 and kept[0] == kept[-1]:
-        kept.pop()
-    # Corners on a straight line, also where the line turns back on itself.
-    changed = True
-    while changed and len(kept) > 3:
-        changed = False
-        for i in range(len(kept)):
-            a, b, c = kept[i - 1], kept[i], kept[(i + 1) % len(kept)]
-            if (b[0] - a[0]) * (c[1] - b[1]) == (b[1] - a[1]) * (c[0] - b[0]):
-                del kept[i]
-                changed = True
-                break
-    return tuple(kept)
-
-
-def _middle(points: Iterable[Point]) -> Point:
-    x0, y0, x1, y1 = bbox_of(points)
-    return ((x0 + x1) // 2, (y0 + y1) // 2)
-
-
 def _one_of_a_panel(
     layout: proteus.Layout, outlines: list[tuple[Point, ...]], owners: dict[int, int]
 ) -> tuple[proteus.Layout, list[tuple[Point, ...]]] | None:
     """Only the board with the parts of the schematic, if everything around it is a copy of it."""
 
     def center(part: BoardPart) -> Point:
-        return _middle([(p.x, p.y) for p in part.pads] or [(part.place.x, part.place.y)])
+        return middle([(p.x, p.y) for p in part.pads] or [(part.place.x, part.place.y)])
 
     def drawn(item: proteus.BoardDrawing) -> Point:
         texts = [(t.place.x, t.place.y) for t in item.drawing.texts]
-        return _middle([p for line in item.drawing.lines for p in line.points] + texts or [(0, 0)])
+        return middle([p for line in item.drawing.lines for p in line.points] + texts or [(0, 0)])
 
     owned = [center(layout.parts[i]) for i in owners]
     names = {layout.parts[i].ref.casefold() for i in owners}
@@ -999,44 +793,10 @@ def _one_of_a_panel(
         kept = replace(
             layout,
             parts=[p for p in layout.parts if inside(center(p))],
-            zones=[z for z in layout.zones if z.points and inside(_middle(z.points))],
+            zones=[z for z in layout.zones if z.points and inside(middle(z.points))],
             tracks=[t for t in layout.tracks if any(map(inside, t.points))],
             vias=[v for v in layout.vias if inside((v.x, v.y))],
             drawings=[d for d in layout.drawings if inside(drawn(d))],
         )
-        return kept, [outline, *(o for o in outlines if o is not outline and inside(_middle(o)))]
+        return kept, [outline, *(o for o in outlines if o is not outline and inside(middle(o)))]
     return None
-
-
-def _outlines(lines: list[Line]) -> list[tuple[Point, ...]]:
-    """The closed shapes made of these lines, largest first."""
-    shapes: list[tuple[Point, ...]] = []
-    loose: list[list[Point]] = []
-    for line in lines:
-        if line.radius:
-            (x, y), r = line.points[0], line.radius
-            turns = [2 * math.pi * k / 72 for k in range(72)]
-            shapes.append(tuple((x + round(r * math.cos(t)), y + round(r * math.sin(t))) for t in turns))
-        elif line.points[0] == line.points[-1]:
-            shapes.append(line.points)
-        else:
-            loose.append(list(line.points))
-    near = mm(0.05)
-    while loose:
-        chain = loose.pop()
-        while True:
-            end = chain[-1]
-            for i, other in enumerate(loose):
-                if math.dist(end, other[0]) <= near or math.dist(end, other[-1]) <= near:
-                    piece = loose.pop(i)
-                    chain += (piece if math.dist(end, piece[0]) <= near else piece[::-1])[1:]
-                    break
-            else:
-                break
-            if math.dist(chain[0], chain[-1]) <= near:
-                break
-        if len(chain) > 3 and math.dist(chain[0], chain[-1]) <= near:
-            shapes.append(tuple(chain[:-1]))
-    good = [p for p in (_without_repeats(s) for s in shapes) if not polygon_problem(p)]
-    good.sort(key=lambda p: abs(polygon_area(p)), reverse=True)
-    return good

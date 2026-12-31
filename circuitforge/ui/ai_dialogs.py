@@ -6,7 +6,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QColor, QFontDatabase, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from ..ai.answers import Change
 from ..ai.context import Context
-from ..ai.proposals import Cache, Plan, moved_parts, plan
+from ..ai.proposals import Cache, Plan, Step, moved_parts, plan
 from ..ai.providers import Message
 from ..core.checks import Severity
 from ..core.model import Board, Layer
@@ -247,10 +247,7 @@ class ProposalDialog(QDialog):
         self.list.setWordWrap(True)
         self.plan = ready or self._make(None)
         for step in self.plan.steps:
-            text = f"{step.text}\nNot possible: {step.problem}" if step.problem else step.text
-            if step.change.reason and not step.problem:
-                text += f"\n{step.change.reason}"
-            item = QListWidgetItem(text)
+            item = QListWidgetItem(_row_text(step))
             flags = Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled
             item.setFlags(Qt.ItemFlag.NoItemFlags if step.problem else flags)
             item.setCheckState(Qt.CheckState.Unchecked if step.problem else Qt.CheckState.Checked)
@@ -313,12 +310,12 @@ class ProposalDialog(QDialog):
     @property
     def count(self) -> int:
         """How many changes are to be made."""
-        return len(self._chosen())
+        return len(self.chosen_steps)
 
     @property
     def chosen_steps(self) -> list[str]:
         chosen = self._chosen()
-        return [s.text for n, s in enumerate(self.plan.steps) if n in chosen]
+        return [s.text for n, s in enumerate(self.plan.steps) if n in chosen and not s.problem]
 
     def _chosen(self) -> set[int]:
         rows = range(self.list.count())
@@ -329,7 +326,10 @@ class ProposalDialog(QDialog):
         self._show()
 
     def _show(self) -> None:
-        result, chosen = self.plan, self._chosen()
+        result = self.plan
+        with QSignalBlocker(self.list):
+            for number, step in enumerate(result.steps):
+                self.list.item(number).setText(_row_text(step))
         marked = moved_parts(self.state.board, result.after)
         self.before.set_board(self.state.board, marked)
         self.after.set_board(result.after, marked)
@@ -345,7 +345,13 @@ class ProposalDialog(QDialog):
         self.effect.style().unpolish(self.effect)
         self.effect.style().polish(self.effect)
         self.apply.setEnabled(not result.empty)
-        self.apply.setText(f"Apply {plural(len(chosen), 'change')}" if chosen else "Apply")
+        self.apply.setText(f"Apply {plural(self.count, 'change')}" if self.count else "Apply")
+
+
+def _row_text(step: Step) -> str:
+    if step.problem:
+        return f"{step.text}\nNot possible: {step.problem}"
+    return f"{step.text}\n{step.change.reason}" if step.change.reason else step.text
 
 
 def describe_effect(result: Plan) -> str:

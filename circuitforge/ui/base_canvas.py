@@ -175,7 +175,7 @@ class BaseCanvas(QWidget):
     # -- events -----------------------------------------------------------
 
     def event(self, event: QEvent) -> bool:
-        if self.state.analysing:
+        if self.state.giving_way:
             pacing.hold()  # painting and the mouse go first, until the window is idle again
         return super().event(event)
 
