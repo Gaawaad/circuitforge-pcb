@@ -51,12 +51,13 @@ def test_the_window_never_outgrows_a_small_screen(w):
 def test_low_panels_scroll_instead_of_hiding_buttons(w):
     w.resize(*SMALL)
     settle(w)
-    messages = w.pcb.messages
-    area = messages.rules_button.parentWidget().parentWidget().parentWidget()
-    assert messages.rules_button.visibleRegion().isEmpty() and area.verticalScrollBar().maximum() > 0
-    area.ensureWidgetVisible(messages.rules_button)
+    button = w.pcb.messages.rules_button  # the lowest one
+    area = button.parentWidget().parentWidget().parentWidget()
+    # How much of it shows at first depends on the font.
+    assert button.visibleRegion().boundingRect() != button.rect() and area.verticalScrollBar().maximum() > 0
+    area.ensureWidgetVisible(button)
     settle(w)
-    assert messages.rules_button.visibleRegion().boundingRect() == messages.rules_button.rect()
+    assert button.visibleRegion().boundingRect() == button.rect()
 
 
 @pytest.mark.parametrize("assistant", (False, True))
