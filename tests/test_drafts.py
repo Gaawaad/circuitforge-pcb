@@ -7,8 +7,8 @@ import json
 import zipfile
 
 import pytest
-from PySide6.QtCore import QBuffer, QIODevice, QRectF
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPdfWriter
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QColor, QImage, QPainter
 from test_ai import Service, link, reply, said
 from test_ui import app  # noqa: F401
 
@@ -84,16 +84,23 @@ def picture(width=400, height=200, kind="PNG") -> bytes:
 
 
 def make_pdf(path, pages):
-    writer = QPdfWriter(str(path))
-    writer.setResolution(72)
-    painter = QPainter(writer)
-    painter.setFont(QFont("DejaVu Sans", 12))
-    for number, lines in enumerate(pages):
-        if number:
-            writer.newPage()
-        for row, text in enumerate(lines):
-            painter.drawText(QRectF(20, 20 + row * 200, 480, 40), text)
-    painter.end()
+    """Written by hand, because what Qt writes depends on the fonts of the computer: it can turn text into shapes."""
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for lines in pages:
+        rows = "".join(f"BT /F1 12 Tf 20 {800 - n * 200} Td ({text}) Tj ET\n" for n, text in enumerate(lines))
+        objects.append(f"<< /Length {len(rows)} >>\nstream\n{rows}endstream")
+        look = f"/MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {len(objects)} 0 R"
+        objects.append(f"<< /Type /Page /Parent 2 0 R {look} >>")
+        kids.append(f"{len(objects)} 0 R")
+    objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
+    text, places = "%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        places.append(len(text))
+        text += f"{number} 0 obj\n{body}\nendobj\n"
+    table = "".join(f"{at:010} 00000 n \n" for at in places)
+    end = f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{len(text)}\n%%EOF\n"
+    path.write_bytes(f"{text}xref\n0 {len(objects) + 1}\n0000000000 65535 f \n{table}{end}".encode("ascii"))
     return path
 
 
