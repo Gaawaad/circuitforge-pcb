@@ -14,6 +14,7 @@ from enum import StrEnum
 from ..core import ops, rule_ops, sheet_ops
 from ..core.corners import is_sharp
 from ..core.edge import circle
+from ..core.fitting import fit_board, fit_changes
 from ..core.geometry import Point, bbox_of, dist, point_in_polygon, segment_distance
 from ..core.library import footprint_library
 from ..core.model import (
@@ -523,6 +524,29 @@ def _outline(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> 
     return Edit(changes, {}, f"Make the board {(x1 - x0) / 1e6:g} × {(y1 - y0) / 1e6:g} mm{corners}")
 
 
+def _fit(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
+    if change.target.strip().casefold() not in ("", *EVERY, "outline", "parts", "components", "all parts"):
+        raise OperationError("The board can only be fitted to all of its parts together")
+    settings = _keys(_settings(change))
+    allowed = ("margin", "radius", "smallest_cut")
+    if extra := [k for k in settings if k not in allowed]:
+        raise _unknown(extra[0], allowed)
+    old = board.outline
+    kept = max(old.radius_list) if old and not old.is_circle else 0
+    margin, radius, smallest = (
+        _length(settings[key]) if key in settings else usual
+        for key, usual in zip(allowed, (2_000_000, kept, 5_000_000), strict=True)
+    )
+    fit = fit_board(board, margin, radius, smallest, follow=(change.value or "").casefold() != "rectangle")
+    x0, y0, x1, y1 = bbox_of(fit.corners)
+    text = f"Fit the board to its parts: {(x1 - x0) / 1e6:g} × {(y1 - y0) / 1e6:g} mm"
+    if fit.cuts:
+        text += ", with empty areas along the sides cut away"
+    if fit.before:
+        text += f". Its area changes from {fit.before / 1e14:.1f} to {fit.after / 1e14:.1f} cm²"
+    return Edit(fit_changes(board, fit), {}, text)
+
+
 def _cutout(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
     settings = _keys(_settings(change))
     allowed = ("width", "height", "radius", "diameter")
@@ -778,6 +802,7 @@ EDITS: dict[str, Work] = {
     "set_copper_net": _copper_net,
     "remove_selected": _remove_selected,
     "set_board_outline": _outline,
+    "fit_board": _fit,
     "add_cutout": _cutout,
     "remove_cutouts": _remove_cutouts,
     "add_board_part": _board_part,

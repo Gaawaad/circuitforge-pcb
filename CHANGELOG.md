@@ -13,6 +13,15 @@ Thousands of parts to search, each with its symbol, footprint and 3D model.
 - KiCad projects use the collection for footprints and 3D models that are not on this computer
 - The parts come from the [KiCad libraries](https://www.kicad.org/libraries/license/) 10.0.9 under CC BY-SA 4.0. Your own designs are free of that licence
 
+## 3.4.0
+
+The board edge can follow the parts.
+
+- **Board > Board edge and cut-outs > Fit board to the parts** makes the board as small as its parts and traces allow, and cuts away empty areas along the sides. It shows the board before and after, with the area that is saved
+- You choose the distance to the parts, the corner radius and the smallest area worth cutting away. The board stays in one piece without narrow bridges
+- Parts, traces and cut-outs stay where they are. A connector that reaches over the edge on purpose keeps its edge, and copper zones that covered the whole board get its new shape
+- The assistant can do it too: "fit the board to the components"
+
 ## 3.3.1
 
 Quicker filtering and selecting on the PCB, in the bar below the board.

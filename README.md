@@ -18,6 +18,10 @@ The pictures show the example that comes with the program, sample files made for
 
 *Rounded corners and cut-outs. The handles change size and radius.*
 
+![The board before and after empty areas were cut away](docs/screenshot-fit.png)
+
+*The board edge fitted to the parts, before anything changes.*
+
 ![The schematic of the example](docs/screenshot-schematic.png)
 
 *The schematic, with the pins of the selected part and the nets they belong to.*
@@ -123,7 +127,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Schematic to PCB | Parts and connections appear on the PCB when its tab opens. Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
 | PCB to schematic | References and values changed on the board can be taken back |
 | Finding parts | **Show in schematic** and **Show in PCB** go from the selected parts to the same parts on the other side and highlight them |
-| Board | 2 to 32 copper layers with names of your own; rectangular, round and free outlines with rounded corners; cut-outs as rectangles, circles, slots or any shape; sides, corners and radii that can be dragged or typed |
+| Board | 2 to 32 copper layers with names of your own; rectangular, round and free outlines with rounded corners; cut-outs as rectangles, circles, slots or any shape; sides, corners and radii that can be dragged or typed; an edge that follows the parts and leaves out empty areas |
 | Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
 | Routing | 45°, 90° and free corners, on every copper layer, vias while routing, width selection, prevention of short circuits, automatic routes with 45° corners and a width that suits the net, a warning where a trace comes too close |

@@ -26,6 +26,7 @@ circuitforge/
     units.py          nanometre integers, parsing and formatting of mm and mil
     geometry.py       points, polygons, shapes, distances
     edge.py           rounded corners, circles and slots, and where there is board
+    fitting.py        a board edge that follows the parts
     model.py          immutable design objects and the Board
     document.py       undo and redo history
     ops.py            every design operation, as a function from board to changes
@@ -145,6 +146,7 @@ circuitforge/
     part_editor.py, part_canvas.py, part_tools.py, part_dialogs.py
                       the editors for symbols and footprints
     workspace.py      what the window expects from a workspace
+    fit_dialog.py     fits the board edge to the parts
     layers_dialog.py  number, order and names of the copper layers
     board_workspace.py, sheet_workspace.py
                       actions, toolbars and commands of each side

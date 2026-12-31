@@ -343,6 +343,19 @@ Acceptance: the chat looks like a conversation, shows what each step did and who
 | Earlier conversations kept and opened again | Done | `test_an_earlier_chat_is_opened_again`, `test_chats_are_searched_deleted_and_not_kept_when_unwanted` |
 | Talking hands-free | Open | |
 
+## Version 3.4: a board edge that follows the parts
+
+Asked for by the user on 2026-12-31: "fit the board on the component removing the unrequired area".
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Empty areas along the sides are cut away | Done | `test_an_l_is_cut_out_of_a_rectangle` |
+| Parts, traces and cut-outs keep the chosen distance, and no new problems come up | Done | `test_everything_keeps_its_distance`, `test_examples_have_no_new_problems`, `test_curves_do_not_come_too_close` |
+| The board stays in one piece without narrow bridges | Done | `test_the_board_stays_in_one_piece_with_a_bridge` |
+| A preview before anything changes | Done | `test_the_dialog_shows_and_makes_it` |
+| Edits asked for in the chat | Done with simulated answers | `test_the_assistant_can_do_it` |
+| Slanted edges, and holes for empty areas in the middle | Open | |
+
 ## Version 3.5: a collection of parts
 
 > we need to improve a way to add the most components available with schematic pinout in pcb and the 3 model and easy to search and import the components
@@ -379,6 +392,7 @@ Acceptance: a user finds a common part by typing its name or purpose, sees its s
 | 3.1 | Done: boards with 2 to 32 copper layers |
 | 3.2 | Done: rounded corners, cut-outs and an easier way to draw the board edge |
 | 3.3 | Done: a new look for the chat, earlier chats, voice input and answers read aloud |
+| 3.4 | Done: a board edge that follows the parts |
 | 3.5 | Done: a collection of parts with symbol, footprint and 3D model, and the import of downloaded parts |
 | 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |

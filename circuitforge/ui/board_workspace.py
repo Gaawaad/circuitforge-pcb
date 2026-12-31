@@ -33,6 +33,7 @@ from ..core.units import Unit
 from .base_canvas import ToolEvent
 from .canvas import BoardCanvas
 from .dialogs import BoardShapeDialog
+from .fit_dialog import FitBoardDialog
 from .fixing import ARRANGED, MATCHED, ROUTED, TIDIED
 from .layers_dialog import CopperLayersDialog
 from .lengths_panel import LengthsPanel, selected_nets
@@ -262,11 +263,24 @@ class BoardWorkspace(Workspace):
         shape = self.action(
             "board_shape", "Board &size and corners…", self.board_shape, tip="Type the size of the board and its radius"
         )
-        self.edge_menu.addAction(shape)
+        fit = self.action(
+            "fit_board",
+            "&Fit board to the parts…",
+            self.fit_board,
+            tip="Make the board as small as its parts allow, and cut away empty areas",
+        )
+        self.edge_menu.addActions([shape, fit])
         for group in (OUTLINE_TOOLS, CUTOUT_TOOLS):
             self.edge_menu.addSeparator()
             for key in group:
                 self.edge_menu.addAction(self.window.actions_[f"tool_{key}"])
+
+    def fit_board(self) -> None:
+        dialog = FitBoardDialog(self.state, self.window.colors, self.window)
+        if dialog.exec() == QDialog.DialogCode.Accepted and self.state.run("Fit board to the parts", dialog.changes):
+            self.use_tool("select")
+            self.state.select({OUTLINE_ID})
+            self.canvas.zoom_fit()
 
     def board_shape(self) -> None:
         dialog = BoardShapeDialog(self.state, self.window)
@@ -434,7 +448,7 @@ class BoardWorkspace(Workspace):
             action.toggled.connect(lambda on, a=action: on and button.setDefaultAction(a))
         if keys == OUTLINE_TOOLS:
             menu.addSeparator()
-            menu.addAction(self.window.actions_["board_shape"])
+            menu.addActions([self.window.actions_["board_shape"], self.window.actions_["fit_board"]])
         button.setMenu(menu)
         button.setDefaultAction(self.window.actions_[f"tool_{keys[0]}"])
         return button
@@ -781,6 +795,8 @@ class BoardWorkspace(Workspace):
         shape = grabbed[0] if grabbed else board.objects[picks[0].id] if picks else None
         if isinstance(shape, (Outline, Cutout, Zone)):
             self._corner_menu(menu, shape, e)
+            if isinstance(shape, Outline):
+                menu.addAction(self.window.actions_["fit_board"])
         if state.selection:
             if menu.actions():
                 menu.addSeparator()
