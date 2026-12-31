@@ -1,4 +1,4 @@
 """CircuitForge: a local-first PCB editor."""
 
 APP_NAME = "CircuitForge"
-__version__ = "2.11.0"
+__version__ = "3.0.0"

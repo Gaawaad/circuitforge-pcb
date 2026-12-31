@@ -15,7 +15,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 
 from .geometry import Point
-from .library import builtin_library
+from .library import footprint_library
 from .model import natural_key, new_id
 from .netlist import build_netlist
 from .ops import OperationError, next_reference
@@ -747,8 +747,8 @@ def footprint_for(symbol: SymbolDef, package: str) -> str | None:
         return re.sub(r"[^A-Z0-9]", "", text.upper())
 
     pins = {p.number for p in symbol.pins}
-    library = builtin_library()
-    fitting = [n for n in (*symbol.footprints, *library) if set(library[n].pad_numbers) >= pins]
+    library = footprint_library()
+    fitting = [n for n in (*symbol.footprints, *library) if n in library and set(library[n].pad_numbers) >= pins]
     if wanted := plain(package):
         other = {"SO": "SOIC", "SOP": "SOIC", "PDIP": "DIP", "CDIP": "DIP"}
         spelled = [wanted]

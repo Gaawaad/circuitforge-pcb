@@ -257,7 +257,7 @@ Acceptance: what repairs, routing and the assistant draw has a width that suits 
 | The assistant can leave both to the program | Done | `test_the_assistant_can_leave_width_and_corners_to_the_program` |
 | Widths from the current of each net | Open; needs currents from the user or the simulation | |
 
-## Version 2.11: the assistant that learns (this version)
+## Version 2.11: the assistant that learns
 
 > i want the AI part works as an agent learn and improved
 
@@ -271,6 +271,23 @@ Acceptance: what the user does with proposals changes later proposals without be
 | Nothing learned names a part, net or project, and only sentences of the program are sent | Done | `test_mistakes_name_nothing_of_the_design`, `test_nothing_unknown_is_told` |
 | Readable, can be switched off and deleted | Done | `test_it_learns_a_habit_and_uses_it`, `test_nothing_is_forgotten_by_cancel`, `test_without_learning` |
 | How much real models improve by it | Open; needs accounts | |
+
+## Version 3.0: symbol and footprint editors (this version)
+
+Acceptance: a user can draw a footprint and a symbol, keep them in a library of their own, use them in the schematic and on the board, change them later, and pass them on.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| From drawing a part to the board, and back to change it | Done | `test_from_drawing_a_part_to_the_board` |
+| Drawing with mouse, keys and typed values | Done | `test_editing_with_mouse_and_keys`, `test_pins_stay_on_the_grid_of_the_schematic`, `test_random_edits_undo_to_the_start` |
+| Common packages from the dimensions of a datasheet, symbols from a list of pins | Done | `test_common_packages`, `test_impossible_dimensions_are_explained`, `test_symbols_from_a_list_of_pins`, `test_new_part_dialogs` |
+| Every built-in part goes through the editor unchanged | Done | `test_every_footprint_survives_the_editor`, `test_every_symbol_survives_the_editor` |
+| Mistakes are named while drawing | Done | `test_problems_of_footprints`, `test_problems_of_symbols` |
+| The library is never lost or overwritten | Done | `test_a_damaged_library_is_reported_and_kept`, `test_two_windows_do_not_overwrite_each_other`, `test_unsaved_drawings_are_not_lost` |
+| Projects do not depend on the library | Done | `test_a_project_brings_its_own_footprints_along`, `test_projects_without_own_parts_are_saved_as_before` |
+| Changed parts reach the open design only after a question | Done | `test_changed_parts_are_brought_to_a_design`, `test_a_changed_symbol_says_which_wires_to_check` |
+| Parts can be passed on | Done | `test_exchanging_parts`, `test_importing_never_replaces_anything` |
+| Parts from KiCad and Altium libraries | Open | |
 
 ## Later versions
 
@@ -286,7 +303,8 @@ Acceptance: what the user does with proposals changes later proposals without be
 | 2.8 | Done: ten more example circuits and a window to choose one |
 | 2.10 | Done: groups of nets whose traces get the same length |
 | 2.11 | Done: the assistant learns from what the user keeps, changes, undoes and leaves out |
-| 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
+| 3.0 | Done: editors for symbols and footprints, with a library of the user's own parts |
+| 3.x | Multilayer boards, long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.

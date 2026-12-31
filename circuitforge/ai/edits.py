@@ -14,7 +14,7 @@ from enum import StrEnum
 from ..core import ops, rule_ops, sheet_ops
 from ..core.corners import is_sharp
 from ..core.geometry import Point, bbox_of, dist, segment_distance
-from ..core.library import builtin_library
+from ..core.library import footprint_library
 from ..core.model import (
     Board,
     Changes,
@@ -483,7 +483,7 @@ def _outline(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> 
 
 def _board_part(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
     folded = (change.symbol or change.target).strip().casefold()
-    library = board.footprints | builtin_library()
+    library = board.footprints | footprint_library()
     footprint = next((f for n, f in library.items() if n.casefold() == folded), None)
     if footprint is None:
         raise OperationError(f"Footprint {change.symbol or change.target or '(missing)'} is not in the library")
