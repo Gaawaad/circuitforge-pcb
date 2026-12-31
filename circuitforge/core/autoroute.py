@@ -25,10 +25,7 @@ from .geometry import (
     bbox_of,
     bbox_overlap,
     dist,
-    edges,
-    point_in_polygon,
     point_segment_distance,
-    polygon_problem,
 )
 from .model import SIDES, Board, Changes, Islands, Layer, PadKind, Trace, Via, new_id
 from .pacing import breathe
@@ -291,8 +288,7 @@ class _Room:
         limits = board.rules.limits
         own = board.net_limits(net).clearance or 0
         self.edge = limits.edge_clearance
-        outline = board.outline
-        self.outline = outline.points if outline and not polygon_problem(outline.points) else None
+        self.rim = board.rim
         #: (shape, gap to keep, layers it matters on; all of them for holes)
         self.things: list[tuple[Shape, int, frozenset[Layer]]] = []
         #: for new vias: other holes, and surface-mount pads of this net, where a via would swallow the solder
@@ -345,11 +341,11 @@ class _Room:
             for other, gap, on in self.cells.get(cell, ()):
                 if not on.isdisjoint(layers) and shape.distance(other) < gap - TOLERANCE // 2:
                     return False
-        if self.outline is None:
+        if self.rim is None:
             return True
-        if not all(point_in_polygon(p, self.outline) for p in shape.points):
+        if not all(map(self.rim.contains, shape.points)):
             return False
-        return all(shape.distance(Shape(side)) >= self.edge - TOLERANCE // 2 for side in edges(self.outline))
+        return self.rim.gap(shape, self.edge)[0] >= self.edge - TOLERANCE // 2
 
     def point_fits(self, p: Point, radius: int, layers: Collection[Layer]) -> bool:
         """The same for a round spot, but quicker."""
@@ -357,22 +353,26 @@ class _Room:
         for other, gap, on in self.cells.get(cell, ()):
             if not on.isdisjoint(layers) and _reaches(p, other, gap + radius):
                 return False
-        if self.outline is None or self._well_inside(cell):
+        if self.rim is None or self._well_inside(cell):
             return True
         least = self.edge + radius
-        if any(point_segment_distance(p, *side) < least for side in edges(self.outline)):
+        x, y = p
+        near = self.rim.near((x - least, y - least, x + least, y + least))
+        if any(point_segment_distance(p, *side.points) < least for side in near):
             return False
-        return point_in_polygon(p, self.outline)
+        return self.rim.contains(p)
 
     def _well_inside(self, cell: tuple[int, int]) -> bool:
         """Whether a cell is so far from the edge of the board that no point in it needs a look."""
         known = self.inside.get(cell)
         if known is None:
-            assert self.outline
+            assert self.rim
             middle = (cell[0] * CELL + CELL // 2, cell[1] * CELL + CELL // 2)
             least = self.edge + self.reach + CELL
-            known = point_in_polygon(middle, self.outline) and all(
-                point_segment_distance(middle, *side) > least for side in edges(self.outline)
+            x, y = middle
+            near = self.rim.near((x - least, y - least, x + least, y + least))
+            known = self.rim.contains(middle) and all(
+                point_segment_distance(middle, *side.points) > least for side in near
             )
             self.inside[cell] = known
         return known

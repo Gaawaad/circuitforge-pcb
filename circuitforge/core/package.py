@@ -158,6 +158,7 @@ def facts(board: Board) -> list[tuple[str, str]]:
     smd = {side: sum(c.side is side for c in placed_parts(board)) for side in SIDES}
     return [
         ("Board size", f"{mm_text(box[2] - box[0])} x {mm_text(box[3] - box[1])}" if box else "No outline"),
+        *([("Cut-outs in the board", str(len(board.cutouts)))] if board.cutouts else []),
         ("Copper layers", str(len(board.layers))),
         ("Board thickness", mm_text(board.output.thickness)),
         ("Solder mask colour", board.output.mask_color.capitalize()),

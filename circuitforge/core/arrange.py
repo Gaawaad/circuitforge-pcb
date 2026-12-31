@@ -20,8 +20,8 @@ from .autoroute import route_again, without_copper
 from .connectivity import analyse
 from .decoupling import supply_pins
 from .effects import check_board
-from .geometry import Point, bbox_of, point_in_polygon, polygon_problem
-from .model import Board, Changes, Component, PadKind, natural_key, place_pads
+from .geometry import Point, bbox_of, point_in_polygon
+from .model import Board, Changes, Component, Layer, PadKind, natural_key, place_pads
 from .ops import OperationError
 from .placing import find_spot
 from .repairs import repair
@@ -93,7 +93,7 @@ def arrange(
 
     Raises :class:`OperationError` when there is nothing to arrange or nothing better was found."""
     outline = board.outline
-    if outline is None or polygon_problem(outline.points):
+    if outline is None or board.rim is None:
         raise OperationError("Draw the board outline first. The parts are placed inside it")
     if only is None:
         parts = [c for c in board.components if not is_fixed(c)]
@@ -169,6 +169,8 @@ def _is_legal(board: Board, parts: list[Component]) -> bool:
     edge = board.outline.points if board.outline else ()
     if not all(_inside(c, edge) for c in parts):
         return False
+    if (rim := board.rim) and any(rim.over_cutout(c.courtyard()) for c in parts):
+        return False
     boxes = [(c.id, c.side, bbox_of(c.courtyard())) for c in board.components]
     ids = {c.id for c in parts}
     for i, (a, side, p) in enumerate(boxes):
@@ -225,6 +227,8 @@ class _Table:
             for c in board.components
             if c.id not in ids
         ]
+        # Nothing can stand over a cut-out, on either side.
+        self.fixed += [(bbox_of(c.points), Layer.TOP, True) for c in board.cutouts]
         planes = {z.net for z in board.zones}
         #: (weight, fixed points, [(part, pad)])
         self.nets: list[tuple[float, list[Point], list[tuple[int, str]]]] = []

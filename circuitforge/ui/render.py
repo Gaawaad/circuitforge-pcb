@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QTransform,
 )
 
+from ..core.edge import fitted
 from ..core.geometry import BBox, BoxIndex, Point, Shape, bbox_of, bbox_overlap, bbox_union
 from ..core.model import (
     SIDES,
@@ -27,6 +28,7 @@ from ..core.model import (
     Board,
     BoardObject,
     Component,
+    Cutout,
     LabelPlace,
     Layer,
     Outline,
@@ -98,8 +100,61 @@ def qpoint(p: Point) -> QPointF:
     return QPointF(p[0] * NM, p[1] * NM)
 
 
+@dataclass(frozen=True, slots=True)
+class Handle:
+    """Something on a selected outline, cut-out or zone that can be dragged."""
+
+    kind: str  # "corner", "side" or "round"
+    index: int  # of the corner, or of the corner where the side begins
+    at: QPointF
+
+
+#: Shapes with more corners, and sides shorter than this on the screen, only have handles at their corners.
+MOST_HANDLES = 40
+ROOM = 44
+#: Where the handle for the radius of a sharp corner is, in pixels from the corner.
+INWARD = 20
+
+
+def handles(shape: Outline | Cutout | Zone, view: View) -> list[Handle]:
+    if isinstance(shape, Zone):
+        return [Handle("corner", i, view.to_screen(p)) for i, p in enumerate(shape.points)]
+    spots = [view.to_screen(p) for p in shape.corners]
+    n = len(spots)
+    if shape.is_circle:  # it only has a size
+        return [Handle("side", i, (p + spots[(i + 1) % n]) / 2) for i, p in enumerate(spots)]
+    found = [Handle("corner", i, p) for i, p in enumerate(spots)]
+    if n > MOST_HANDLES:
+        return found
+    lengths = [math.hypot(b.x() - a.x(), b.y() - a.y()) for a, b in zip(spots, spots[1:] + spots[:1], strict=True)]
+    fits = fitted(shape.corners, shape.radius_list)
+    for i, at in enumerate(spots):
+        after = spots[(i + 1) % n]
+        if lengths[i] >= ROOM:
+            found.append(Handle("side", i, (at + after) / 2))
+        if min(lengths[i], lengths[i - 1]) < ROOM:
+            continue
+        a, b = (spots[i - 1] - at) / lengths[i - 1], (after - at) / lengths[i]
+        way = a + b
+        size = math.hypot(way.x(), way.y())
+        if size < 0.1:
+            continue
+        # In the middle of the curve, or a little inside a corner that is not very round.
+        half = math.sqrt(max(1e-6, 1 - (size / 2) ** 2))  # sine of half the angle
+        far = max(INWARD, view.pixels(fits[i]) * (1 / half - 1) + 12)
+        found.append(Handle("round", i, at + way / size * far))
+    return found
+
+
 def polygon(points: Iterable[Point]) -> QPolygonF:
     return QPolygonF([qpoint(p) for p in points])
+
+
+def edge_path(edge: Outline | Cutout) -> QPainterPath:
+    path = QPainterPath()
+    path.addPolygon(polygon(edge.points))
+    path.closeSubpath()
+    return path
 
 
 def shape_path(shape: Shape) -> QPainterPath:
@@ -291,13 +346,16 @@ class Renderer:
 
     # -- painting ---------------------------------------------------------
 
-    def draw_board_area(self, p: QPainter, view: View, outline: Outline | None) -> None:
+    def draw_board_area(self, p: QPainter, view: View, outline: Outline | None, cutouts: Iterable[Cutout] = ()) -> None:
         if outline:
+            area = edge_path(outline)
+            for cutout in cutouts:
+                area = area.subtracted(edge_path(cutout))
             p.save()
             p.setTransform(view.transform(), True)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(self.palette.theme.board))
-            p.drawPolygon(polygon(outline.points))
+            p.drawPath(area)
             p.restore()
 
     def draw_grid(self, p: QPainter, view: View, grid: int, width: int, height: int) -> int:
@@ -352,7 +410,7 @@ class Renderer:
         Values reach far out of their parts. Those of parts in ``text_clip`` are drawn as well.
         """
         valued = []
-        parts, traces, vias, outline = [], [], [], None
+        parts, traces, vias, board_edges = [], [], [], []
         zones: list[Zone] = []
         for obj in objects:
             if isinstance(obj, Component):
@@ -378,8 +436,8 @@ class Renderer:
             elif isinstance(obj, Zone):
                 if visible["zones"]:
                     zones.append(obj)
-            elif isinstance(obj, Outline):
-                outline = obj
+            elif isinstance(obj, (Outline, Cutout)):
+                board_edges.append(obj)
 
         def tint(color: QColor, net: str | None) -> QColor:
             if highlight is None:
@@ -469,9 +527,10 @@ class Renderer:
                 line = tint(self.palette.layer("zones"), zone.net)
                 p.setPen(self._cosmetic(line, 1.4, Qt.PenStyle.DashLine))
                 p.drawPolygon(polygon(zone.points))
-        if outline and visible["outline"]:
+        if visible["outline"]:
             p.setPen(self._cosmetic(self.palette.layer("outline"), 2))
-            p.drawPolygon(polygon(outline.points))
+            for edge in board_edges:
+                p.drawPolygon(polygon(edge.points))
         p.restore()
 
         if visible["text"]:
@@ -582,15 +641,20 @@ class Renderer:
             p.drawPath(self._selection_path(shapes))
         p.setPen(self._cosmetic(line, 3))
         for obj in objects:
-            if isinstance(obj, (Outline, Zone)):
+            if isinstance(obj, (Outline, Cutout, Zone)):
                 p.drawPolygon(polygon(obj.points))
         p.restore()
         for obj in objects:
-            if isinstance(obj, (Outline, Zone)):
+            if isinstance(obj, (Outline, Cutout, Zone)):
                 p.save()
                 p.setPen(QPen(line, 1.5))
                 p.setBrush(QColor(self.palette.theme.accent))
-                for corner in obj.points:
-                    c = view.to_screen(corner)
-                    p.drawRect(QRectF(c.x() - 4, c.y() - 4, 8, 8))
+                for handle in handles(obj, view):
+                    c = handle.at
+                    if handle.kind == "corner":
+                        p.drawRect(QRectF(c.x() - 4, c.y() - 4, 8, 8))
+                    elif handle.kind == "side":
+                        p.drawRect(QRectF(c.x() - 2.5, c.y() - 2.5, 5, 5))
+                    else:
+                        p.drawEllipse(c, 4, 4)
                 p.restore()

@@ -7,7 +7,17 @@ from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
 
-from .converting import Converter, Shelf, Simplified, board_drawing, corners, outlines, sorted_names, without_repeats
+from .converting import (
+    Converter,
+    Shelf,
+    Simplified,
+    board_drawing,
+    board_edges,
+    corners,
+    outlines,
+    sorted_names,
+    without_repeats,
+)
 from .geometry import Point, bbox_of, normalize_angle, polygon_problem, rotate
 from .kicad import Node, Stroke, point_list, readable, setting, stroke_of
 from .lettering import text_strokes
@@ -22,7 +32,6 @@ from .model import (
     Layer,
     LayerStack,
     Net,
-    Outline,
     PadConnection,
     PadDef,
     PadKind,
@@ -292,12 +301,7 @@ class BoardReader:
         objects += self._drawings(edges)
         shapes = outlines(edges)
         if shapes:
-            objects.append(Outline(shapes[0]))
-            if len(shapes) > 1:
-                note(
-                    f"The board edge has {len(shapes) - 1} more closed shapes, such as cut-outs. CircuitForge uses only"
-                    " the outer edge, so they were left out."
-                )
+            objects += board_edges(shapes, note)
         elif parts or objects:
             note("The PCB has no closed board edge. Draw one before you make production files.")
         self.footprints.simplified.report(self.target.note, "KiCad")

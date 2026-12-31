@@ -30,14 +30,14 @@ YES, NO = QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected
 def small_vias(board, count=12):
     """Vias that are too small, on a free strip of a board that is made larger for them."""
     outline = board.outline
-    right = max(x for x, _ in outline.points)
-    points = tuple((x + mm(40) if x == right else x, y) for x, y in outline.points)
+    right = max(x for x, _ in outline.corners)
+    points = tuple((x + mm(40) if x == right else x, y) for x, y in outline.corners)
     low, net = min(y for _, y in points), board.net_by_name("GND").id
     vias = {
         f"v{n}": Via(f"v{n}", (right + mm(4 + 5 * (n % 6)), low + mm(4 + 5 * (n // 6))), mm(0.5), mm(0.25), net)
         for n in range(count)
     }
-    return {outline.id: replace(outline, points=points), **vias}
+    return {outline.id: replace(outline, corners=points), **vias}
 
 
 def unrouted(board, *names):

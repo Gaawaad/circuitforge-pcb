@@ -231,6 +231,8 @@ def test_groups_are_edited_saved_and_deleted():
 def test_projects_from_before_open_without_groups():
     raw = project.to_dict(project.Project(board=bus()))
     raw["format_version"] = 6
+    raw["board"]["outline"] = raw["board"]["outline"] and raw["board"]["outline"]["corners"]
+    del raw["board"]["cutouts"]
     del raw["board"]["rules"]["length_groups"]
     for net in raw["board"]["nets"]:
         del net["length_group"]
