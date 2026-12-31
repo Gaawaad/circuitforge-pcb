@@ -10,7 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
 from test_sheet_ui import SheetDriver, app, ui  # noqa: F401
 
-from circuitforge.core.model import Component
+from circuitforge.core.model import Component, Layer, Net, Zone
 from circuitforge.core.sync import plan_board_update
 
 K = Qt.Key
@@ -132,3 +132,14 @@ def test_saving_under_another_name_does_not_start_over(sh, tmp_path):
     show(sh, "schematic")
     show(sh, "pcb")
     assert refs(sh) == []
+
+
+def test_a_zone_survives_when_its_net_is_gone(sh):
+    show(sh, "pcb")
+    state = sh.w.state
+    old = Net("net_old", "OLD")
+    zone = Zone("zon_x", Layer.TOP, ((0, 0), (9_000_000, 0), (9_000_000, 9_000_000)), old.id)
+    state.run("zone", {old.id: old, zone.id: zone})
+    plan = plan_board_update(state.project.schematic, state.board, False, None)
+    state.run("update", plan.changes)
+    assert old.id not in state.board.objects and state.board.objects[zone.id].net is None

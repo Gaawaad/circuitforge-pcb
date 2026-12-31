@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import kicad_import, proteus, proteus_import
+from . import altium_import, kicad_import, proteus, proteus_import
 from .imported import Imported
 
 
@@ -34,6 +34,7 @@ class Importer:
 
 IMPORTERS: tuple[Importer, ...] = (
     Importer("KiCad", kicad_import.SUFFIXES, kicad_import.recognises, kicad_import.load),
+    Importer("Altium Designer", altium_import.SUFFIXES, altium_import.recognises, altium_import.load),
     Importer("Proteus 8", (proteus.SUFFIX,), proteus.is_proteus, proteus_import.load),
 )
 

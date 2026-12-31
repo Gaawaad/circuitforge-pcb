@@ -52,7 +52,6 @@ class Job(QObject):
         pacing.cancel(self.thread)
 
     def _run(self) -> None:
-        pacing.finished()  # the number of an earlier thread may be in use again
         try:
             result, signal = self._work(), self.done
         except pacing.Cancelled:

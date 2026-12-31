@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from typing import Any
 
-from .converting import Converter, corners, outlines, sorted_names, without_repeats
+from .converting import Converter, Shelf, Simplified, board_drawing, corners, outlines, sorted_names, without_repeats
 from .geometry import Point, bbox_of, normalize_angle, polygon_problem, rotate
 from .kicad import Node, Stroke, point_list, readable, setting, stroke_of
 from .lettering import text_strokes
@@ -69,17 +68,6 @@ def part_property(node: Node, name: str) -> Node | None:
     return None
 
 
-@dataclass(slots=True)
-class Simplified:
-    """Names of what had to be changed, for the report."""
-
-    shapes: set[str] = field(default_factory=set)
-    slots: set[str] = field(default_factory=set)
-    offsets: set[str] = field(default_factory=set)
-    copper: set[str] = field(default_factory=set)
-    paste: set[str] = field(default_factory=set)
-
-
 def _text(node: Node, turn: float, text: str) -> list[tuple[Point, ...]]:
     """Lettering, with the middle of the text about where KiCad has it."""
     font = (effects := node.get("effects")) and effects.get("font")
@@ -105,8 +93,7 @@ class FootprintReader:
     """Reads footprints, from a board or from a library file."""
 
     def __init__(self, taken: Iterable[str]) -> None:
-        self.taken = set(taken)
-        self.used: dict[str, list[FootprintDef]] = defaultdict(list)
+        self.shelf = Shelf(taken, CATEGORY)
         self.simplified = Simplified()
 
     def read(self, node: Node, prefix: str, turn: float = 0.0, bottom: bool = False) -> tuple[FootprintDef, list[Node]]:
@@ -159,18 +146,7 @@ class FootprintReader:
             box = bbox_of(extent or [(0, 0)], mm(0.25))
         description = node.value("descr") or "Imported from KiCad"
         made = FootprintDef(name, CATEGORY, description, prefix, tuple(pads), tuple(silk), box)
-        return self._named(made), sources
-
-    def _named(self, made: FootprintDef) -> FootprintDef:
-        """Equal footprints share one definition; changed copies get a name of their own."""
-        base = made.name if made.name not in self.taken else f"{made.name} (KiCad)"
-        for known in self.used[base]:
-            if _same(known, made):
-                return known
-        count = len(self.used[base]) + 1
-        made = replace(made, name=base if count == 1 else f"{base} ({count})")
-        self.used[base].append(made)
-        return made
+        return self.shelf.named(made), sources
 
     def _pad(self, node: Node, own: Any, own_turn: Any, side: Layer, footprint: str) -> PadDef | None:
         number, kind, form = node.text(0), node.text(1), node.text(2)
@@ -235,20 +211,6 @@ class FootprintReader:
             return PadDef(number, x, y, width, height, shape, PadKind.THROUGH, hole, "", turn, corner)
         made = PadKind.SMD if side in sides else PadKind.BACK
         return PadDef(number, x, y, width, height, shape, made, 0, "", turn, corner)
-
-
-def _same(a: FootprintDef, b: FootprintDef) -> bool:
-    """Whether two footprints differ by no more than rounding."""
-
-    def flat(fp: FootprintDef) -> tuple[list[Any], list[int]]:
-        names: list[Any] = [(p.number, p.shape, p.kind, p.drill, p.corner, round(p.rotation, 1)) for p in fp.pads]
-        names += [len(s.points) for s in fp.silk]
-        sizes = [v for p in fp.pads for v in (p.x, p.y, p.width, p.height)]
-        sizes += [v for s in fp.silk for q in s.points for v in q] + [s.radius for s in fp.silk]
-        return names, sizes
-
-    (names, sizes), (others, numbers) = flat(a), flat(b)
-    return names == others and all(abs(m - n) <= 100 for m, n in zip(sizes, numbers, strict=True))
 
 
 def _custom(node: Node, width: int, height: int) -> tuple[int, int, int, int]:
@@ -320,7 +282,7 @@ class BoardReader:
                 f"This board has {len(self.layers)} copper layers, but CircuitForge has only two. What is on the inner"
                 " layers was left out, so connections are missing. Use the board to look at it, not to have it made."
             )
-        self._report()
+        self.footprints.simplified.report(self.target.note, "KiCad")
         changes: dict[str, Any] = {n.id: n for n in self.nets.values()}
         changes |= {o.id: o for o in objects}
         changes[self.target.board.info.id] = self._info()
@@ -543,23 +505,7 @@ class BoardReader:
         if other or images:
             self.target.note(f"{other + images} texts, text boxes or pictures on the PCB were left out.")
         made: list[Any] = []
-        for side, shapes in silk.items():
-            if not shapes:
-                continue
-            bottom = side is Layer.BOTTOM
-            if bottom:  # a part on the bottom is mirrored when it is placed
-                shapes = [SilkShape(tuple((-x, y) for x, y in s.points), s.radius) for s in shapes]
-            x, y = shapes[0].points[0]
-            definition = FootprintDef(
-                f"Board drawing ({side.value})",
-                CATEGORY,
-                "Lines and texts on the silkscreen of the board",
-                "DRAWING",
-                (),
-                tuple(shapes),
-                (x - 1_000, y - 1_000, x + 1_000, y + 1_000),
-            )
-            made.append(Component(new_id("cmp"), "", "", definition, (0, 0), side=side, label=LabelPlace.HIDDEN))
+        made += [board_drawing(shapes, side, CATEGORY) for side, shapes in silk.items() if shapes]
         return made
 
     # -- rules and report -------------------------------------------------------------------
@@ -638,33 +584,6 @@ class BoardReader:
                 if re.fullmatch(wild, net, re.IGNORECASE) or re.fullmatch(wild, "/" + net, re.IGNORECASE):
                     return str(entry.get("netclass", ""))
         return ""
-
-    def _report(self) -> None:
-        found, note = self.footprints.simplified, self.target.note
-        if found.shapes:
-            note(
-                "These pads have a shape that CircuitForge does not have. They became rectangles of the same size, so"
-                " check them before you order the board.",
-                sorted_names(found.shapes),
-            )
-        if found.slots:
-            note(
-                "These pads have a long hole. CircuitForge has only round holes, so they became as wide as the short side"
-                " of the long hole. The part will not fit, so do not have the board made without changing them.",
-                sorted_names(found.slots),
-            )
-        if found.offsets:
-            note(
-                "The hole of these pads is not in the middle in KiCad. The hole stayed in its place and the copper"
-                " became smaller.",
-                sorted_names(found.offsets),
-            )
-        if found.paste:
-            note(
-                "These footprints have openings for solder paste of their own. They were left out, and CircuitForge"
-                " puts paste on the whole pad.",
-                sorted_names(found.paste),
-            )
 
 
 def readable_lines(text: str) -> str:

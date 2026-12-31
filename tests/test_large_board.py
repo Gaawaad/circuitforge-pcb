@@ -277,6 +277,37 @@ def test_a_copy_of_the_board_stays_as_it_was(ui):
     assert isinstance(copy.objects[comp.id], Component) and comp.id not in ui.board.objects
 
 
+def test_a_late_cancel_does_not_stop_a_later_calculation():
+    """The system may give the number of a thread that ended to a new one."""
+    end, reached = threading.Event(), threading.Event()
+
+    def first():
+        pacing.finished()
+        reached.set()
+        end.wait(10)
+
+    old = threading.Thread(target=first)
+    old.start()
+    assert reached.wait(10)
+    pacing.cancel(old)  # its work is done, but the thread is still there
+    end.set()
+    old.join(10)
+
+    done = []
+
+    def later():
+        pacing.breathe()
+        done.append(threading.get_ident())
+
+    for count in range(1, 201):  # until the number is in use again, mostly at once
+        new = threading.Thread(target=later)
+        new.start()
+        new.join(10)
+        assert len(done) == count
+        if new.ident == old.ident:
+            break
+
+
 def test_calculations_step_aside():
     steps, stop = [], threading.Event()
 
