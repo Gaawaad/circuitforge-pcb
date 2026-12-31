@@ -325,6 +325,23 @@ Acceptance: a user can make a board of any size with rounded corners and cut-out
 | Edits asked for in the chat | Done with simulated answers | `test_corners_and_cutouts` |
 | Slots with copper on their wall | Open | |
 
+## Version 3.3: a new look for the chat
+
+> we want to make the ai chat some thing like this (with a picture of a rounded chat window)
+
+Acceptance: the chat looks like a conversation, shows what each step did and who answered, stays out of the way of the design, and can be used by voice.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| A window above the design that moves, changes its size and can be pinned | Done | `test_the_window_opens_moves_pins_and_is_remembered` |
+| Step cards with their results | Done | `test_steps_are_cards_that_open_and_stay_open` |
+| Service, model, time and what was used below each answer | Done | `test_an_answer_says_who_wrote_it_and_what_was_used` |
+| Copy, ask again, thumbs | Done | `test_thumbs_reach_the_model_with_the_next_question`, `test_asking_again_leaves_out_the_answer_before` |
+| Voice input, only to services that the user agreed to | Done with simulated services and a simulated microphone | `test_speech_goes_into_the_message_and_is_not_sent`, `test_the_user_is_asked_before_a_recording_goes_out` |
+| Answers read aloud | Done | `test_answers_are_read_aloud_when_wanted` |
+| Earlier conversations kept and opened again | Done | `test_an_earlier_chat_is_opened_again`, `test_chats_are_searched_deleted_and_not_kept_when_unwanted` |
+| Talking hands-free | Open | |
+
 ## Version 3.5: a collection of parts
 
 > we need to improve a way to add the most components available with schematic pinout in pcb and the 3 model and easy to search and import the components
@@ -360,6 +377,7 @@ Acceptance: a user finds a common part by typing its name or purpose, sees its s
 | 3.0 | Done: editors for symbols and footprints, with a library of the user's own parts |
 | 3.1 | Done: boards with 2 to 32 copper layers |
 | 3.2 | Done: rounded corners, cut-outs and an easier way to draw the board edge |
+| 3.3 | Done: a new look for the chat, earlier chats, voice input and answers read aloud |
 | 3.5 | Done: a collection of parts with symbol, footprint and 3D model, and the import of downloaded parts |
 | 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |

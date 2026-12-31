@@ -60,6 +60,7 @@ from ..core.ops import OperationError
 from ..core.papers import WHOLE, Area, Drawings, Page, PaperError
 from ..core.schematic import Schematic, Symbol
 from .ai_dialogs import DataDialog, Receiver
+from .chat import Answer
 from .render import View
 from .sheet_render import SheetRenderer
 from .theme import Palette
@@ -984,7 +985,7 @@ class Drafter:
             return False
         said = material.notes or "Draft the circuit in these documents."
         names = ", ".join(s.name for s in material.sheets[:4]) + (" and more" if len(material.sheets) > 4 else "")
-        panel._add(f"<hr><p><b>{escape(said)}</b>{f'<br>{escape(names)}' if names else ''}</p>")
+        panel._say(said, names)
 
         text = any(s.text for s in material.sheets)
 
@@ -1024,15 +1025,13 @@ class Drafter:
         rows.append(f'<p><b><a href="cf:draft:{number}">Check the draft with {what}…</a></b></p>')
         if reading.unclear:
             rows.append(f"<p>Not clear:</p><ul>{''.join(f'<li>{escape(t)}</li>' for t in reading.unclear[:6])}</ul>")
-        notes = [
-            f"Read by {routed.candidate.model} on {routed.candidate.name}. AI can be wrong, so compare the draft with the source."
-        ]
+        rows.append(f'<p style="color:{panel._theme.muted}">AI can be wrong, so compare the draft with the source.</p>')
+        notes = [f"{plural(len(material.sheets), 'page')} and your notes."] if material.sheets else ["Your notes."]
         if routed.skipped:
             notes.append(f"Not used: {'; '.join(f'{s.name}, because {s.why}' for s in routed.skipped)}.")
         if reading.left_out:
             notes.append(f"It did not see: {', '.join(reading.left_out)}.")
-        rows.append(f'<p style="color:{panel._theme.muted}; font-size:small">{escape(" ".join(notes))}</p>')
-        panel._add("".join(rows))
+        panel._show_answer(Answer("".join(rows), panel.author(routed.candidate), tuple(notes)))
         panel.history.append(
             Exchange(material.notes or "Draft a circuit from documents.", f"Drafted {what}. {reading.summary}"[:600])
         )

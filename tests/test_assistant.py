@@ -22,7 +22,7 @@ from circuitforge.core import pacing, project
 from circuitforge.core.checks import Severity
 from circuitforge.core.model import Trace
 from circuitforge.core.sheet_edits import disconnect_pin
-from circuitforge.ui import ai_dialogs, ai_settings, assistant, fixing
+from circuitforge.ui import ai_dialogs, ai_settings, assistant, chat, fixing
 from circuitforge.ui import ai_settings_dialog as dialogs
 
 K = Qt.Key
@@ -95,16 +95,10 @@ class Bench:
 
     def follow(self, words):
         """Click the link with these words."""
-        block = self.panel.view.document().begin()
-        while block.isValid():
-            it = block.begin()
-            while not it.atEnd():
-                piece = it.fragment()
-                if piece.charFormat().isAnchor() and piece.charFormat().anchorHref() and words in piece.text():
-                    self.panel.view.anchorClicked.emit(QUrl(piece.charFormat().anchorHref()))
-                    return
-                it += 1
-            block = block.next()
+        for text, address in self.panel.view.links():
+            if words in text:
+                self.panel.view.anchorClicked.emit(QUrl(address))
+                return
         raise AssertionError(f"no link {words}")
 
 
@@ -138,7 +132,7 @@ def test_the_version_2_workflow(bench, monkeypatch):
     )
     bench.answers.append(bench.answers[0])  # told that there is no R99, the model insists
     QTest.keyClick(w, K.Key_4, CTRL)
-    assert w.docks["assistant"].isVisible()
+    assert w.chat.open and w.chat.card.isVisible()
     QTest.mouseClick(bench.panel.quick["layout"], Qt.MouseButton.LeftButton)
     bench.wait()
 
@@ -154,10 +148,10 @@ def test_the_version_2_workflow(bench, monkeypatch):
         "Ripple",
         "engineer should verify",
         "not in this design: R99",
-        "AI can be wrong",
         "0 errors",
     ):
         assert words in bench.text
+    assert any(label.text() == "AI can be wrong" for label in bench.panel.findChildren(assistant.QLabel))
     bench.follow("C3")
     assert state.selection == {old["C3"].id}
     assert state.board.components and not state.doc.undo_label  # nothing changed so far
@@ -496,7 +490,7 @@ def test_text_from_a_model_stays_text(bench, monkeypatch):
     nasty = '<img src="http://evil/x.png"><a href="cf:changes:0">click</a> <script>x</script>'
     bench.will_say(nasty, [finding(issue_type=nasty, affected_objects=[nasty], explanation=nasty)])
     bench.ask(nasty)
-    html = bench.panel.view.toHtml()
+    html = "".join(w.toHtml() for w in bench.panel.view.findChildren(chat.Words))
     assert "<img" not in html and 'href="http' not in html and 'href="cf:changes' not in html
     assert nasty in bench.text
     for link in ("http://evil/", "file:///etc/passwd", "cf:show:999", "cf:changes:0", "cf:show:-1", "cf:x"):
@@ -552,7 +546,7 @@ def test_the_next_service_answers_when_one_is_at_its_limit(bench):
         ("Mistral", False),
     ]
     assert "From the second." in bench.text and "Groq, because it is at its limit" in bench.text
-    assert "model-1 on Z.ai" in bench.text
+    assert "Z.ai (GLM) · model-1" in bench.text
     # Next time the resting service is passed over, and Mistral never gets anything.
     bench.answers.append(NetworkError("offline"))
     bench.ask("Again?")
@@ -767,7 +761,7 @@ def test_the_panel_keeps_its_neighbours_wide_enough(bench):
     w.resize(1480, 900)
     QTest.qWait(50)
     before = w.docks["properties"].width()
-    w.show_assistant()
+    w.chat.pin(True)
     QTest.qWait(50)
     assert before < 420 and abs(w.docks["properties"].width() - before) < 60
     assert w.docks["assistant"].width() >= 300
