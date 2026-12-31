@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QColor, QFontDatabase, QPainter, QPen
@@ -45,15 +46,36 @@ def reading_pane(text: str) -> QPlainTextEdit:
     return pane
 
 
+@dataclass(frozen=True, slots=True)
+class Receiver:
+    """A service on another computer that may get design data."""
+
+    key: tuple[str, str]  # provider and address
+    name: str
+    trains: bool = False  # its terms allow it to learn from what it gets
+
+
 class DataDialog(QDialog):
-    """Exactly what goes to the service. Asks for permission when ``receiver`` is a cloud service."""
+    """Exactly what goes to the services. Asks which of them may have it when ``ask`` is set."""
 
     def __init__(
-        self, context: Context, messages: Sequence[Message], receiver: str, ask: bool, parent: QWidget | None = None
+        self,
+        context: Context,
+        messages: Sequence[Message],
+        receivers: Sequence[Receiver],
+        ask: bool,
+        parent: QWidget | None = None,
+        local_first: bool = False,
     ) -> None:
         super().__init__(parent)
         size = sum(len(m.text) for m in messages)
-        if ask:
+        receiver = receivers[0].name
+        several = ask and (len(receivers) > 1 or local_first)
+        self.choices: dict[tuple[str, str], QCheckBox] = {}
+        if several:
+            self.setWindowTitle("Send design data?")
+            text = f"The services that you tick may get this over the internet: {context.summary}."
+        elif ask:
             self.setWindowTitle("Send design data?")
             text = f"This will be sent to {receiver} over the internet: {context.summary}."
         else:
@@ -66,6 +88,8 @@ class DataDialog(QDialog):
             details.append(f"Left out to keep it short: {', '.join(context.left_out)}.")
         if ask:
             details.append("If a proposed change does not work, the reason is sent back once.")
+        if several:
+            details.append("A service that takes less at a time gets a shortened version.")
         note = QLabel(" ".join(details), wordWrap=True)
         note.setProperty("role", "muted")
         tabs = QTabWidget()
@@ -74,7 +98,8 @@ class DataDialog(QDialog):
         everything = "\n\n".join(f"=== {m.role} ===\n{m.text}" for m in messages)
         self.everything = reading_pane(everything)
         tabs.addTab(self.everything, "Whole message")
-        self.remember = QCheckBox(f"Do not ask again for {receiver} while this project is open")
+        who = "these services" if several else receiver
+        self.remember = QCheckBox(f"Do not ask again for {who} while this project is open")
         self.remember.setVisible(ask)
         if ask:
             buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -86,10 +111,31 @@ class DataDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(head)
         layout.addWidget(note)
+        for number, one in enumerate(receivers if several else ()):
+            first = number == 0 and not local_first
+            when = "asked first" if first else "only if the ones before it cannot answer"
+            terms = "its terms allow training with your data" if one.trains else "no training with your data"
+            box = QCheckBox(f"{one.name}: {when}, {terms}")
+            box.setChecked(first or not one.trains)
+            box.toggled.connect(self._choice_made)
+            self.choices[one.key] = box
+            layout.addWidget(box)
+        self._local_first = local_first
+        self._asked = [r.key for r in receivers]
         layout.addWidget(tabs, 1)
         layout.addWidget(self.remember)
         layout.addWidget(buttons)
         self.resize(640, 560)
+        if ask:
+            self._choice_made()
+
+    @property
+    def chosen(self) -> set[tuple[str, str]]:
+        """The services that may have the data."""
+        return {k for k, box in self.choices.items() if box.isChecked()} if self.choices else set(self._asked)
+
+    def _choice_made(self) -> None:
+        self.send.setEnabled(bool(self.chosen) or self._local_first)
 
 
 class BoardPicture(QWidget):

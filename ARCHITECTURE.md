@@ -84,7 +84,9 @@ circuitforge/
     proteus_import.py turns them into a project
   ai/                 no Qt imports, and core does not import it (enforced by a test)
     http.py           a small HTTP client that tests can replace
-    providers.py      Groq, Gemini, NVIDIA and Ollama behind one interface
+    providers.py      eight services behind one interface
+    limits.py         what each service still allows, and how it has been doing
+    router.py         which service is asked, and which one is next
     keys.py           credential storage of the operating system
     context.py        the part of a design that is sent, as plain data
     prompts.py        what is asked
@@ -120,6 +122,8 @@ circuitforge/
     fab_view.py       the tab for Gerber and drill files
     assistant.py      the conversation
     ai_settings.py    settings and background requests
+    ai_settings_dialog.py  services and routing
+    ai_meter.py       limits in the assistant panel and the status bar
     ai_dialogs.py     data view and preview of changes
     sim_panel.py      simulation settings, results and models
     plot.py           curves
@@ -205,7 +209,11 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Data leaves only on purpose.** `Connection.local` is true for loopback addresses alone. Everything else needs permission for each project, given in a window that shows the messages as they will be sent. Keys travel only in headers, are not sent over unencrypted connections or after a redirect, and are removed from error texts. The project file has no field for AI settings.
 
-**Adding a service** means one class in `providers.py` with its request and answer format. Nothing else changes.
+**One router, after the permissions.** `router.py` gets a list of candidates and asks them in turn. Switches, the local-only setting and the permissions for the open project are applied before that list is made, so the router cannot reach a service that the user did not allow. The user is shown the largest version of the data; services that take less get a part of it. After Stop, nothing more is sent.
+
+**Limits are facts or marked as counted.** `limits.py` keeps what the services report and what this program counts, with times, and nothing about questions or designs. A service rests for the time it asks for. If all have to rest, they are asked all the same, because the record can be out of date.
+
+**Adding a service** means one class in `providers.py` with its request and answer format, and a place in `DEFAULT_ROUTES`.
 
 ## Project files
 

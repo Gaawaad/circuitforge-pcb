@@ -7,6 +7,7 @@ To add a service, write a class with ``models`` and ``_once`` and add it to
 from __future__ import annotations
 
 import re
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -15,6 +16,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from .http import HttpRequest, HttpResponse, NetworkError, NetworkTimeout, Transport, is_this_computer, send
+from .limits import Gauge, end_of_day, seconds
 
 
 class Trouble(Enum):
@@ -29,6 +31,7 @@ class Trouble(Enum):
     TIMEOUT = auto()
     ANSWER = auto()
     SETTINGS = auto()
+    STOPPED = auto()  # by the user
 
 
 class AIError(Exception):
@@ -50,6 +53,16 @@ class ProviderInfo:
     #: How much design data to send at most, in characters. Free plans can allow little per minute.
     data_limit: int = 40_000
     note: str = ""
+    #: Whether the service's terms allow it to learn from what is sent, on a free and on a paid plan.
+    trains: bool = False
+    trains_paid: bool = False
+    #: Models that "Automatic" looks for, the best first: for difficult questions, and for short and fast answers.
+    strong: tuple[str, ...] = ()
+    quick: tuple[str, ...] = ()
+    account_label: str = ""  # set when the address contains {account}
+    day_zone: str = "UTC"  # where a new day begins for daily limits
+    #: What a new day allows, where the service publishes one number that it does not report with its answers.
+    daily_units: tuple[int, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,12 +72,14 @@ class Connection:
     provider: str
     model: str = ""
     url: str = ""  # empty: the provider's own
+    account: str = ""
     timeout: float = 90.0
     key: str = field(default="", repr=False)
 
     @property
     def address(self) -> str:
-        return (self.url or PROVIDERS[self.provider].info.url).rstrip("/")
+        address = (self.url or PROVIDERS[self.provider].info.url).rstrip("/")
+        return address.replace("{account}", quote(self.account.strip(), safe=""))
 
     @property
     def local(self) -> bool:
@@ -110,6 +125,8 @@ class Provider(ABC):
 
     def __init__(self, connection: Connection, transport: Transport = send) -> None:
         self.connection, self.transport = connection, transport
+        self.gauges: tuple[Gauge, ...] = ()  # what the last answer said about limits
+        self.day_over = False  # the last refusal was about a daily limit
 
     # -- for the application ----------------------------------------------
 
@@ -131,6 +148,13 @@ class Provider(ABC):
             return self._read(self._good(response))
         raise AssertionError("unreachable")
 
+    def look_up_limits(self) -> tuple[Gauge, ...]:
+        """Ask about limits that answers do not mention. Sends no design data."""
+        return ()
+
+    #: Whether :meth:`look_up_limits` has anything to ask.
+    reports_limits = False
+
     # -- for each service -------------------------------------------------
 
     @abstractmethod
@@ -138,6 +162,10 @@ class Provider(ABC):
 
     @abstractmethod
     def _read(self, response: HttpResponse) -> Reply: ...
+
+    def _limits(self, response: HttpResponse) -> tuple[Gauge, ...]:
+        """What an answer, good or bad, says about limits."""
+        return ()
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.connection.key}"} if self.connection.key else {}
@@ -151,7 +179,11 @@ class Provider(ABC):
             raise AIError(
                 Trouble.SETTINGS, f"“{address}” is not a web address. It should start with https:// or http://."
             )
-        if self.info.needs_key and not self.connection.key and address == self.info.url:
+        if self.info.account_label and not self.connection.url and not self.connection.account.strip():
+            raise AIError(
+                Trouble.SETTINGS, f"{self.info.name} needs your {self.info.account_label}. Enter it in the AI settings."
+            )
+        if self.info.needs_key and not self.connection.key and not self.connection.url:
             raise AIError(Trouble.KEY, f"{self.info.name} needs an API key. Enter it in the AI settings.")
         if self.connection.key and parts.scheme == "http" and not self.connection.local:
             raise AIError(
@@ -163,7 +195,10 @@ class Provider(ABC):
     def _send(self, request: HttpRequest) -> HttpResponse:
         name = self.info.name
         try:
-            return self.transport(request)
+            response = self.transport(request)
+            self.gauges = self._limits(response) or self.gauges
+            self.day_over = response.status == 429 and self._about_the_day(response)
+            return response
         except NetworkTimeout:
             text = f"{name} did not answer within {self.connection.timeout:g} seconds. Try again, choose a faster model, or allow more time in the AI settings."
             raise AIError(Trouble.TIMEOUT, text) from None
@@ -173,6 +208,9 @@ class Provider(ABC):
 
     def _offline_hint(self) -> str:
         return "Check your internet connection."
+
+    def _about_the_day(self, response: HttpResponse) -> bool:
+        return bool(re.search(r"\b(?:per[- ]day|daily)\b", self._said(response), re.I))
 
     def _about_format(self, response: HttpResponse) -> bool:
         """Whether a 400 answer may be about the requested format rather than the key or the size."""
@@ -190,7 +228,7 @@ class Provider(ABC):
             raise AIError(Trouble.KEY, f"{name} did not accept the API key. Check it in the AI settings.{detail}")
         if status == 429:
             wait = self._wait(response)
-            when = f"Try again in {_duration(wait)}." if wait else "Wait a little and try again."
+            when = f"Try again in {duration(wait)}." if wait else "Wait a little and try again."
             text = (
                 f"You have reached the limit of your {name} plan for now. {when} Sending less design data also helps."
             )
@@ -220,6 +258,8 @@ class Provider(ABC):
         found: Any = ""
         if isinstance(body, dict):
             found = body.get("error") or body.get("detail") or body.get("message") or ""
+            if not found and (several := _dicts(body.get("errors"))):
+                found = several[0]
             if isinstance(found, dict):
                 found = found.get("message") or ""
         return self._clean(found if isinstance(found, str) else "")
@@ -234,7 +274,9 @@ class Provider(ABC):
         return text if len(text) <= 300 else text[:299] + "…"
 
     def _wait(self, response: HttpResponse) -> float | None:
-        return _number(response.headers.get("retry-after", ""))
+        if (told := _number(response.headers.get("retry-after", ""))) is not None:
+            return told
+        return end_of_day(self.info.day_zone) - time.time() if self._about_the_day(response) else None
 
     def _json(self, response: HttpResponse) -> dict[str, Any]:
         body = response.json()
@@ -259,6 +301,20 @@ class OpenAIFormat(Provider):
     """Services that follow OpenAI's chat completions."""
 
     limit_field = "max_tokens"
+    #: Header after "x-ratelimit-limit-" and "x-ratelimit-remaining-" -> what it counts and for how long.
+    limit_headers: Mapping[str, tuple[str, str]] = {}
+
+    def _limits(self, response: HttpResponse) -> tuple[Gauge, ...]:
+        found = []
+        for name, (what, window) in self.limit_headers.items():
+            left = _number(response.headers.get(f"x-ratelimit-remaining-{name}", ""), 0)
+            most = _number(response.headers.get(f"x-ratelimit-limit-{name}", ""))
+            if left is not None:
+                wait = seconds(response.headers.get(f"x-ratelimit-reset-{name}", ""))
+                if wait is None and window == "minute":
+                    wait = 60.0
+                found.append(Gauge(what, window, most, left, time.time() + wait if wait is not None else None))
+        return tuple(found)
 
     def models(self) -> list[str]:
         body = self._json(self._good(self._send(self._http("GET", "/models"))))
@@ -267,7 +323,11 @@ class OpenAIFormat(Provider):
 
     def _talks(self, model: str) -> bool:
         """Leave out models that are plainly made for something other than conversation."""
-        return not re.search(r"whisper|tts|orpheus|guard|embed|rerank|retriev|reward|parakeet|canary", model, re.I)
+        return not re.search(
+            r"whisper|tts|orpheus|guard|embed|rerank|retriev|reward|parakeet|canary|ocr|moderation|voxtral|transcri",
+            model,
+            re.I,
+        )
 
     def _request(self, messages: list[Message], schema: Mapping[str, Any], style: str) -> HttpRequest:
         body: dict[str, Any] = {
@@ -286,6 +346,11 @@ class OpenAIFormat(Provider):
 
     def _read(self, response: HttpResponse) -> Reply:
         body = self._json(response)
+        if not body.get("choices") and isinstance(error := body.get("error"), dict):
+            # Some services report a failure of the model behind them in a good answer.
+            code = error.get("code")
+            code = int(str(code)) if str(code).isdecimal() and 400 <= int(str(code)) < 600 else 502
+            self._good(replace(response, status=code))
         choice = next(iter(_dicts(body.get("choices"))), {})
         message = choice.get("message")
         content = message.get("content") if isinstance(message, dict) else None
@@ -298,22 +363,23 @@ class OpenAIFormat(Provider):
         )
 
     def _left(self, response: HttpResponse) -> str:
-        requests = response.headers.get("x-ratelimit-remaining-requests")
-        tokens = response.headers.get("x-ratelimit-remaining-tokens")
-        parts = [f"{requests} requests today"] if requests else []
-        parts += [f"{tokens} tokens this minute"] if tokens else []
-        return " and ".join(parts)
+        names = {"day": "today", "minute": "this minute"}
+        return " and ".join(f"{g.left:,.0f} {g.what} {names[g.window]}" for g in self._limits(response))
 
 
 class Groq(OpenAIFormat):
     limit_field = "max_completion_tokens"
+    limit_headers = {"requests": ("requests", "day"), "tokens": ("tokens", "minute")}  # noqa: RUF012
     info = ProviderInfo(
         "groq",
         "Groq",
         "https://api.groq.com/openai/v1",
         "https://console.groq.com/keys",
         data_limit=10_000,
-        note="The free plan allows few tokens per minute, so little design data is sent at a time.",
+        note="Fast. Its agreement does not allow it to train models with what you send. The free plan allows few tokens "
+        "per minute, so little design data is sent at a time.",
+        strong=("openai/gpt-oss-120b",),
+        quick=("openai/gpt-oss-20b",),
     )
 
 
@@ -324,8 +390,13 @@ class Nvidia(OpenAIFormat):
         "https://integrate.api.nvidia.com/v1",
         "https://build.nvidia.com",
         url_editable=True,
-        note="NVIDIA describes the hosted models as a trial for evaluation, with limits that vary by model. "
+        note="NVIDIA describes the hosted models as a trial for evaluation, and its trial terms are reported to allow "
+        "the use of what you send to improve its products. Limits vary by model and are not published. "
         "For your own NIM server, enter its address, ending in /v1.",
+        trains=True,
+        trains_paid=True,
+        strong=("openai/gpt-oss-120b", "meta/llama-3.3-70b-instruct"),
+        quick=("openai/gpt-oss-20b", "meta/llama-3.1-8b-instruct"),
     )
 
 
@@ -337,7 +408,11 @@ class Gemini(Provider):
         "https://aistudio.google.com/apikey",
         note="On the unpaid tier, Google's terms allow it to use what you send to improve its products, and people may "
         "read it. Different terms apply to paid use and in the EEA, Switzerland and the UK. "
-        "Do not send confidential designs on the unpaid tier.",
+        "Do not send confidential designs on the unpaid tier. Your limits are shown in Google AI Studio, per model.",
+        trains=True,
+        strong=("gemini-flash-latest",),
+        quick=("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"),
+        day_zone="Pacific",
     )
 
     def _headers(self) -> dict[str, str]:
@@ -392,13 +467,36 @@ class Gemini(Provider):
         return Reply(self._text(text, reason == "MAX_TOKENS"), Usage(_count(usage.get("promptTokenCount")), total))
 
     def _wait(self, response: HttpResponse) -> float | None:
-        body = response.json()
-        body = body[0] if isinstance(body, list) and body else body
-        error = body.get("error") if isinstance(body, dict) else None
-        for detail in _dicts(error.get("details")) if isinstance(error, dict) else []:
+        if self._about_the_day(response):  # the delay it asks for is far too short then
+            return end_of_day(self.info.day_zone) - time.time()
+        for detail in self._details(response):
             if isinstance(delay := detail.get("retryDelay"), str):
                 return _number(delay.removesuffix("s"))
         return super()._wait(response)
+
+    def _details(self, response: HttpResponse) -> list[dict[str, Any]]:
+        body = response.json()
+        body = body[0] if isinstance(body, list) and body else body
+        error = body.get("error") if isinstance(body, dict) else None
+        return _dicts(error.get("details")) if isinstance(error, dict) else []
+
+    def _quotas(self, response: HttpResponse) -> list[tuple[str, float | None]]:
+        found = [v for d in self._details(response) for v in _dicts(d.get("violations"))]
+        return [(str(v.get("quotaId", "")), _number(str(v.get("quotaValue", "")), 0)) for v in found]
+
+    def _about_the_day(self, response: HttpResponse) -> bool:
+        return any("PerDay" in name for name, _ in self._quotas(response))
+
+    def _limits(self, response: HttpResponse) -> tuple[Gauge, ...]:
+        """Google only names a limit when it is reached."""
+        found = []
+        for name, most in self._quotas(response) if response.status == 429 else []:
+            what = "tokens" if "Token" in name else "requests"
+            if "PerDay" in name:
+                found.append(Gauge(what, "day", most, 0, end_of_day(self.info.day_zone)))
+            elif "PerMinute" in name:
+                found.append(Gauge(what, "minute", most, 0, time.time() + (self._wait(response) or 60)))
+        return tuple(found)
 
 
 class Ollama(Provider):
@@ -445,7 +543,132 @@ class Ollama(Provider):
         return Reply(text, Usage(_count(body.get("prompt_eval_count")), _count(body.get("eval_count"))))
 
 
-PROVIDERS: dict[str, type[Provider]] = {p.info.id: p for p in (Groq, Gemini, Nvidia, Ollama)}
+class Zai(OpenAIFormat):
+    formats = ("json", "plain")
+    info = ProviderInfo(
+        "zai",
+        "Z.ai (GLM)",
+        "https://api.z.ai/api/paas/v4",
+        "https://z.ai/manage-apikey/apikey-list",
+        note="GLM-4.7-Flash and GLM-4.5-Flash are free. For its API, Z.ai states that it does not train models with what "
+        "you send, except to prevent abuse. It does not say whether that differs for free models, and it does not "
+        "publish their limits.",
+        strong=("glm-4.7-flash", "glm-4.5-flash"),
+        quick=("glm-4.7-flash", "glm-4.5-flash"),
+    )
+
+    def models(self) -> list[str]:
+        try:
+            found = super().models()
+        except AIError as exc:
+            if exc.trouble is not Trouble.MODEL:  # there is no list to ask for
+                raise
+            found = []
+        return sorted({*found, *self.info.strong})
+
+    def _request(self, messages: list[Message], schema: Mapping[str, Any], style: str) -> HttpRequest:
+        request = super()._request(messages, schema, style)
+        return replace(request, body=request.body | {"thinking": {"type": "disabled"}})
+
+    def _good(self, response: HttpResponse) -> HttpResponse:
+        body = response.json() if response.status == 429 else None
+        error = body.get("error") if isinstance(body, dict) else None
+        # It uses the code for "too many requests" also for an empty account and for models outside a plan.
+        if isinstance(error, dict) and str(error.get("code")) in ("1113", "1309", "1311", "1314", "1315"):
+            return super()._good(replace(response, status=402))
+        return super()._good(response)
+
+
+class Cloudflare(OpenAIFormat):
+    info = ProviderInfo(
+        "cloudflare",
+        "Cloudflare Workers AI",
+        "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1",
+        "https://dash.cloudflare.com/profile/api-tokens",
+        data_limit=20_000,
+        note="10,000 free “neurons” a day, which is Cloudflare's own unit of work. Cloudflare states that it does not use "
+        "what you send to train models. Make a token with the Workers AI permission.",
+        strong=("@cf/openai/gpt-oss-120b",),
+        quick=("@cf/openai/gpt-oss-20b",),
+        account_label="account ID",
+        daily_units=(10_000, "neurons"),
+    )
+
+    def models(self) -> list[str]:
+        request = self._http("GET", "/models/search?per_page=100&task=Text%20Generation")
+        request = replace(request, url=request.url.replace("/ai/v1/models/", "/ai/models/"))
+        body = self._json(self._good(self._send(request)))
+        names = (m.get("name") for m in _dicts(body.get("result")))
+        return sorted({n for n in names if isinstance(n, str) and self._talks(n)})
+
+
+#: Neurons for a million tokens sent and received, from Cloudflare's price list of 2026-12-30.
+NEURONS = {
+    "@cf/openai/gpt-oss-120b": (31_818, 68_182),
+    "@cf/openai/gpt-oss-20b": (18_182, 27_273),
+    "@cf/zai-org/glm-4.7-flash": (5_500, 36_400),
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast": (26_668, 204_805),
+}
+
+
+class Mistral(OpenAIFormat):
+    limit_headers = {"req-minute": ("requests", "minute"), "tokens-minute": ("tokens", "minute")}  # noqa: RUF012
+    info = ProviderInfo(
+        "mistral",
+        "Mistral",
+        "https://api.mistral.ai/v1",
+        "https://console.mistral.ai/api-keys",
+        note="The free plan needs a phone number. Mistral may train models with what you send on it. You can switch that "
+        "off in its admin panel, under Privacy.",
+        trains=True,
+        trains_paid=True,
+        strong=("mistral-medium-latest", "mistral-large-latest"),
+        quick=("mistral-small-latest",),
+    )
+
+
+class OpenRouter(OpenAIFormat):
+    reports_limits = True
+    info = ProviderInfo(
+        "openrouter",
+        "OpenRouter (free models)",
+        "https://openrouter.ai/api/v1",
+        "https://openrouter.ai/keys",
+        note="Passes requests on to changing free models of other companies, some of which may train models with what you "
+        "send. Its privacy settings can exclude those. 50 requests a day, or 1,000 after buying 10 credits once.",
+        trains=True,
+        trains_paid=True,
+        strong=("openrouter/free",),
+        quick=("openrouter/free",),
+    )
+
+    def models(self) -> list[str]:
+        return [m for m in super().models() if m.endswith(":free") or m == "openrouter/free"]
+
+    def look_up_limits(self) -> tuple[Gauge, ...]:
+        body = self._json(self._good(self._send(self._http("GET", "/key"))))
+        data = body.get("data")
+        day = data.get("free_model_daily_requests") if isinstance(data, dict) else None
+        if not isinstance(day, dict):
+            return ()
+        most, left = _count(day.get("limit")), _count(day.get("remaining"))
+        return (Gauge("requests", "day", most, left, end_of_day("UTC")),) if left is not None else ()
+
+
+STRONG, QUICK = "strong", "quick"
+PROVIDERS: dict[str, type[Provider]] = {
+    p.info.id: p for p in (Ollama, Groq, Gemini, Zai, Cloudflare, Mistral, Nvidia, OpenRouter)
+}
+
+
+def automatic_model(info: ProviderInfo, grade: str, offered: list[str]) -> str:
+    """The model to use when the user leaves the choice open, or nothing when none is known to fit."""
+    wanted = info.quick if grade == QUICK else info.strong
+    if not offered:
+        return wanted[0] if wanted else ""
+    if not wanted:
+        return offered[0]
+    return next((m for m in wanted if m in offered), "")
 
 
 def connect(connection: Connection, transport: Transport = send) -> Provider:
@@ -460,15 +683,15 @@ def _count(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
-def _number(text: str) -> float | None:
+def _number(text: str, least: float = 1e-9) -> float | None:
     try:
         value = float(text)
     except ValueError:
         return None
-    return value if 0 < value < 1e6 else None
+    return value if least <= value < 1e10 else None
 
 
-def _duration(seconds: float) -> str:
+def duration(seconds: float) -> str:
     if seconds < 90:
         return f"{max(1, round(seconds))} seconds"
     return f"{round(seconds / 60)} minutes" if seconds < 5400 else f"{round(seconds / 3600)} hours"

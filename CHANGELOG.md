@@ -12,9 +12,15 @@ Opens KiCad projects, and Gerber and drill files of any program.
 - The solder mask and paste margins can differ from the presets, because KiCad projects bring their own
 - The design rules check allows clearances to be half a micrometre short, because curves are drawn as short lines and rounded
 - Projects use format 6. Projects of older versions open as before; version 2.3 cannot open projects saved by 2.4
+- **Several AI services at once.** AI settings now has a switch, a key, a test and a choice of models for each service. When one is at its limit, down or has too little room for the request, the assistant goes on with the next one and says so
+- New services: Z.ai, Cloudflare Workers AI, Mistral and OpenRouter, besides Groq, Google Gemini, NVIDIA and Ollama
+- **Routing** sets the order of the services for questions, explanations, reviews and fixes, and shows the health of each one. It can also ask the healthiest one first
+- **Limits are visible while the assistant works**, in the assistant panel and in the status bar: what is left of the requests and tokens, and when a service may be asked again
+- You decide which services may get a design. The window that shows the data lists them, with those that may train models with it unticked unless they are asked first. A service of an earlier version stays the only one that is switched on
 - **Large boards are quick to work on.** Moving around, zooming, pointing, dragging and routing no longer redraw the whole board for every movement of the mouse
 - Zooming out fast on a large board shows the whole board at once, without an empty area around the old picture
 - The rule check of a large board runs in the background, so the window does not freeze after an edit or while a project opens. The Messages panel says when a check is still running
+- A rule check in the background can no longer stop halfway without an end, which happened rarely after another calculation was stopped
 - Copper zones on large boards are filled several times faster, with the same result
 - **Fixing no longer blocks the window.** A bar above the list of problems shows what is being worked on, and the list shows for every problem whether it is waiting, being worked on, repaired or not repairable, and why. You can go on editing meanwhile. Repairs that no longer fit your edits are left out
 - **Fix all works through every problem in one go**, without a time limit. **Stop** keeps what was found so far. Vias, traces and part names with the same problem are repaired together instead of one by one
