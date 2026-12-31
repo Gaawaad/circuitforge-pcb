@@ -161,7 +161,11 @@ class Palette:
 
 
 def apply_style(app: QApplication, theme: Theme) -> None:
-    app.setStyle("Fusion")
+    from .chat import style as chat_style
+
+    if not app.property("fusion"):  # once, because every widget is made ready again for a new style
+        app.setStyle("Fusion")
+        app.setProperty("fusion", True)
     # Windows gives panel titles a larger font than the space Qt reserves for them.
     app.setFont(app.font(), "QDockWidgetTitle")
     pal = QPalette()
@@ -186,7 +190,8 @@ def apply_style(app: QApplication, theme: Theme) -> None:
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
         pal.setColor(QPalette.ColorGroup.Disabled, role, QColor(theme.muted))
     app.setPalette(pal)
-    app.setStyleSheet(f"""
+    app.setStyleSheet(
+        f"""
         QToolBar {{ background: {theme.panel}; border: none; border-bottom: 1px solid {theme.border}; spacing: 3px; padding: 3px; }}
         QToolButton {{ border: 1px solid transparent; border-radius: 4px; padding: 3px; }}
         QToolButton:hover {{ background: {theme.border}; }}
@@ -208,7 +213,9 @@ def apply_style(app: QApplication, theme: Theme) -> None:
         QLabel[role="muted"] {{ color: {theme.muted}; }}
         QLabel[role="error"] {{ color: {theme.error}; }}
         QLabel[role="heading"] {{ font-weight: 600; }}
-    """)
+    """
+        + chat_style(theme)
+    )
 
 
 # -- icons ---------------------------------------------------------------------
@@ -409,9 +416,13 @@ ICONS: dict[str, Callable[[QPainter], None]] = {
 }
 
 
-def icon(name: str, theme: Theme) -> QIcon:
+def icon(name: str, theme: Theme, color: str = "") -> QIcon:
+    """``color`` replaces the colour of the theme's text."""
+    from .chat_icons import CHAT_ICONS
+
+    draw = ICONS.get(name) or CHAT_ICONS[name]
     result = QIcon()
-    for mode, color in ((QIcon.Mode.Normal, theme.text), (QIcon.Mode.Disabled, theme.muted)):
+    for mode, tone in ((QIcon.Mode.Normal, color or theme.text), (QIcon.Mode.Disabled, theme.muted)):
         for ratio in (1, 2):
             pixmap = QPixmap(24 * ratio, 24 * ratio)
             pixmap.setDevicePixelRatio(ratio)
@@ -420,10 +431,8 @@ def icon(name: str, theme: Theme) -> QIcon:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             if mode is QIcon.Mode.Disabled:
                 p.setOpacity(0.5)
-            p.setPen(
-                QPen(QColor(color), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-            )
-            ICONS[name](p)
+            p.setPen(QPen(QColor(tone), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            draw(p)
             p.end()
             result.addPixmap(pixmap, mode)
     return result
