@@ -1,6 +1,6 @@
 # Getting started
 
-This guide makes a tiny board with an LED, a resistor and a connector. It takes about fifteen minutes. To look around first, choose **File > Open example board** and switch between the **Schematic** and **PCB** tabs.
+This guide makes a tiny board with an LED, a resistor and a connector. It takes about fifteen minutes. To look around first, choose **File > Open an example** and switch between the **Schematic** and **PCB** tabs.
 
 ## 1. Create a project
 
@@ -58,7 +58,7 @@ The program calculates the circuit with ngspice and shows the result in the Simu
 - Press **V** and click a wire or part to see its curve.
 - The **Models** tab shows how each part is calculated. Generic parts are simplified; you can add SPICE models of the manufacturer.
 
-The example board blinks: choose **File > Open example board** and press **F9**.
+Ten of the eleven examples come with a simulation: choose **File > Open an example**, open one and press **F9**. **555 LED blinker** is a good start.
 
 For a quick question, such as which resistor an LED needs or how wide a trace must be, press **Ctrl+6** for the calculators.
 

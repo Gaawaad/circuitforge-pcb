@@ -139,7 +139,7 @@ class StartDialog(QDialog):
             ("new", "New project"),
             ("open", "Open a project"),
             ("import", "Open a project of another program"),
-            ("example", "Open the example board"),
+            ("example", "Open an example"),
             ("guide", "Read the getting-started guide"),
         ):
             button = QPushButton(text)

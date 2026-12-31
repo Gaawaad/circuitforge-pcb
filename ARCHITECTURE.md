@@ -68,7 +68,8 @@ circuitforge/
     effects.py        what a change does to the results of the rule checks
     library.py        built-in footprints
     project.py        file format, validation, migration, atomic saving
-    example.py        the example project
+    example.py        the first example project, the 555 blinker
+    examples.py       the list of all examples; packaging/make_examples.py makes their files
     importers.py      the list of programs whose projects can be opened
     imported.py       result and report of an import
     kicad.py          reads KiCad's text files

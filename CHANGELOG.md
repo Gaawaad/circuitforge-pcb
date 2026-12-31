@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.8.0
+
+Brings more examples to start from.
+
+- **Ten more example circuits**, each with schematic, routed board and a simulation where it fits: two-LED flasher, 5 V and 3.3 V power supply, automatic night light, motor speed control, LED chaser, microphone preamplifier, LM386 audio amplifier, 1 kHz low-pass filter, 3.3 V to 5 V level shifter, and an Arduino-compatible board
+- **File > Open an example** and the start screen show all examples with their schematic, board and a short explanation before you open one
+
 ## 2.7.0
 
 The assistant works through a task in several steps, and remembers your corrections.

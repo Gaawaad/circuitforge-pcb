@@ -203,7 +203,7 @@ Acceptance: a user can give the assistant a PDF, a picture or notes, compare the
 | Checking and correcting beside the source, before anything is added | Done | `test_wrong_entries_are_put_back`, `test_a_correction_goes_back_with_the_users_changes` |
 | How often real models read a circuit correctly | Open; needs accounts and sample documents | |
 
-## Version 2.7: the assistant as an agent (this version)
+## Version 2.7: the assistant as an agent
 
 Acceptance: a user can give the assistant a goal, watch it plan, calculate, simulate and try changes on a copy, see the result before anything changes, and have corrections remembered in a list that the user controls.
 
@@ -218,6 +218,17 @@ Acceptance: a user can give the assistant a goal, watch it plan, calculate, simu
 | Corrections remembered, readable, changeable and deletable, and only kept when the user agrees | Done | `test_rules_are_kept_changed_and_deleted`, `test_preferences_go_along`, `test_a_preview_that_was_refused_is_known` |
 | How well real models work through tasks | Open; needs accounts | |
 
+## Version 2.8: example circuits (this version)
+
+Acceptance: a user can look at common circuits before opening one, and every example passes both rule checks and does what its text says.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Ten more circuits with schematic and routed board, without rule violations | Done | `test_an_example_has_no_problems` |
+| Simulations that agree with the expected voltages, frequencies and gains | Done, except for the Arduino-compatible board, which has none | `test_the_supply_gives_its_voltages`, `test_the_flasher_changes_sides`, `test_the_night_light_waits_for_the_dark`, `test_the_motor_gets_pulses`, `test_the_chaser_goes_on_one_by_one`, `test_gains_and_corner_frequencies`, `test_the_shifter_reaches_both_levels` |
+| A window that shows each example before it is opened | Done | `test_an_example_is_chosen_in_the_window` |
+| The boards built and measured | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -229,6 +240,7 @@ Acceptance: a user can give the assistant a goal, watch it plan, calculate, simu
 | 2.5 | Done: Altium projects, edits asked for in the chat, a selection filter for the PCB |
 | 2.6 | Done: circuits from documents, pictures and notes |
 | 2.7 | Done: the assistant as an agent, which works through a task in several steps and remembers corrections |
+| 2.8 | Done: ten more example circuits and a window to choose one |
 | 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 

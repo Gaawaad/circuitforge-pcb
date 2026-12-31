@@ -41,7 +41,7 @@ packages = ["circuitforge.core", "circuitforge.ai", "circuitforge.sim"]
 check_untyped_defs = true
 
 [tool.setuptools.package-data]
-circuitforge = ["resources/*.md"]
+circuitforge = ["resources/*.md", "resources/examples/*.cforge"]
 
 [[tool.mypy.overrides]]
 module = ["pyclipper", "cascadio", "pypdfium2"]
