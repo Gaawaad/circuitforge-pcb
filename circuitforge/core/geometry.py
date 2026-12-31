@@ -16,6 +16,8 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
+from .pacing import breathe
+
 Point = tuple[int, int]
 BBox = tuple[int, int, int, int]  # min x, min y, max x, max y
 
@@ -157,6 +159,7 @@ def polygon_problem(polygon: Sequence[Point]) -> str | None:
 
 
 def bbox_of(points: Iterable[Point], margin: int = 0) -> BBox:
+    breathe()
     pts = list(points)
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
@@ -202,6 +205,7 @@ class Shape:
 
     def distance(self, other: Shape) -> float:
         """Gap between the two outlines; zero or negative means they touch."""
+        breathe()
         reach = self.radius + other.radius
         if len(self.points) > 2 and point_in_polygon(other.points[0], self.points):
             return -float(reach)
@@ -275,6 +279,7 @@ def near_pairs(boxes: Sequence[BBox], reach: int = 0) -> Iterator[tuple[int, int
     """Index pairs of boxes that are at most ``reach`` apart (sweep over the X axis)."""
     active: list[int] = []
     for i in sorted(range(len(boxes)), key=lambda k: boxes[k][0]):
+        breathe()
         x0, y0, _, y1 = boxes[i]
         x0, y0, y1 = x0 - reach, y0 - reach, y1 + reach
         active = [j for j in active if boxes[j][2] >= x0]
@@ -284,12 +289,54 @@ def near_pairs(boxes: Sequence[BBox], reach: int = 0) -> Iterator[tuple[int, int
         active.append(i)
 
 
+class BoxIndex:
+    """Finds the boxes near a place without looking at all of them.
+
+    Boxes are listed in the squares of a grid that they touch. Very large ones
+    are kept apart, so that they do not fill the grid.
+    """
+
+    _MOST = 64  # squares one box may occupy
+
+    def __init__(self, boxes: Iterable[BBox], cell: int = 2_000_000) -> None:
+        self.boxes = list(boxes)
+        self._cell = cell
+        self._cells: dict[tuple[int, int], list[int]] = {}
+        self._large: list[int] = []
+        for k, (x0, y0, x1, y1) in enumerate(self.boxes):
+            breathe()
+            i0, i1, j0, j1 = x0 // cell, x1 // cell, y0 // cell, y1 // cell
+            if (i1 - i0 + 1) * (j1 - j0 + 1) > self._MOST:
+                self._large.append(k)
+                continue
+            for i in range(i0, i1 + 1):
+                for j in range(j0, j1 + 1):
+                    self._cells.setdefault((i, j), []).append(k)
+
+    def near(self, box: BBox) -> list[int]:
+        """Indices of the boxes that overlap or touch ``box``, in ascending order."""
+        x0, y0, x1, y1 = box
+        cell, boxes = self._cell, self.boxes
+        i0, i1, j0, j1 = x0 // cell, x1 // cell, y0 // cell, y1 // cell
+        found: Iterable[int]
+        if (i1 - i0 + 1) * (j1 - j0 + 1) > len(self._cells):
+            found = range(len(boxes))
+        else:
+            some = set(self._large)
+            for i in range(i0, i1 + 1):
+                for j in range(j0, j1 + 1):
+                    some.update(self._cells.get((i, j), ()))
+            found = sorted(some)
+        return [k for k in found if bbox_overlap(box, boxes[k])]
+
+
 def swept_outline(shape: Shape, grow: int = 0, tolerance: int = 2_000) -> list[Point]:
     """A polygon around a shape grown by ``grow``.
 
     Round corners are replaced by tangents, so the polygon never lies inside
     the true outline and exceeds it by at most about ``tolerance``.
     """
+    breathe()
     r = shape.radius + grow
     core = list(shape.points)
     if len(core) > 2 and polygon_area(core) < 0:

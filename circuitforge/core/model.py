@@ -14,11 +14,13 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import lru_cache
 from typing import Any
 
 from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points, rotate_about
 from .lettering import text_strokes, text_width
 from .output_settings import OUTPUT_ID, OutputSettings
+from .pacing import breathe
 from .rules import INHERIT, RULES_ID, DesignRules, NetLimits
 
 INFO_ID = "info"
@@ -306,6 +308,7 @@ def place_pads(comp: Component) -> tuple[Pad, ...]:
 
 
 def place_silk(comp: Component) -> tuple[Shape, ...]:
+    breathe()
     radius = SILK_WIDTH // 2
     strokes = []
     for shape in comp.footprint.silk:
@@ -321,6 +324,7 @@ def place_silk(comp: Component) -> tuple[Shape, ...]:
 
 def place_label(comp: Component, box: BBox) -> tuple[Shape, ...]:
     """The reference as silkscreen strokes. It always reads upright, whatever the part's rotation."""
+    breathe()
     if comp.label is LabelPlace.HIDDEN or not comp.ref:
         return ()
     x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
@@ -377,6 +381,17 @@ class ObjectStore(ABC):
         """Raise IntegrityError if the store is not consistent after ``changes``."""
 
 
+@dataclass(slots=True)
+class Joints:
+    """What meets at each point of a layer."""
+
+    revision: int
+    #: parts and vias with the middle of their copper there
+    holders: dict[tuple[Point, Layer], list[str]] = field(default_factory=dict)
+    #: traces that start or end there
+    ends: dict[tuple[Point, Layer], list[str]] = field(default_factory=dict)
+
+
 @dataclass
 class Board(ObjectStore):
     objects: dict[str, BoardObject] = field(default_factory=dict)
@@ -387,11 +402,18 @@ class Board(ObjectStore):
 
     #: (revision, fillings by zone id), kept by :func:`zones.fill_board`
     fills: Any = field(default=None, repr=False, compare=False)
+    _joints: Joints | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.objects.setdefault(INFO_ID, BoardInfo())
         self.objects.setdefault(RULES_ID, DesignRules())
         self.objects.setdefault(OUTPUT_ID, OutputSettings())
+
+    def snapshot(self) -> Board:
+        """A copy that stays as it is when this board is edited. Safe to read on another thread."""
+        copy = Board(dict(self.objects), self.revision, dict(self._pads), dict(self._silk), dict(self._labels))
+        copy.fills = self.fills
+        return copy
 
     # -- typed access -----------------------------------------------------
 
@@ -488,7 +510,26 @@ class Board(ObjectStore):
 
     def all_pads(self) -> Iterable[Pad]:
         for comp in self.components:
+            breathe()
             yield from self.pads(comp)
+
+    def joints(self) -> Joints:
+        """Where traces are attached. Remembered until the board changes."""
+        if self._joints is None or self._joints.revision != self.revision:
+            found = Joints(self.revision)
+            for obj in self.objects.values():
+                if isinstance(obj, Trace):
+                    for at in {obj.start, obj.end}:
+                        found.ends.setdefault((at, obj.layer), []).append(obj.id)
+                elif isinstance(obj, Component):
+                    for pad in self.pads(obj):
+                        for layer in pad.layers:
+                            found.holders.setdefault((pad.center, layer), []).append(obj.id)
+                elif isinstance(obj, Via):
+                    for layer in Layer:
+                        found.holders.setdefault((obj.position, layer), []).append(obj.id)
+            self._joints = found
+        return self._joints
 
     def pad_labels_on(self, net_id: str) -> list[str]:
         labels = {p.label for p in self.all_pads() if p.net == net_id}
@@ -548,6 +589,7 @@ def net_refs(obj: BoardObject) -> list[str]:
     return []
 
 
+@lru_cache(maxsize=50_000)
 def natural_key(text: str) -> tuple[tuple[int, int, str], ...]:
     """Sort key that puts R2 before R10."""
     parts: list[tuple[int, int, str]] = []

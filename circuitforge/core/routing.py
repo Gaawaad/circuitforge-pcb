@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from .connectivity import CopperItem, copper_items
-from .geometry import Point, Shape, bbox_overlap
+from .geometry import BoxIndex, Point, Shape, bbox_overlap
 from .model import Board, Layer, PadKind
 
 #: Rounding, and arcs drawn as short lines, can make a gap this much too small: half a micrometre.
@@ -64,6 +64,8 @@ class ObstacleMap:
         self.default = board.rules.limits.clearance
         self.hole_clearance = board.rules.limits.hole_clearance
         self.holes = [(p.label, p.shape, p.component_id) for p in board.all_pads() if p.kind is PadKind.HOLE]
+        self._index = BoxIndex(item.shape.bbox for item in self.items)
+        self._farthest = max([self.default, *self.clearance.values()])
 
     def blocking(self, shape: Shape, layers: Collection[Layer], net: str | None) -> Obstacle | None:
         """The first foreign copper or mounting hole the shape touches.
@@ -77,11 +79,10 @@ class ObstacleMap:
                 return Obstacle(f"mounting hole {label}", None, owner)
         if net is None:
             return None
-        for item in self.items:
+        for item in (self.items[k] for k in self._index.near(box)):
             if (
                 item.net is not None
                 and item.net != net
-                and bbox_overlap(box, item.shape.bbox)
                 and not item.layers.isdisjoint(layers)
                 and shape.distance(item.shape) <= 0
             ):
@@ -104,7 +105,9 @@ class ObstacleMap:
         for label, hole, _ in self.holes:
             consider(f"mounting hole {label}", hole, self.hole_clearance)
         if net is not None:
-            for item in self.items:
+            x0, y0, x1, y1 = shape.bbox
+            far = self._farthest
+            for item in (self.items[k] for k in self._index.near((x0 - far, y0 - far, x1 + far, y1 + far))):
                 if item.net != net and not item.layers.isdisjoint(layers):
                     needed = max(own, self.default if item.net is None else self.clearance.get(item.net, self.default))
                     consider(item.label, item.shape, needed)

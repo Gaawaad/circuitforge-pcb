@@ -12,6 +12,10 @@ Opens KiCad projects, and Gerber and drill files of any program.
 - The solder mask and paste margins can differ from the presets, because KiCad projects bring their own
 - The design rules check allows clearances to be half a micrometre short, because curves are drawn as short lines and rounded
 - Projects use format 6. Projects of older versions open as before; version 2.3 cannot open projects saved by 2.4
+- **Large boards are quick to work on.** Moving around, zooming, pointing, dragging and routing no longer redraw the whole board for every movement of the mouse
+- The rule check of a large board runs in the background, so the window does not freeze after an edit or while a project opens. The Messages panel says when a check is still running
+- Copper zones on large boards are filled several times faster, with the same result
+- The Nets panel no longer takes seconds to fill on boards with hundreds of nets
 
 ## 2.3.0
 

@@ -30,6 +30,7 @@ from .geometry import (
     polygon_problem,
 )
 from .model import Board, Component, Layer, Outline, Pad, PadKind, Trace, Via
+from .pacing import breathe
 from .routing import TOLERANCE
 
 
@@ -132,6 +133,7 @@ def _clearance(board: Board, conn: Connectivity, out: _Findings) -> None:
     default = _board_clearance(board)
     wanted = {net.id: board.net_limits(net.id).clearance or 0 for net in board.nets}
     for i, j, gap in conn.near:
+        breathe()
         if gap <= 0 or conn.identity[i] == conn.identity[j]:
             continue
         need = max(wanted.get(conn.identity[i], default), wanted.get(conn.identity[j], default))
@@ -151,6 +153,7 @@ def _clearance(board: Board, conn: Connectivity, out: _Findings) -> None:
 
 def _connections(board: Board, conn: Connectivity, out: _Findings) -> None:
     for rat in conn.rats:
+        breathe()
         ends = " to ".join(_end_name(board, owner, at) for owner, at in ((rat.a_owner, rat.a), (rat.b_owner, rat.b)))
         # Two parts can miss several connections on one net, so the ends are part of the key.
         out.add(
@@ -163,9 +166,12 @@ def _connections(board: Board, conn: Connectivity, out: _Findings) -> None:
             found="open",
             needed="joined",
         )
+    first_pads: dict[str | None, Pad] = {}
+    for pad in board.all_pads():
+        first_pads.setdefault(pad.net, pad)
     for net in board.nets:
         if conn.nets[net.id].pads == 1:
-            pad = next(p for p in board.all_pads() if p.net == net.id)
+            pad = first_pads[net.id]
             out.add(
                 "single-pad-net",
                 f"{net.name} has only one pad, {pad.label}",
@@ -191,6 +197,7 @@ def _connections(board: Board, conn: Connectivity, out: _Findings) -> None:
     for i, k in conn.covered:
         poured[i].append(k)
     for i, item in enumerate(conn.items):
+        breathe()
         trace = board.objects[item.owner]
         if not isinstance(trace, Trace):
             continue
@@ -294,6 +301,7 @@ def _bodies(board: Board, _conn: Connectivity, out: _Findings) -> None:
 def _sizes(board: Board, out: _Findings) -> None:
     limits = board.rules.limits
     for obj in board.objects.values():
+        breathe()
         if isinstance(obj, Trace):
             need = board.net_limits(obj.net).trace_width or 0
             if obj.width < need:

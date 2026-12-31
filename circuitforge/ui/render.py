@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import math
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPainterPathStroker, QPen, QPolygonF, QTransform
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPainterPathStroker,
+    QPen,
+    QPolygonF,
+    QTransform,
+)
 
-from ..core.geometry import BBox, Point, Shape, bbox_of, bbox_overlap, bbox_union
+from ..core.geometry import BBox, BoxIndex, Point, Shape, bbox_of, bbox_overlap, bbox_union
 from ..core.model import (
     SILK_WIDTH,
     Board,
@@ -28,6 +40,8 @@ from ..core.model import (
 from ..core.zones import Piece, ZoneFill
 from .theme import Palette
 
+#: Zones with more holes than this in sight are painted hole by hole.
+MANY_HOLES = 300
 NM = 1e-6  # nanometres to the millimetres used while painting
 
 
@@ -116,6 +130,13 @@ def piece_path(piece: Piece) -> QPainterPath:
     return path
 
 
+def ring_path(ring: Iterable[Point]) -> QPainterPath:
+    path = QPainterPath()
+    path.addPolygon(polygon(ring))
+    path.closeSubpath()
+    return path
+
+
 def strokes_path(strokes: Iterable[Shape]) -> QPainterPath:
     path = QPainterPath()
     for s in strokes:
@@ -124,21 +145,96 @@ def strokes_path(strokes: Iterable[Shape]) -> QPainterPath:
     return path
 
 
+def _size(box: BBox) -> tuple[int, int]:
+    return box[2] - box[0], box[3] - box[1]
+
+
+def _label_size(width: float, height: float) -> float:
+    """Height of the number in a pad of this size."""
+    return min(height * 0.42, width * 0.45)
+
+
 @dataclass(slots=True)
 class _PartGraphics:
     source: Component
     pads: list[tuple[Pad, QPainterPath]]
-    silk: QPainterPath
-    label: QPainterPath
+    smd: QPainterPath  # all pads without a hole
+    plated: QPainterPath  # all pads with a plated hole
+    drills: list[tuple[int, QPointF]]  # plated holes
+    print: QPainterPath  # silkscreen and reference
     courtyard: QPolygonF
-    box: BBox
+    box: BBox  # the courtyard
+    extent: BBox  # with everything that is drawn, except the value
+    widest: float  # room for a pad number, in nm
+
+
+class _FillGraphics:
+    """The copper of one zone, prepared for drawing any part of it."""
+
+    def __init__(self, fill: ZoneFill, rings: dict[tuple[Point, ...], QPainterPath]) -> None:
+        self.source = fill
+        self.rings = [rings.get(r) or ring_path(r) for piece in fill.pieces for r in piece.rings()]
+        self.used = {r: path for piece in fill.pieces for r, path in zip(piece.rings(), self.rings, strict=False)}
+        self.outer: set[int] = set()  # rings that are the edge of a piece; the others are holes
+        count = 0
+        for piece in fill.pieces:
+            self.outer.add(count)
+            count += 1 + len(piece.holes)
+        boxes = [bbox_of(r) for piece in fill.pieces for r in piece.rings()]
+        self.index = BoxIndex(boxes, 4_000_000)
+        self._last: tuple[tuple[int, ...], QPainterPath] | None = None
+
+    def paint(self, p: QPainter, clip: BBox, color: QColor) -> None:
+        """Paint the copper that shows in ``clip``. Holes that lie elsewhere make no difference there."""
+        near = tuple(self.index.near(clip))
+        if len(near) < MANY_HOLES:
+            p.fillPath(self._path(near), color)
+            return
+        # Qt needs very long for one path with thousands of holes. On a picture
+        # of their own the holes can be cut out one by one.
+        ratio = p.device().devicePixelRatio()
+        whole = QRectF(0, 0, p.device().width(), p.device().height())
+        area = p.combinedTransform().mapRect(p.clipBoundingRect()) if p.hasClipping() else whole
+        area = area.intersected(whole)
+        left, top = math.floor(area.left() * ratio), math.floor(area.top() * ratio)
+        width, height = math.ceil(area.right() * ratio) - left, math.ceil(area.bottom() * ratio) - top
+        if width <= 0 or height <= 0:
+            return
+        layer = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+        layer.fill(Qt.GlobalColor.transparent)
+        q = QPainter(layer)
+        q.setRenderHint(QPainter.RenderHint.Antialiasing)
+        q.setTransform(p.combinedTransform() * QTransform(ratio, 0, 0, ratio, -left, -top))
+        brush = QBrush(color)
+        copy, cut = QPainter.CompositionMode.CompositionMode_SourceOver, QPainter.CompositionMode.CompositionMode_Clear
+        # An edge comes before its holes, and a piece inside a hole after both.
+        for k in near:
+            q.setCompositionMode(copy if k in self.outer else cut)
+            q.fillPath(self.rings[k], brush)
+        q.end()
+        layer.setDevicePixelRatio(ratio)
+        p.save()
+        p.resetTransform()
+        p.drawImage(QPointF(left / ratio, top / ratio), layer)
+        p.restore()
+
+    def _path(self, near: tuple[int, ...]) -> QPainterPath:
+        if self._last and self._last[0] == near:
+            return self._last[1]
+        path = QPainterPath()
+        for k in near:
+            path.addPath(self.rings[k])
+        self._last = (near, path)
+        return path
 
 
 class Renderer:
     def __init__(self, palette: Palette) -> None:
         self.palette = palette
         self._parts: dict[str, _PartGraphics] = {}
-        self._fills: dict[str, tuple[ZoneFill, QPainterPath]] = {}
+        self._fills: dict[str, _FillGraphics] = {}
+        self._lines: dict[str, tuple[Trace, QLineF]] = {}
+        self._chosen: tuple[tuple[int, ...], tuple[BoardObject, ...], QPainterPath] | None = None
 
     def part(self, comp: Component) -> _PartGraphics:
         cached = self._parts.get(comp.id)
@@ -153,25 +249,44 @@ class Renderer:
         pads = [(p, shape_path(p.shape)) for p in place_pads(comp)]
         yard = comp.courtyard()
         outer = bbox_union([p.shape.bbox for p, _ in pads] + [bbox_of(yard)]) or bbox_of(yard)
-        label = strokes_path(place_label(comp, outer))
-        graphics = _PartGraphics(comp, pads, silk, label, polygon(yard), bbox_of(yard))
+        silk.addPath(strokes_path(place_label(comp, outer)))
+        smd, plated = QPainterPath(), QPainterPath()
+        for pad, path in pads:
+            if pad.kind is PadKind.SMD:
+                smd.addPath(path)
+            elif pad.kind is PadKind.THROUGH:
+                plated.addPath(path)
+        for path in (smd, plated):
+            path.setFillRule(Qt.FillRule.WindingFill)
+        drills = [(p.drill, qpoint(p.center)) for p, _ in pads if p.drill and p.kind is PadKind.THROUGH]
+        ink = silk.boundingRect()
+        extent = outer
+        if not ink.isEmpty():
+            drawn = [round(v / NM) for v in (ink.left(), ink.top(), ink.right(), ink.bottom())]
+            wide = (drawn[0] - SILK_WIDTH, drawn[1] - SILK_WIDTH, drawn[2] + SILK_WIDTH, drawn[3] + SILK_WIDTH)
+            extent = bbox_union([outer, wide]) or outer
+        widest = max((_label_size(*_size(p.shape.bbox)) for p, _ in pads if p.kind is not PadKind.HOLE), default=0.0)
+        graphics = _PartGraphics(comp, pads, smd, plated, drills, silk, polygon(yard), bbox_of(yard), extent, widest)
         self._parts[comp.id] = graphics
         return graphics
 
     def forget_missing(self, board: Board) -> None:
-        for key in [k for k in self._parts if k not in board.objects]:
-            del self._parts[key]
-        self._fills = {k: v for k, v in self._fills.items() if k in board.objects}
+        for cache in (self._parts, self._fills, self._lines):
+            for key in [k for k in cache if k not in board.objects]:
+                del cache[key]
 
-    def _fill_path(self, fill: ZoneFill) -> QPainterPath:
+    def _draw_fill(self, p: QPainter, fill: ZoneFill, clip: BBox, color: QColor) -> None:
         cached = self._fills.get(fill.zone.id)
-        if cached and cached[0] is fill:
-            return cached[1]
-        path = QPainterPath()
-        for piece in fill.pieces:
-            path.addPath(piece_path(piece))
-        self._fills[fill.zone.id] = (fill, path)
-        return path
+        if cached is None or cached.source is not fill:
+            # Most of the copper is the same after an edit.
+            cached = self._fills[fill.zone.id] = _FillGraphics(fill, cached.used if cached else {})
+        cached.paint(p, clip, color)
+
+    def _line(self, trace: Trace) -> QLineF:
+        cached = self._lines.get(trace.id)
+        if cached is None or cached[0] is not trace:
+            cached = self._lines[trace.id] = (trace, QLineF(qpoint(trace.start), qpoint(trace.end)))
+        return cached[1]
 
     # -- painting ---------------------------------------------------------
 
@@ -228,15 +343,22 @@ class Renderer:
         highlight: str | None = None,
         net_names: dict[str, str] | None = None,
         fills: dict[str, ZoneFill] | None = None,
+        text_clip: BBox | None = None,
     ) -> None:
-        """Draw objects in layer order: far copper, active copper, holes, silkscreen, outline."""
+        """Draw objects in layer order: far copper, active copper, holes, silkscreen, outline.
+
+        Values reach far out of their parts. Those of parts in ``text_clip`` are drawn as well.
+        """
+        valued = []
         parts, traces, vias, outline = [], [], [], None
         zones: list[Zone] = []
         for obj in objects:
             if isinstance(obj, Component):
                 g = self.part(obj)
-                if bbox_overlap(g.box, clip):
+                if bbox_overlap(g.extent, clip):
                     parts.append(g)
+                if bbox_overlap(g.extent, text_clip or clip):
+                    valued.append(g)
             elif isinstance(obj, Trace):
                 r = obj.width
                 box = (
@@ -277,11 +399,11 @@ class Renderer:
                 if zone.layer is layer and fills and zone.id in fills:
                     copper = QColor(base)
                     copper.setAlphaF(0.42 if layer is active else 0.3)
-                    p.fillPath(self._fill_path(fills[zone.id]), tint(copper, zone.net))
+                    self._draw_fill(p, fills[zone.id], clip, tint(copper, zone.net))
             groups: dict[tuple[int, bool], list[QLineF]] = {}
             for t in traces:
                 if t.layer is layer:
-                    groups.setdefault((t.width, t.net == highlight), []).append(QLineF(qpoint(t.start), qpoint(t.end)))
+                    groups.setdefault((t.width, t.net == highlight), []).append(self._line(t))
             for (width, lit), lines in groups.items():
                 pen = QPen(tint(base, highlight if lit else "?"), width * NM)
                 pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -289,29 +411,37 @@ class Renderer:
                 p.drawLines(lines)
             p.setPen(Qt.PenStyle.NoPen)
             for g in parts:
+                if g.source.side is not layer:
+                    continue
+                if highlight is None:
+                    p.fillPath(g.smd, base)
+                    continue
                 for pad, path in g.pads:
-                    if pad.kind is PadKind.SMD and layer in pad.layers:
+                    if pad.kind is PadKind.SMD:
                         p.fillPath(path, tint(base, pad.net))
         if visible["top"] or visible["bottom"]:
             plated = self.palette.layer("through")
             for g in parts:
+                if highlight is None:
+                    p.fillPath(g.plated, plated)
+                    continue
                 for pad, path in g.pads:
                     if pad.kind is PadKind.THROUGH:
                         p.fillPath(path, tint(plated, pad.net))
-            p.setPen(Qt.PenStyle.NoPen)
+            rings: dict[tuple[int, bool], list[QPointF]] = {}
             for v in vias:
-                p.setBrush(tint(plated, v.net))
-                r = v.diameter / 2 * NM
-                p.drawEllipse(qpoint(v.position), r, r)
-        hole = QColor(self.palette.theme.canvas)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(hole)
+                rings.setdefault((v.diameter, v.net == highlight), []).append(qpoint(v.position))
+            for (diameter, lit), points in rings.items():
+                self._draw_discs(p, points, diameter, tint(plated, highlight if lit else "?"))
+        drills: dict[int, list[QPointF]] = {}
         for g in parts:
-            for pad, _ in g.pads:
-                if pad.drill and pad.kind is PadKind.THROUGH:
-                    p.drawEllipse(qpoint(pad.center), pad.drill / 2 * NM, pad.drill / 2 * NM)
+            for size, point in g.drills:
+                drills.setdefault(size, []).append(point)
         for v in vias:
-            p.drawEllipse(qpoint(v.position), v.drill / 2 * NM, v.drill / 2 * NM)
+            drills.setdefault(v.drill, []).append(qpoint(v.position))
+        for size, points in drills.items():
+            self._draw_discs(p, points, size, QColor(self.palette.theme.canvas))
+        p.setBrush(QColor(self.palette.theme.canvas))
         p.setPen(self._cosmetic(self.palette.layer("outline"), 1.2))
         for g in parts:
             for pad, _ in g.pads:
@@ -331,8 +461,7 @@ class Renderer:
                 p.setPen(pen)
                 for g in parts:
                     if g.source.side is side:
-                        p.drawPath(g.silk)
-                        p.drawPath(g.label)
+                        p.drawPath(g.print)
         for zone in zones:
             if visible[zone.layer.value]:
                 line = tint(self.palette.layer("zones"), zone.net)
@@ -344,9 +473,17 @@ class Renderer:
         p.restore()
 
         if visible["text"]:
-            self._draw_values(p, view, parts)
+            self._draw_values(p, view, valued)
         if net_names is not None:
             self._draw_pad_labels(p, view, parts, net_names, visible)
+
+    @staticmethod
+    def _draw_discs(p: QPainter, centers: list[QPointF], diameter: int, color: QColor) -> None:
+        """Many equal filled circles in one go."""
+        pen = QPen(color, diameter * NM)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawPoints(centers)
 
     @staticmethod
     def _cosmetic(color: QColor, width: float, style: Qt.PenStyle = Qt.PenStyle.SolidLine) -> QPen:
@@ -384,13 +521,15 @@ class Renderer:
         p.save()
         font = QFont(p.font())
         for g in parts:
+            if view.pixels(g.widest) < 7:
+                continue
             for pad, _ in g.pads:
                 if pad.kind is PadKind.HOLE or not any(visible[layer.value] for layer in pad.layers):
                     continue
                 x0, y0, x1, y1 = pad.shape.bbox
                 a, b = view.to_screen((x0, y1)), view.to_screen((x1, y0))
                 rect = QRectF(a, b)
-                size = min(rect.height() * 0.42, rect.width() * 0.45, 22)
+                size = min(_label_size(rect.width(), rect.height()), 22)
                 if size < 7:
                     continue
                 font.setPixelSize(int(size))
@@ -403,26 +542,39 @@ class Renderer:
                 p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
         p.restore()
 
+    def _selection_path(self, objects: tuple[Component | Trace | Via, ...]) -> QPainterPath:
+        """The outlines of the selected objects; kept, because the selection is drawn in every frame."""
+        ids = tuple(map(id, objects))
+        if self._chosen and self._chosen[0] == ids:
+            return self._chosen[2]
+        path = QPainterPath()
+        for obj in objects:
+            if isinstance(obj, Component):
+                g = self.part(obj)
+                path.addPolygon(g.courtyard)
+                path.closeSubpath()
+                for _, pad in g.pads:
+                    path.addPath(pad)
+            else:
+                path.addPath(shape_path(obj.shape()))
+        self._chosen = (ids, objects, path)  # holding the objects keeps their ids from being used again
+        return path
+
     def draw_selection(
-        self, p: QPainter, view: View, objects: Iterable[BoardObject], color: QColor | None = None
+        self, p: QPainter, view: View, objects: Sequence[BoardObject], color: QColor | None = None
     ) -> None:
         p.save()
         p.setTransform(view.transform(), True)
         p.setBrush(Qt.BrushStyle.NoBrush)
         line = color or QColor(self.palette.theme.selection)
         p.setPen(self._cosmetic(line, 1.6))
+        shapes = tuple(o for o in objects if isinstance(o, (Component, Trace, Via)))
+        if shapes:
+            p.drawPath(self._selection_path(shapes))
+        p.setPen(self._cosmetic(line, 3))
         for obj in objects:
-            if isinstance(obj, Component):
-                g = self.part(obj)
-                p.drawPolygon(g.courtyard)
-                for _, path in g.pads:
-                    p.drawPath(path)
-            elif isinstance(obj, (Trace, Via)):
-                p.drawPath(shape_path(obj.shape()))
-            elif isinstance(obj, (Outline, Zone)):
-                p.setPen(self._cosmetic(line, 3))
+            if isinstance(obj, (Outline, Zone)):
                 p.drawPolygon(polygon(obj.points))
-                p.setPen(self._cosmetic(line, 1.6))
         p.restore()
         for obj in objects:
             if isinstance(obj, (Outline, Zone)):
