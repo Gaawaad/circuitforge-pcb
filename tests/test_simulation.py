@@ -229,7 +229,9 @@ def test_sources_that_are_understood(text):
 
 
 def test_only_numbers_of_a_source_are_used():
-    assert parse_source("5V\n.include x", "V") == parse_source("5V", "V")
+    assert parse_source("5V 1% .include x", "V") == parse_source("5V", "V")
+    with pytest.raises(ValueError):
+        parse_source("5V\n.include x", "V")
 
 
 @pytest.mark.parametrize("text", ["", "SINE(1)", "PULSE(0 5", "EXP(1 2)", "PWL(0 0 1m)", "SINE(0 1 1k)\n.include x"])

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import ssl
 import sys
+import time
 import traceback
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
@@ -102,6 +103,20 @@ def _smoke_test(app: QApplication, window: MainWindow, picture: Path | None) -> 
         Board({k: o for k, o in board.objects.items() if not isinstance(o, Trace)}), window.state.sheet.design
     )
     results["repairs"] = bool(repaired.done) and not repaired.left
+    window.run_simulation()
+    end = time.monotonic() + 60
+    while window.simulation.run_button.text() == "Stop" and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    results["simulation"] = window.simulation.results is not None
+    log.info("Simulation: %s", window.simulation.status.text())
+    settle()
+    if picture:
+        window.grab().save(str(picture.with_name(f"{picture.stem}-simulation.png")))
+    window.show_calculators()
+    settle()
+    page = window._calculators.pages["trace-width"] if window._calculators else None
+    results["calculators"] = page is not None and not page.grab().isNull() and bool(page.main())
     window.show_assistant()
     window.assistant.explain_selected()
     settle()
