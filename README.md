@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection. An optional AI assistant can use a service of your choice.
 
-Version 2.8 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 3.0 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -17,6 +17,14 @@ The pictures show the example that comes with the program, sample files made for
 ![The schematic of the example](docs/screenshot-schematic.png)
 
 *The schematic, with the pins of the selected part and the nets they belong to.*
+
+![The footprint editor](docs/screenshot-footprint.png)
+
+*The footprint editor, with a package made from its dimensions.*
+
+![The symbol editor](docs/screenshot-symbol.png)
+
+*The symbol editor. This symbol was drawn from a list of pins.*
 
 ![The example board in 3D](docs/screenshot-3d.png)
 
@@ -66,7 +74,7 @@ The pictures show the example that comes with the program, sample files made for
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-2.8.0.exe`. The same program is also available as `CircuitForge-2.8.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-3.0.0.exe`. The same program is also available as `CircuitForge-3.0.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -81,7 +89,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 2.8
+## What works in 3.0
 
 | Area | Features |
 | --- | --- |
@@ -93,6 +101,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Gerber and drill files | Files of any program, also in ZIP and TAR archives: each layer recognised, shown and explained by a click, and compared with the open board ([more](docs/file-formats.md)) |
 | Other files | About 40 programs are recognised by the content of a file, with a hint how to get its design into CircuitForge |
 | Schematic | 43 symbols with search and preview, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
+| Own parts | Editors for symbols and footprints, common packages from their dimensions, symbols from a list of pins, a list of problems while you draw, a library for all projects, import and export |
 | Electrical rules | 19 rules, checked while you draw. Each can be an error, a warning, information or off. Single violations can be accepted with a written reason |
 | Schematic to PCB | Parts and connections appear on the PCB when its tab opens. Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
 | PCB to schematic | References and values changed on the board can be taken back |
@@ -142,7 +151,7 @@ Press **F2** in the application for all shortcuts.
 - The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
 - Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals. One run stops after 45 seconds; run it again for the rest.
-- The assistant can only add parts from the built-in library. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
+- The assistant can only add parts from the library, your own parts included. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 
 - KiCad import: boards with inner copper layers lose what is on them, long holes become round, and unusual pad shapes become rectangles. Keep-out areas, texts and pictures on the board are left out. The report names every part concerned. It was tested with sample projects that come with KiCad 6 to 10, compared with KiCad's own netlists and Gerber files.
@@ -157,7 +166,8 @@ Press **F2** in the application for all shortcuts.
 - Routing refuses traces and vias that would touch another net. It only warns about ones that come too close.
 - A schematic is one A4 sheet. There are no hierarchical sheets, buses, or parts split into several symbols (an LM358 is one symbol with both amplifiers).
 - The electrical rules look at pin types and drawing mistakes. They cannot tell whether a circuit works or whether ratings are sufficient.
-- Symbols cannot be edited or imported. Generic symbols carry no ratings.
+- The names of your own parts go to the assistant along with those of the built-in ones, so that it can use them.
+- Libraries of other programs cannot be imported. A symbol has one drawing; parts split into several symbols are not possible. Generic symbols carry no ratings.
 - Connections are only changed in the schematic. Nets edited on the board for parts that have a symbol are replaced at the next update.
 - The schematic cannot be printed or exported as PDF yet, and there is no free text on the board.
 - Holes are round. There are no slots, blind or buried vias.
@@ -165,7 +175,7 @@ Press **F2** in the application for all shortcuts.
 - Assembly services count part angles in different ways. The placement file offers two conventions and corrections per footprint, but compare it with the service's preview.
 - Built-in 3D bodies are typical sizes for a package. Collision checks are only as good as those sizes, and treat a model file as the box around it.
 - Paths of model files are relative to the project folder when the file lies inside it. After saving the project to another folder, move those files along.
-- Footprints cannot be edited or imported. The built-in ones are generic land patterns, so compare them with your part's datasheet.
+- Pads of your own footprints are round, oval, rectangular or rounded; there are no free shapes, long holes or separate settings for solder paste and mask. An own footprint is shown in 3D with a simple body until you choose a model for it. The built-in footprints are generic land patterns, so compare them with your part's datasheet.
 - Traces that follow a moved part stretch; they are not rerouted and may end up at odd angles.
 - Flipping a part does not move its traces to the other layer.
 - On Windows, the automated tests and a start-up check run on Windows Server in GitHub Actions. Nobody has yet worked with it by hand on a Windows desktop. macOS is untested.

@@ -218,7 +218,7 @@ Acceptance: a user can give the assistant a goal, watch it plan, calculate, simu
 | Corrections remembered, readable, changeable and deletable, and only kept when the user agrees | Done | `test_rules_are_kept_changed_and_deleted`, `test_preferences_go_along`, `test_a_preview_that_was_refused_is_known` |
 | How well real models work through tasks | Open; needs accounts | |
 
-## Version 2.8: example circuits (this version)
+## Version 2.8: example circuits
 
 Acceptance: a user can look at common circuits before opening one, and every example passes both rule checks and does what its text says.
 
@@ -228,6 +228,23 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | Simulations that agree with the expected voltages, frequencies and gains | Done, except for the Arduino-compatible board, which has none | `test_the_supply_gives_its_voltages`, `test_the_flasher_changes_sides`, `test_the_night_light_waits_for_the_dark`, `test_the_motor_gets_pulses`, `test_the_chaser_goes_on_one_by_one`, `test_gains_and_corner_frequencies`, `test_the_shifter_reaches_both_levels` |
 | A window that shows each example before it is opened | Done | `test_an_example_is_chosen_in_the_window` |
 | The boards built and measured | Open | |
+
+## Version 3.0: symbol and footprint editors (this version)
+
+Acceptance: a user can draw a footprint and a symbol, keep them in a library of their own, use them in the schematic and on the board, change them later, and pass them on.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| From drawing a part to the board, and back to change it | Done | `test_from_drawing_a_part_to_the_board` |
+| Drawing with mouse, keys and typed values | Done | `test_editing_with_mouse_and_keys`, `test_pins_stay_on_the_grid_of_the_schematic`, `test_random_edits_undo_to_the_start` |
+| Common packages from the dimensions of a datasheet, symbols from a list of pins | Done | `test_common_packages`, `test_impossible_dimensions_are_explained`, `test_symbols_from_a_list_of_pins`, `test_new_part_dialogs` |
+| Every built-in part goes through the editor unchanged | Done | `test_every_footprint_survives_the_editor`, `test_every_symbol_survives_the_editor` |
+| Mistakes are named while drawing | Done | `test_problems_of_footprints`, `test_problems_of_symbols` |
+| The library is never lost or overwritten | Done | `test_a_damaged_library_is_reported_and_kept`, `test_two_windows_do_not_overwrite_each_other`, `test_unsaved_drawings_are_not_lost` |
+| Projects do not depend on the library | Done | `test_a_project_brings_its_own_footprints_along`, `test_projects_without_own_parts_are_saved_as_before` |
+| Changed parts reach the open design only after a question | Done | `test_changed_parts_are_brought_to_a_design`, `test_a_changed_symbol_says_which_wires_to_check` |
+| Parts can be passed on | Done | `test_exchanging_parts`, `test_importing_never_replaces_anything` |
+| Parts from KiCad and Altium libraries | Open | |
 
 ## Later versions
 
@@ -241,7 +258,8 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | 2.6 | Done: circuits from documents, pictures and notes |
 | 2.7 | Done: the assistant as an agent, which works through a task in several steps and remembers corrections |
 | 2.8 | Done: ten more example circuits and a window to choose one |
-| 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
+| 3.0 | Done: editors for symbols and footprints, with a library of the user's own parts |
+| 3.x | Multilayer boards, long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.

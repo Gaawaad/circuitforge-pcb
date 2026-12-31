@@ -170,6 +170,20 @@ The assistant can be wrong. The rule checks are exact; its opinions are not.
 
 You can also build a board directly. On the **PCB** tab, place footprints from the Library panel, press **C** and click two pads that belong together. The Nets panel renames nets. Press **B** or **P** to draw a rectangular or free board outline.
 
+## Draw your own parts
+
+When the library lacks a part, draw it yourself. Have its datasheet at hand.
+
+1. Choose **Library > New footprint**. Pick the kind of package, type its dimensions and compare the preview with the datasheet. To draw every pad yourself, start from an empty sheet.
+2. In the editor, click a pad to change it, or press **P** to place more. **Ctrl+D** repeats what is selected at equal distances. The list at the lower right names problems.
+3. Press **Ctrl+S** to save it to your library.
+4. Choose **Library > New symbol** and type the pins, one in each line, such as `1 VCC power`. Drag the pins where you want them.
+5. Click an empty place in the drawing and add your footprint under **Footprints for this symbol**. Press **Ctrl+S**.
+
+Your parts are under **My parts** in the Library panel, in every project. To change one, pick it and choose **Edit**. Built-in parts open as a copy. **Library > Export my parts** saves them in a file for others.
+
+Compare your footprint with the datasheet once more before you order a board.
+
 ## Open a Proteus project
 
 1. Choose **File > Import a project** and pick the `.pdsprj` file. The first window has a button for it too.
@@ -212,4 +226,4 @@ The files are only shown. They hold shapes, not parts, so they cannot be edited 
 - **Select** below the board sets what can be selected on the PCB: everything, only components, traces, vias or zones, or only the copper of one side. The buttons beside it switch each kind and side by itself. It works on what is selected already, too: press **Ctrl+A**, then choose **Traces only**. Vias belong to both sides, so they are left out when only one side is on.
 - Click the same spot again to reach an object underneath.
 - **H** highlights a net, **G** and **U** change the PCB grid and units, **M** measures on the PCB, and **F2** lists all shortcuts.
-- The library footprints are generic. Compare them with the datasheet of the part you will buy.
+- The built-in footprints are generic. Compare them with the datasheet of the part you will buy.

@@ -17,7 +17,7 @@ from enum import StrEnum
 
 from .erc import pin_map_problems
 from .geometry import Point, bbox_of
-from .library import builtin_library
+from .library import footprint_library
 from .model import Board, Changes, Component, FootprintDef, Net, Trace, Via, Zone, natural_key, new_id
 from .netlist import Netlist, build_netlist
 from .schematic import Schematic, Symbol
@@ -68,7 +68,7 @@ def plan_board_update(
         plan.problems.append(text)
         not_ready.add(part.id)
 
-    library = builtin_library() if library is None else library
+    library = footprint_library() if library is None else library
     netlist = netlist or build_netlist(sch)
     known = board.footprints
     parts = sch.real_parts
