@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import cache
 from typing import Any
 
 from ..core.checks import CheckResult, Issue, Rule
@@ -26,6 +27,7 @@ from ..core.model import Board, Component, Net, Trace, Via, Zone, natural_key
 from ..core.netlist import Netlist, build_netlist
 from ..core.rules import LIMIT_LABELS, NET_LIMITS
 from ..core.schematic import Schematic, Symbol
+from ..core.symbols import symbol_library
 
 
 class Scope(StrEnum):
@@ -94,6 +96,13 @@ class Context:
         said = [f"{n} {noun}{'' if n == 1 else 's'}" for n, noun in counts if n]
         return ", ".join(said) or "no design data"
 
+    def shorter(self, limit: int) -> Context:
+        """The same with fewer details, for a service that takes less."""
+        data = json.loads(self.text)
+        left_out = [*self.left_out, *(w for w in _shorten(data, limit) if w not in self.left_out)]
+        data["left_out"] = left_out
+        return Context(data, self.targets, left_out)
+
     def find(self, name: str) -> Target | None:
         folded = name.strip().strip("“”\"'`").casefold()
         for prefix in ("", "net ", "part ", "problem ", "pin ", "pad "):
@@ -106,20 +115,26 @@ class Context:
 
 
 def issue_ids(design: Design) -> dict[str, tuple[Issue, Rule, bool]]:
-    """Short names for the problems both checks report: E1 for the schematic, D1 for the board."""
+    """Short names for the problems both checks report: ERC1 for the schematic, DRC1 for the board."""
     assert design.erc and design.drc
-    found = {f"E{n}": (i, SHEET_RULES[i.code], False) for n, i in enumerate(design.erc.issues, 1)}
-    found |= {f"D{n}": (i, BOARD_RULES[i.code], True) for n, i in enumerate(design.drc.issues, 1)}
+    found = {f"ERC{n}": (i, SHEET_RULES[i.code], False) for n, i in enumerate(design.erc.issues, 1)}
+    found |= {f"DRC{n}": (i, BOARD_RULES[i.code], True) for n, i in enumerate(design.drc.issues, 1)}
     return found
 
 
-def build_context(design: Design, scope: Scope, limit: int, focus: Issue | None = None) -> Context:
-    """Collect the data for ``scope`` in at most about ``limit`` characters."""
+def build_context(
+    design: Design, scope: Scope, limit: int, focus: Issue | Sequence[Issue] | None = None, adding: bool = True
+) -> Context:
+    """Collect the data for ``scope``, or for what surrounds some problems, in at most about ``limit`` characters.
+
+    ``adding`` includes what new parts can be made of."""
+    problems = [focus] if isinstance(focus, Issue) else list(focus or ())
     design.complete()
     view = _View(design)
-    if focus is not None:
-        refs, nets = view.around(focus)
-        geometry, sheet = focus.code in BOARD_RULES, focus.code in SHEET_RULES
+    if problems:
+        around = [view.around(p) for p in problems]
+        refs, nets = set().union(*(r for r, _ in around)), set().union(*(n for _, n in around))
+        geometry, sheet = any(p.code in BOARD_RULES for p in problems), any(p.code in SHEET_RULES for p in problems)
     elif scope is Scope.SELECTION or (scope is Scope.AUTO and (design.selected_parts or design.selected_nets)):
         refs, nets = view.with_neighbours(design.selected_parts, design.selected_nets)
         geometry = sheet = True
@@ -133,18 +148,31 @@ def build_context(design: Design, scope: Scope, limit: int, focus: Issue | None 
         data["selected"] = sorted(design.selected_parts | design.selected_nets, key=natural_key)
     if not whole:
         data["note"] = f"This is a part of the design, which has {len(view.refs)} parts and {len(view.nets)} nets."
-    if scope is not Scope.SCHEMATIC or focus:
+    if scope is not Scope.SCHEMATIC or problems:
         data["board"] = view.board_facts()
         data["rules"] = view.rules(nets)
     data["parts"] = [view.part(r, place=scope is not Scope.SCHEMATIC, sheet=sheet) for r in view.refs if r in refs]
     data["nets"] = {n: view.net(n, geometry or scope is Scope.AUTO, refs) for n in view.nets if n in nets}
     if geometry:
         data["traces"] = view.traces(nets)
-    data["problems"] = view.problems(refs, nets, whole, scope, focus)
+    data["problems"] = view.problems(refs, nets, whole, scope, {p.key for p in problems})
+    if adding and scope is not Scope.BOARD:
+        data["symbols_to_add"] = _symbols()
     left_out = _shorten(data, limit)
     if left_out:
         data["left_out"] = left_out
     return Context(data, view.targets(), left_out)
+
+
+@cache
+def _symbols() -> str:
+    """What add_part can use, for example "Capacitor(1,2)"."""
+    rows = []
+    for name, symbol in symbol_library().items():
+        if not symbol.power:
+            pins = [p.number if p.name in ("", p.number) else f"{p.number} {p.name}" for p in symbol.pins]
+            rows.append(f"{name}({', '.join(pins)})" if len(pins) <= 8 else f"{name}({len(pins)} pins)")
+    return "; ".join(rows)
 
 
 def _dump(data: Any) -> str:
@@ -184,6 +212,7 @@ def _shorten(data: dict[str, Any], limit: int) -> list[str]:
             left_out.append(f"{total - keep} of {total} {noun}")
 
     steps: list[tuple[Callable[[], None], str]] = [
+        (lambda: data.pop("symbols_to_add", None), "the names of parts that can be added"),
         (lambda: data.pop("traces", None), "the path of each trace"),
         (lambda: drop_keys(data["parts"], "properties", "size"), "sizes and extra properties of parts"),
         (lambda: drop_keys(data["nets"].values(), "limits", "length", "vias"), "lengths and limits of nets"),
@@ -369,20 +398,20 @@ class _View:
         return rows
 
     def problems(
-        self, refs: set[str], nets: set[str], whole: bool, scope: Scope, focus: Issue | None
+        self, refs: set[str], nets: set[str], whole: bool, scope: Scope, focus: set[str]
     ) -> list[dict[str, Any]]:
         rows = []
         for key, (issue, rule, on_board) in self.ids.items():
-            if focus is not None and issue is not focus and issue.key != focus.key:
+            if focus and issue.key not in focus:
                 continue
-            if focus is None:
+            if not focus:
                 if (scope is Scope.SCHEMATIC and on_board) or (scope is Scope.BOARD and not on_board):
                     continue
                 if not whole:
                     near_refs, near_nets = self.around(issue) if not issue.objects else self._named(issue)
                     if not (near_refs & refs or near_nets & nets):
                         continue
-            rows.append(self.problem(key, issue, rule, on_board, explain=focus is not None))
+            rows.append(self.problem(key, issue, rule, on_board, explain=len(focus) == 1))
         return rows
 
     def _named(self, issue: Issue) -> tuple[set[str], set[str]]:

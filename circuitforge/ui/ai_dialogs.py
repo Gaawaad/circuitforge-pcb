@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontDatabase, QPainter, QPen
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
@@ -23,12 +24,15 @@ from PySide6.QtWidgets import (
 
 from ..ai.answers import Change
 from ..ai.context import Context
-from ..ai.proposals import Plan, moved_parts, plan
+from ..ai.proposals import Cache, Plan, moved_parts, plan
 from ..ai.providers import Message
 from ..core.checks import Severity
 from ..core.model import Board, Layer
+from ..core.schematic import Schematic
+from ..core.units import mm
 from ..core.zones import fill_board
 from .render import Renderer, View
+from .sheet_render import SheetRenderer
 from .state import LAYERS, AppState
 from .theme import Palette
 from .widgets import plural
@@ -129,18 +133,71 @@ class BoardPicture(QWidget):
         p.end()
 
 
+class SheetPicture(QWidget):
+    """The part of a schematic around some objects, which are marked."""
+
+    def __init__(self, palette: Palette, title: str) -> None:
+        super().__init__()
+        self.palette_, self.title = palette, title
+        self.renderer = SheetRenderer(palette)
+        self.sheet, self.marked = Schematic(), set[str]()
+        self.setMinimumSize(260, 200)
+
+    def set_sheet(self, sheet: Schematic, marked: Sequence[str]) -> None:
+        self.sheet, self.marked = sheet, set(marked)
+        self.update()
+
+    def sizeHint(self) -> QSize:
+        return QSize(380, 290)
+
+    def paintEvent(self, _event) -> None:
+        theme = self.palette_.theme
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(theme.canvas))
+        box = self.sheet.bbox(self.marked or None) or self.sheet.bbox()
+        if box:
+            # Enough around it to recognise the place.
+            grow = max(mm(25), (mm(90) - (box[2] - box[0])) // 2)
+            box = (box[0] - grow, box[1] - mm(20), box[2] + grow, box[3] + mm(20))
+            view = View()
+            view.fit(box, self.width(), self.height() - 20, 12)
+            view.y += 20
+            objects = self.sheet.objects
+            self.renderer.draw_objects(p, view, objects.values(), view.visible_box(self.width(), self.height()))
+            self.renderer.draw_selection(p, view, self.sheet, [objects[k] for k in self.marked if k in objects])
+        p.fillRect(QRectF(0, 0, self.width(), 22), QColor(theme.canvas))
+        p.setPen(QColor(theme.muted))
+        p.drawText(QRectF(8, 4, self.width() - 16, 18), Qt.AlignmentFlag.AlignLeft, self.title)
+        p.end()
+
+
 class ProposalDialog(QDialog):
     """Proposed changes with their effect. The user picks which ones to make."""
 
-    def __init__(self, state: AppState, colors: Palette, changes: Sequence[Change], parent: QWidget | None = None):
+    def __init__(
+        self,
+        state: AppState,
+        colors: Palette,
+        changes: Sequence[Change],
+        parent: QWidget | None = None,
+        *,
+        cache: Cache | None = None,
+        ready: Plan | None = None,
+        linked: bool = False,
+        intro: str | None = None,
+    ) -> None:
+        """``ready`` is the plan with all changes, and ``cache`` what was worked out for it."""
         super().__init__(parent)
         self.setWindowTitle("Proposed changes")
         self.state, self.changes = state, list(changes)
-        intro = QLabel("The assistant proposes these changes. Nothing has been changed yet.", wordWrap=True)
-        intro.setProperty("role", "heading")
+        self._cache: Cache = {} if cache is None else cache
+        self._linked = linked
+        head = QLabel(intro or "The assistant proposes these changes. Nothing has been changed yet.", wordWrap=True)
+        head.setProperty("role", "heading")
         self.list = QListWidget()
         self.list.setWordWrap(True)
-        self.plan = self._make(None)
+        self.plan = ready or self._make(None)
         for step in self.plan.steps:
             text = f"{step.text}\nNot possible: {step.problem}" if step.problem else step.text
             if step.change.reason and not step.problem:
@@ -152,13 +209,24 @@ class ProposalDialog(QDialog):
             self.list.addItem(item)
         self.before = BoardPicture(colors, state.board, (), "Now")
         self.after = BoardPicture(colors, self.plan.after, (), "After the changes")
-        pictures = QHBoxLayout()
-        pictures.addWidget(self.before, 1)
-        pictures.addWidget(self.after, 1)
+        self.sheet_before = SheetPicture(colors, "Now")
+        self.sheet_after = SheetPicture(colors, "After the changes")
+        self.pictures = QTabWidget()
+        for title, pair in (
+            ("Schematic", (self.sheet_before, self.sheet_after)),
+            ("PCB", (self.before, self.after)),
+        ):
+            page = QWidget()
+            row = QHBoxLayout(page)
+            row.setContentsMargins(0, 6, 0, 0)
+            for picture in pair:
+                row.addWidget(picture, 1)
+            self.pictures.addTab(page, title)
+        self.pictures.setCurrentIndex(1 if self.plan.board else 0)
         self.effect = QLabel(wordWrap=True)
         self.effect.setTextFormat(Qt.TextFormat.PlainText)
         hint = QLabel(
-            "The rules check above is exact. Whether the changes are good engineering is for you to judge.",
+            "The result of the rule checks is exact. Whether the changes are good engineering is for you to judge.",
             wordWrap=True,
         )
         hint.setProperty("role", "muted")
@@ -167,9 +235,9 @@ class ProposalDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
-        layout.addWidget(intro)
+        layout.addWidget(head)
         layout.addWidget(self.list, 1)
-        layout.addLayout(pictures, 2)
+        layout.addWidget(self.pictures, 2)
         layout.addWidget(self.effect)
         layout.addWidget(hint)
         layout.addWidget(buttons)
@@ -178,7 +246,26 @@ class ProposalDialog(QDialog):
         self._show()
 
     def _make(self, chosen: set[int] | None) -> Plan:
-        return plan(self.changes, self.state.board, self.state.sheet.design, self.state.follow, chosen)
+        state = self.state
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            return plan(
+                self.changes,
+                state.board,
+                state.sheet.design,
+                state.follow,
+                chosen,
+                self._linked,
+                self._cache,
+                seconds=8,  # the window waits meanwhile
+            )
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    @property
+    def count(self) -> int:
+        """How many changes are to be made."""
+        return len(self._chosen())
 
     def _chosen(self) -> set[int]:
         rows = range(self.list.count())
@@ -193,6 +280,12 @@ class ProposalDialog(QDialog):
         marked = moved_parts(self.state.board, result.after)
         self.before.set_board(self.state.board, marked)
         self.after.set_board(result.after, marked)
+        sheet = self.state.sheet.design
+        self.sheet_before.set_sheet(sheet, [k for k in result.sheet if k in sheet.objects])
+        self.sheet_after.set_sheet(result.sheet_after, [k for k, v in result.sheet.items() if v is not None])
+        self.pictures.setTabEnabled(0, bool(result.sheet))
+        self.pictures.setTabEnabled(1, bool(result.board))
+        self.pictures.setVisible(not result.empty)
         self.effect.setText(describe_effect(result))
         serious = any(i.severity is Severity.ERROR for i in result.new)
         self.effect.setProperty("role", "error" if serious else "")
@@ -203,20 +296,22 @@ class ProposalDialog(QDialog):
 
 
 def describe_effect(result: Plan) -> str:
-    """What the design rules check says about a plan."""
+    """What the rule checks say about a plan."""
     if result.empty:
         return "Nothing would change."
     lines = []
     if result.new:
-        lines.append(f"The design rules check would report {plural(len(result.new), 'new problem')}:")
+        lines.append(f"The rule checks would report {plural(len(result.new), 'new problem')}:")
         lines += [f"  • {i.severity.value}: {i.text}" for i in result.new[:5]]
         if len(result.new) > 5:
             lines.append(f"  • and {len(result.new) - 5} more")
     else:
-        lines.append("The design rules check finds no new problems.")
+        lines.append("The rule checks find no new problems.")
     if result.solved:
         lines.append(f"{plural(len(result.solved), 'reported problem')} would be solved.")
     before, after = result.missing
     if before != after:
         lines.append(f"Connections still to route: {after} instead of {before}.")
+    if result.routed:
+        lines.append(f"{plural(result.routed, 'new connection')} routed on the PCB.")
     return "\n".join(lines)

@@ -10,6 +10,7 @@ from .checks import CheckResult, Issue, Severity
 from .connectivity import Connectivity, analyse
 from .drc import reach_for, run_drc
 from .erc import run_erc
+from .library import builtin_library
 from .model import Board
 from .schematic import Schematic
 
@@ -54,8 +55,13 @@ def compare_boards(before: Checked, after: Checked) -> Effect:
     return effect
 
 
-def compare_sheets(before: Schematic, after: Schematic) -> Effect:
-    return _compare(run_erc(before).issues, run_erc(after).issues, ())
+def check_sheet(sheet: Schematic, board: Board | None = None) -> CheckResult:
+    """The electrical rules check. Footprints on the board count as known ones."""
+    return run_erc(sheet, footprints=builtin_library() | (board.footprints if board else {}))
+
+
+def compare_sheets(before: Schematic, after: Schematic, board: Board | None = None) -> Effect:
+    return _compare(check_sheet(before, board).issues, check_sheet(after, board).issues, ())
 
 
 def _by_net(issues: Iterable[Issue]) -> dict[str, list[Issue]]:

@@ -18,8 +18,7 @@ from .autoroute import route_missing, via_sizes
 from .checks import Issue, Severity
 from .drc import trace_ends
 from .drc_rules import RULES as BOARD_RULES
-from .effects import Checked, Effect, check_board, compare_boards, compare_sheets
-from .erc import run_erc
+from .effects import Checked, Effect, check_board, check_sheet, compare_boards, compare_sheets
 from .geometry import Point, bbox_of, dist, point_in_polygon, polygon_problem
 from .library import builtin_library
 from .model import (
@@ -37,10 +36,11 @@ from .model import (
 )
 from .netlist import PinRef, build_netlist
 from .ops import OperationError
-from .placing import find_spot, neighbourhood
+from .placing import find_spot, neighbourhood, place_new_parts
 from .schematic import Label, PinType, Schematic, Symbol
 from .sheet_edits import GROUNDS, connect_pin, is_connected, mark_unused, supplies
 from .sheet_ops import SheetChanges
+from .sync import plan_board_update
 from .units import mm
 
 MARGIN = mm(5)
@@ -56,6 +56,7 @@ class Repair:
     board: Changes = field(default_factory=dict)
     sheet: SheetChanges = field(default_factory=dict)
     effect: Effect = field(default_factory=Effect)
+    issue: Issue | None = None  # None for missing connections, which are routed together
 
 
 @dataclass(slots=True)
@@ -83,10 +84,25 @@ def _is_on_board(issue: Issue, board: Board, sheet: Schematic) -> bool:
     return issue.code not in _SHEET or not any(k in sheet.objects for k in issue.objects)
 
 
+def update_board(board: Board, sheet: Schematic) -> Changes:
+    """Bring changes of the schematic to the board, with new parts next to what they connect to."""
+    plan = plan_board_update(sheet, board, skip_problems=True)
+    if not plan.changes:
+        return {}
+    return plan.changes | place_new_parts(_applied(board, plan.changes), plan.added)
+
+
 def repair_all(
-    board: Board, sheet: Schematic, seconds: float = 45.0, wanted: Callable[[], bool] = lambda: True
+    board: Board,
+    sheet: Schematic,
+    seconds: float = 45.0,
+    wanted: Callable[[], bool] = lambda: True,
+    sides: Collection[str] = ("schematic", "pcb"),
+    linked: bool = False,
 ) -> Repairs:
-    """Repair whatever can be repaired. Errors and warnings only; hints are left alone."""
+    """Repair whatever can be repaired. Errors and warnings only; hints are left alone.
+
+    With ``linked``, repairs of the schematic also reach the board."""
     stop = time.monotonic() + seconds
     result = Repairs([], Board(dict(board.objects)), Schematic(dict(sheet.objects)), [])
     tried: set[str] = set()
@@ -100,17 +116,23 @@ def repair_all(
             result.sheet.apply(found.sheet)
             result.done.append(found)
 
-    while going():
-        waiting = [i for i in run_erc(result.sheet).issues if i.key not in tried and i.severity is not Severity.INFO]
+    while going() and "schematic" in sides:
+        waiting = [
+            i for i in check_sheet(result.sheet, board).issues if i.key not in tried and i.severity is not Severity.INFO
+        ]
         if not waiting:
             break
         tried.add(waiting[0].key)
         # Leaving a pin open can be right, but only the user can say so.
         if waiting[0].code not in ("pin-unconnected",):
-            take(repair(waiting[0], result.board, result.sheet, 5))
+            found = repair(waiting[0], result.board, result.sheet, 5)
+            take(found)
+            if found and linked and board.components:
+                found.board = update_board(result.board, result.sheet)
+                result.board.apply(found.board)
 
     tried.clear()
-    while going():
+    while going() and "pcb" in sides:
         now = check_board(result.board)
         waiting = [i for i in now.result.issues if i.key not in tried and i.severity is not Severity.INFO]
         if not waiting:
@@ -126,7 +148,8 @@ def repair_all(
             take(found)
             if found:  # there may be a way now where there was none
                 tried = {k for k in tried if not k.startswith("unrouted|")}
-    problems = [*run_erc(result.sheet).issues, *check_board(result.board).result.issues]
+    problems = [*check_sheet(result.sheet, board).issues] if "schematic" in sides else []
+    problems += check_board(result.board).result.issues if "pcb" in sides else []
     result.left = [i for i in problems if i.severity is not Severity.INFO]
     return result
 
@@ -197,12 +220,12 @@ def _best(
             else:
                 after = Schematic(dict(sheet.objects))
                 after.apply(on_sheet)
-                effect = compare_sheets(sheet, after)
+                effect = compare_sheets(sheet, after, board)
         except (OperationError, IntegrityError):
             continue
         if not any(i.key == issue.key or _same_net(i, issue) for i in effect.solved) or effect.count(Severity.ERROR):
             continue
-        found = Repair(_wording(text, board, on_board), on_board, on_sheet, effect)
+        found = Repair(_wording(text, board, on_board), on_board, on_sheet, effect, issue)
         warnings = effect.count(Severity.WARNING)
         if not warnings:
             return found
@@ -672,4 +695,4 @@ def _without_tail(sheet: Schematic, key: str) -> SheetChanges:
     return {key: None}
 
 
-__all__ = ["Repair", "Repairs", "repair", "repair_all", "route_nets"]
+__all__ = ["Repair", "Repairs", "repair", "repair_all", "route_nets", "update_board"]

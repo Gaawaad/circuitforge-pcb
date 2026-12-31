@@ -9,7 +9,7 @@ import time
 import pytest
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QPushButton
 from test_ai import KEY, change, finding, reply, said
 from test_ui import app, ui  # noqa: F401
 
@@ -17,8 +17,10 @@ from circuitforge.ai import keys, providers
 from circuitforge.ai.answers import Change
 from circuitforge.ai.http import NetworkError
 from circuitforge.core import project
+from circuitforge.core.checks import Severity
 from circuitforge.core.model import Trace
-from circuitforge.ui import ai_dialogs, ai_settings, assistant
+from circuitforge.core.sheet_edits import disconnect_pin
+from circuitforge.ui import ai_dialogs, ai_settings, assistant, fixing
 
 K = Qt.Key
 CTRL = Qt.KeyboardModifier.ControlModifier
@@ -68,10 +70,10 @@ class Bench:
         self.answers.append(said(self.provider, json.dumps(body)))
 
     def wait(self):
-        end = time.time() + 10
-        while self.panel._job and time.time() < end:
+        end = time.time() + 30
+        while (self.panel._job or self.w.fixer.busy) and time.time() < end:
             QTest.qWait(5)
-        assert not self.panel._job
+        assert not self.panel._job and not self.w.fixer.busy
 
     def ask(self, text):
         self.panel.input.setPlainText(text)
@@ -125,6 +127,7 @@ def test_the_version_2_workflow(bench, monkeypatch):
             change("set_value", "R3", value="1k"),
         ],
     )
+    bench.answers.append(bench.answers[0])  # told that there is no R99, the model insists
     QTest.keyClick(w, K.Key_4, CTRL)
     assert w.docks["assistant"].isVisible()
     QTest.mouseClick(bench.panel.quick["layout"], Qt.MouseButton.LeftButton)
@@ -132,6 +135,7 @@ def test_the_version_2_workflow(bench, monkeypatch):
 
     [dialog] = bench.consents
     sent = bench.requests[0].body["messages"]
+    assert "There is no part R99" in bench.requests[1].body["messages"][-1]["content"]
     assert all(m["content"] in bench._consent_text(dialog) for m in sent)  # shown exactly as sent
     assert "Groq" in dialog.findChild(ai_dialogs.QLabel).text()
     for words in (
@@ -159,9 +163,10 @@ def test_the_version_2_workflow(bench, monkeypatch):
         rows[2].setCheckState(Qt.CheckState.Checked)
         return YES
 
-    monkeypatch.setattr(assistant.ProposalDialog, "exec", approve)
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", approve)
     checks = state.drc
     bench.follow("Preview 3 proposed changes")
+    bench.wait()
     now = {c.ref: c for c in state.board.components}
     assert now["C3"].position == (24_130_000, 27_000_000) and now["R3"].value == "1k"
     assert next(s for s in state.sheet.design.parts if s.ref == "R3").value == "1k"
@@ -173,8 +178,9 @@ def test_the_version_2_workflow(bench, monkeypatch):
 
 def test_a_rejected_preview_changes_nothing(bench, monkeypatch):
     before = dict(bench.w.state.board.objects)
-    monkeypatch.setattr(assistant.ProposalDialog, "exec", lambda _d: NO)
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: NO)
     bench.panel.preview([Change("move_part", "C3", x=10, y=10)])
+    bench.wait()
     assert bench.w.state.board.objects == before and not bench.w.state.doc.undo_label
 
 
@@ -186,6 +192,160 @@ def test_a_preview_shows_new_problems(bench):
     dialog.list.item(0).setCheckState(Qt.CheckState.Unchecked)
     assert dialog.effect.text() == "Nothing would change." and not dialog.apply.isEnabled()
     dialog.deleteLater()
+
+
+def unroute(bench, name="TIMING"):
+    board = bench.w.state.board
+    net = board.net_by_name(name)
+    bench.w.state.run("Delete", {t.id: None for t in board.traces if t.net == net.id})
+    bench.w.state.check_now()
+    assert bench.w.state.conn.rats
+
+
+def errors(bench):
+    return [i for i in bench.w.state.issues if i.severity is Severity.ERROR]
+
+
+@pytest.mark.parametrize(
+    "words", ["solve my issues in the pcb", "Can you fix all problems?", "route the missing traces"]
+)
+def test_solving_problems_needs_no_service(bench, monkeypatch, words):
+    """The case that a user reported: the assistant explained how to route by hand instead of doing it."""
+    unroute(bench)
+    state, before = bench.w.state, dict(bench.w.state.board.objects)
+    seen = []
+
+    def approve(dialog):
+        assert state.board.objects == before  # nothing happens before the user agrees
+        seen.append((dialog.list.item(0).text(), dialog.effect.text()))
+        dialog.grab()
+        return YES
+
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", approve)
+    bench.ask(words)
+    [(step, effect)] = seen
+    assert "TIMING" in step and "no new problems" in effect and "0 instead of" in effect
+    assert not errors(bench) and not state.conn.rats
+    assert not bench.requests and "applied and checked" in bench.text
+    state.undo()
+    assert state.board.objects == before
+
+
+def test_repairs_can_be_turned_down(bench, monkeypatch):
+    unroute(bench)
+    before = dict(bench.w.state.board.objects)
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: NO)
+    bench.use()
+    QTest.mouseClick(bench.panel.quick["fix"], Qt.MouseButton.LeftButton)
+    bench.wait()
+    assert "Nothing was changed" in bench.text and bench.w.state.board.objects == before
+    assert not bench.requests
+
+
+def test_the_service_gets_only_what_is_left(bench, monkeypatch):
+    """An open trigger input has no safe repair, so the service proposes one, and its preview opens by itself."""
+    sheet = bench.w.state.sheet
+    bench.w.show_workspace("schematic")
+    sheet.run("Disconnect", disconnect_pin(sheet.design, "U1.2"))
+    sheet.check_now()
+    bench.use()
+    bench.will_say("Done.", changes=[change("connect_pin", "U1.2", net="TIMING", reason="Astable circuit")])
+    shown = []
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda d: shown.append(d.list.item(0).text()) or YES)
+    bench.ask("Please solve the issues in the schematic.")
+    question = bench.requests[0].body["messages"][-1]["content"]
+    assert "do not use fix_problem" in question and "U1.2" in question
+    assert "J1" not in json.loads(question.split("Design data:\n")[1])["nets"]
+    assert shown == ["Connect U1.2 to TIMING\nAstable circuit"]
+    assert "U1.2" in [p.label for p in next(n for n in sheet.netlist.nets if n.name == "TIMING").pins]
+    assert not [i for i in sheet.erc.issues if i.severity is Severity.ERROR]
+    assert not bench.w.state.conn.rats  # and the PCB has followed
+
+
+def test_nothing_to_repair(bench, monkeypatch):
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: pytest.fail("nothing to show"))
+    bench.ask("fix everything")
+    assert "nothing to repair" in bench.text
+    bench.use()
+    bench.will_say("The rule checks are content.")
+    bench.ask("fix everything")
+    assert "are content" in bench.text and len(bench.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "sides"),
+    [
+        ("solve my issues in the pcb", ("pcb",)),
+        ("Please fix the schematic errors", ("schematic",)),
+        ("fix it", ("schematic", "pcb")),
+        ("Route everything", ("pcb",)),
+        ("How do I fix this error?", ()),
+        ("Why is this net still unrouted?", ()),
+        ("Do not fix the errors", ()),
+        ("Review the selected circuit.", ()),
+    ],
+)
+def test_which_messages_ask_for_repairs(text, sides):
+    assert assistant.wants_repairs(text) == sides
+
+
+def test_the_messages_panel_repairs_one_or_all(bench, monkeypatch):
+    unroute(bench)
+    unroute(bench, "OUT")
+    messages, state = bench.w.pcb.messages, bench.w.state
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: YES)
+    item = next(
+        i for i in range(messages.tree.topLevelItemCount()) if "TIMING" in messages.tree.topLevelItem(i).text(1)
+    )
+    messages.tree.setCurrentItem(messages.tree.topLevelItem(item))
+    QTest.mouseClick(messages.fix_button, Qt.MouseButton.LeftButton)
+    bench.wait()
+    left = {state.board.net_name(r.net) for r in state.conn.rats}
+    assert left == {"OUT"}
+    QTest.mouseClick(messages.fix_all_button, Qt.MouseButton.LeftButton)
+    bench.wait()
+    assert not errors(bench) and not messages.fix_all_button.isEnabled()
+
+
+def test_a_repair_can_be_stopped(bench, monkeypatch):
+    unroute(bench)
+    before, go = dict(bench.w.state.board.objects), threading.Event()
+    monkeypatch.setattr(fixing, "repair_all", lambda *_a: go.wait(5))
+    bench.panel.fix_problems()
+    assert bench.w.fixer.busy
+    progress = bench.w.fixer.progress
+    progress.show()
+    QTest.mouseClick(progress.findChild(QPushButton), Qt.MouseButton.LeftButton)
+    go.set()
+    QTest.qWait(50)
+    assert not bench.w.fixer.busy and "Stopped" in bench.text and bench.w.state.board.objects == before
+
+
+def test_a_change_meanwhile_is_not_overwritten(bench, monkeypatch):
+    unroute(bench)
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: pytest.fail("out of date"))
+    bench.panel.fix_problems()
+    trace = bench.w.state.board.traces[0]
+    bench.w.state.run("Delete", {trace.id: None})
+    bench.wait()
+    assert "changed meanwhile" in bench.text
+
+
+def test_a_short_pause_of_the_service_is_waited_for(bench):
+    bench.use()
+    bench.answers.append(reply(429, None, retry_after="0.2"))
+    bench.will_say("After the pause.")
+    bench.ask("Hello?")
+    assert "After the pause" in bench.text and len(bench.requests) == 2
+
+
+def test_a_service_that_takes_less_gets_less(bench):
+    bench.use()
+    bench.answers.append(reply(413, {"error": {"message": "too large"}}))
+    bench.will_say("Short.")
+    bench.ask("What does this do?")
+    first, second = (len(r.body["messages"][-1]["content"]) for r in bench.requests)
+    assert second < first and "It did not see" in bench.text
 
 
 def test_everything_works_without_a_service(bench):
@@ -258,7 +418,7 @@ def test_local_only(bench):
 def test_failures_are_shown_and_nothing_is_lost(bench):
     bench.use()
     for answer, words in (
-        (reply(429, None, retry_after="30"), "30 seconds"),
+        (reply(429, None, retry_after="90"), "2 minutes"),
         (reply(401, {"error": {"message": f"bad {KEY}"}}), "did not accept the API key"),
         (NetworkError("offline"), "internet connection"),
         (RuntimeError(f"bug {KEY}"), "RuntimeError"),

@@ -14,15 +14,16 @@ from pathlib import Path
 import pytest
 
 from circuitforge.ai import http as web
-from circuitforge.ai import keys, providers
-from circuitforge.ai.answers import SCHEMA, BadAnswer, Change, parse, problems
+from circuitforge.ai import keys, prompts, providers
+from circuitforge.ai.answers import ACTIONS, SCHEMA, BadAnswer, Change, parse, problems
 from circuitforge.ai.context import Design, Scope, build_context
 from circuitforge.ai.http import HttpRequest, HttpResponse, NetworkError, NetworkTimeout, is_this_computer
 from circuitforge.ai.prompts import Exchange, Task, ask, messages
-from circuitforge.ai.proposals import moved_parts, plan
+from circuitforge.ai.proposals import moved_parts, plan, shortcomings
 from circuitforge.ai.providers import PROVIDERS, AIError, Connection, Message, Trouble, connect
 from circuitforge.core import project
-from circuitforge.core.model import INFO_ID, Board, Component
+from circuitforge.core.model import INFO_ID, Board, Component, Trace
+from circuitforge.core.netlist import build_netlist
 from circuitforge.core.schematic import Schematic
 
 KEY = "secret-key-123456"
@@ -342,10 +343,10 @@ def test_wrapped_and_plain_answers(design):
 @pytest.mark.parametrize(
     ("answer", "words"),
     [
-        ({"reply": "x"}, "answer.findings is missing"),
+        ({"findings": []}, "answer.reply is missing"),
         (GOOD | {"extra": 1}, "extra is not a known field"),
         (GOOD | {"findings": [finding(confidence="sure")]}, "one of low, medium, high"),
-        (GOOD | {"changes": [change("delete_part")]}, "one of move_part"),
+        (GOOD | {"changes": [change("delete_part")]}, "one of fix_problem"),
         (GOOD | {"changes": [change(x="12")]}, r"changes\[0\].x should be number or null"),
         (GOOD | {"changes": [change(x=float("nan"))]}, "number or null"),
         (GOOD | {"reply": "  "}, "empty"),
@@ -463,6 +464,110 @@ def test_only_chosen_changes_are_made(example):
 
 
 # -- structure ------------------------------------------------------------------
+
+
+def test_wiring_and_new_parts_reach_the_board(example):
+    """A decoupling capacitor, from the proposal to placed and routed copper."""
+    add = Change("add_part", "U1", "Decoupling", value="100n", symbol="capacitor", connections=("1=VCC", "2 = GND"))
+    result = plan([add], example.board, example.schematic, linked=True)
+    assert not result.steps[0].problem and "with pin 1 to VCC, 2 to GND" in result.steps[0].text
+    [new] = {c.ref for c in result.after.components} - {c.ref for c in example.board.components}
+    assert new in {s.ref for s in result.sheet_after.parts}
+    assert result.missing == (0, 0) and result.routed and not result.new
+    assert moved_parts(example.board, result.after) == [new]
+    alone = plan([add], example.board, example.schematic)
+    assert alone.sheet and not alone.board
+
+
+def test_later_steps_see_earlier_ones_and_reuse_their_work(example):
+    wanted = [
+        Change("disconnect_pin", "R1.1"),
+        Change("connect_pin", "R1.1", net="OUT"),
+        Change("connect_pin", "R1.1", net="OUT"),
+        Change("route_net", "GND"),
+        Change("add_zone", "VCC", value="top"),
+        Change("mark_unused", "U1.3"),
+        Change("remove_part", "C3"),
+        Change("flip_part", "R9"),
+        Change("fix_problem", "all"),
+        Change("fix_problem", "D7"),
+        Change("set_footprint", "R2", value="nonsense"),
+    ]
+    cache = {}
+    result = plan(wanted, example.board, example.schematic, cache=cache)
+    problems = [s.problem for s in result.steps]
+    assert not problems[0] and not problems[1] and "OUT" in {n.name for n in build_netlist(result.sheet_after).nets}
+    assert problems[2] and "already routed" in problems[3] and not problems[4]
+    assert problems[5] and not problems[6] and "no part R9" in problems[7]
+    assert "no repair" in problems[8] or not problems[8]
+    assert "no reported problem D7" in problems[9] and "not in the library" in problems[10]
+    assert "R9" in shortcomings(result)
+    size = len(cache)
+    again = plan(wanted, example.board, example.schematic, cache=cache)
+    assert again.sheet_after.objects == result.sheet_after.objects and len(cache) == size
+    fewer = plan(wanted, example.board, example.schematic, chosen={6}, cache=cache)
+    assert "C3" not in {s.ref for s in fewer.sheet_after.parts} and len(fewer.steps) == len(wanted)
+
+
+def test_every_action_is_described_to_the_model_and_can_be_tried(example):
+    for action in ACTIONS:
+        assert action in prompts._SYSTEM
+        [step] = plan([Change(action, "nothing here")], example.board, example.schematic).steps
+        assert step.problem and "is not something the assistant can do" not in step.problem
+
+
+def test_a_reported_problem_is_repaired_by_its_id(example):
+    board = Board({k: o for k, o in example.board.objects.items() if not isinstance(o, Trace)})
+    context = build_context(Design(board, example.schematic), Scope.ALL, 40_000)
+    answer = parse(
+        json.dumps({"reply": "", "changes": [{"action": "fix_problem", "target": "DRC1", "reason": ""}]}), context
+    )
+    assert answer.changes[0].issue  # fields that a model leaves out are empty
+    result = plan(answer.changes, board, example.schematic)
+    assert "Route" in result.steps[0].text and result.missing[1] < result.missing[0]
+
+
+def test_unusable_changes_are_sent_back_once(design):
+    context = build_context(design, Scope.ALL, 40_000)
+    texts = [json.dumps(GOOD | {"changes": [change(target=t)]}) for t in ("R99", "R1")]
+    seen = []
+
+    def review(answer):
+        seen.append(answer.changes[0].target)
+        return "no part R99" if answer.changes[0].target == "R99" else ""
+
+    service = Service(*(said("groq", t) for t in texts))
+    result = prompts.converse(link("groq", service), Task.FIX, "Fix it", context, review=review)
+    assert result.answer.changes[0].target == "R1" and seen == ["R99"]
+    assert "no part R99" in service.requests[1].body["messages"][-1]["content"]
+    service = Service(said("groq", texts[0]), reply(429, None, retry_after="20"))
+    result = prompts.converse(link("groq", service), Task.FIX, "Fix it", context, review=review)
+    assert result.answer.changes[0].target == "R99"  # better than nothing: the preview says what is wrong
+
+
+def test_the_limits_of_a_service_are_kept(design):
+    context = build_context(design, Scope.ALL, 40_000)
+    good, late = said("groq", json.dumps(GOOD)), reply(429, None, retry_after="20")
+    waits = []
+
+    def pause(seconds):
+        waits.append(seconds)
+        return True
+
+    prompts.converse(link("groq", Service(late, good)), Task.CHAT, "?", context, pause=pause)
+    assert waits == [21]
+    for answers, wanted in (((late, late), True), ((late,), False), ((reply(429, None, retry_after="900"),), True)):
+        with pytest.raises(AIError) as error:
+            ask = link("groq", Service(*answers))
+            prompts.converse(ask, Task.CHAT, "?", context, pause=lambda _s, w=wanted: w)
+        assert error.value.trouble is Trouble.RATE
+    large = reply(413, {"error": {"message": "too large"}})
+    service = Service(large, large, good)
+    result = prompts.converse(link("groq", service), Task.CHAT, "?", context, [Exchange("a", "b")])
+    assert result.context.left_out and len(result.context.text) < len(context.text)
+    # A first question about a small design fits the smallest free plan, 8,000 tokens per minute.
+    wanted = messages(Task.FIX, "solve my issues", build_context(design, Scope.ALL, 10_000))
+    assert sum(len(m.text) for m in wanted) < 16_000
 
 
 def test_the_editor_core_needs_no_ai_and_the_ai_part_needs_no_window():

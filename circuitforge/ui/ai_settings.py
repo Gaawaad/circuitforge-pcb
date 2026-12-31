@@ -41,14 +41,17 @@ class Job(QObject):
 
     done = Signal(object)
     failed = Signal(object)  # AIError
+    said = Signal(str)  # what it is doing at the moment
 
-    def __init__(self, work: Callable[[], object], parent: QObject | None = None) -> None:
+    def __init__(
+        self, work: Callable[[], object], parent: QObject | None = None, doing: str = "asking the AI service"
+    ) -> None:
         super().__init__(parent)
-        self._work = work
+        self._work, self._doing = work, doing
         self._wanted = True
 
     def start(self) -> None:
-        threading.Thread(target=self._run, name="AI request", daemon=True).start()
+        threading.Thread(target=self._run, name="Background work", daemon=True).start()
 
     def abandon(self) -> None:
         """Ignore whatever comes. A request that was sent cannot be called back."""
@@ -61,8 +64,8 @@ class Job(QObject):
             result, signal = exc, self.failed
         except Exception as exc:  # shown to the user instead of vanishing with the thread
             # Only the kind: the text of an unforeseen error might hold a header.
-            log.error("Unexpected error in an AI request: %s", type(exc).__name__)
-            text = f"Something unexpected went wrong while asking the AI service ({type(exc).__name__})."
+            log.error("Unexpected error while %s: %s", self._doing, type(exc).__name__)
+            text = f"Something unexpected went wrong while {self._doing} ({type(exc).__name__})."
             result, signal = AIError(Trouble.ANSWER, text), self.failed
         try:
             if self._wanted:
