@@ -155,6 +155,8 @@ class Net:
     net_class: str | None = None
     #: Limits set for this net alone; they win over its class and the board.
     limits: NetLimits = INHERIT
+    #: The group of nets that are to be equally long, if it is in one.
+    length_group: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -579,6 +581,9 @@ class Board(ObjectStore):
             classes = {c.id for c in self.rules.classes}
             if any(n.net_class is not None and n.net_class not in classes for n in self.nets):
                 raise IntegrityError("A net belongs to a net class that does not exist")
+            groups = {g.id for g in self.rules.length_groups}
+            if any(n.length_group is not None and n.length_group not in groups for n in self.nets):
+                raise IntegrityError("A net belongs to a length group that does not exist")
 
 
 def net_refs(obj: BoardObject) -> list[str]:

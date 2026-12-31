@@ -86,6 +86,22 @@ class NetClass:
 
 
 @dataclass(frozen=True, slots=True)
+class LengthGroup:
+    """Nets whose traces are to be equally long."""
+
+    id: str
+    name: str
+    #: The length that all of them get; None is the length of the longest one.
+    target: int | None = None
+    #: How much a trace may differ from that.
+    tolerance: int = mm(0.1)
+    #: How far the waves that make a trace longer may reach to the side.
+    height: int = mm(4)
+    #: Free space between neighbouring lines of a wave; None is twice the width of the trace.
+    gap: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class DesignRules:
     limits: Limits = Limits()
     #: Key of the preset the limits were taken from; they may have been edited since.
@@ -95,6 +111,10 @@ class DesignRules:
     severities: tuple[tuple[str, str], ...] = ()
     accepted: tuple[AcceptedIssue, ...] = ()
     id: str = RULES_ID
+    length_groups: tuple[LengthGroup, ...] = ()
+
+    def length_group(self, key: str | None) -> LengthGroup | None:
+        return next((g for g in self.length_groups if g.id == key), None)
 
     def net_class(self, key: str | None) -> NetClass | None:
         return next((c for c in self.classes if c.id == key), None)
