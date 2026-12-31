@@ -33,12 +33,14 @@ from .ai_settings import AISettings
 from .assistant import AssistantPanel
 from .board_link import BoardLink
 from .board_workspace import BoardWorkspace
+from .calculators_window import CalculatorsWindow
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
 from .export_dialog import ExportDialog
 from .fixing import Fixer
 from .import_report import ImportReportDialog, has_report
 from .recovery import RecoveryStore
 from .sheet_workspace import SheetWorkspace
+from .sim_panel import SimPanel
 from .state import AppState
 from .theme import Palette, apply_style, icon
 from .view3d_window import View3DWindow
@@ -53,7 +55,7 @@ IMPORT_FILTER = ";;".join([f"Projects of other programs ({_PATTERNS})", *_PROGRA
 OPEN_FILTER = ";;".join(
     [f"All projects (*{SUFFIX} {_PATTERNS})", FILE_FILTER.split(";;")[0], *_PROGRAMS, "All files (*)"]
 )
-LAYOUT_KEY = "window/state-2.0"  # changes when panels or toolbars are rearranged
+LAYOUT_KEY = "window/state-2.3"  # changes when panels or toolbars are rearranged
 
 
 class MainWindow(QMainWindow):
@@ -83,6 +85,9 @@ class MainWindow(QMainWindow):
 
         self.ai = AISettings(settings)
         self.assistant = AssistantPanel(self, self.ai)
+        self.simulation = SimPanel(self, self.state, self.colors, settings)
+        self.sheet.canvas.probe_clicked = self._probe
+        self._calculators: CalculatorsWindow | None = None
         self._build_status()
         self._build_docks()
         self._build_actions()
@@ -178,12 +183,16 @@ class MainWindow(QMainWindow):
             ("layers", "Layers", right),
             ("messages", "Messages", Qt.DockWidgetArea.BottomDockWidgetArea),
             ("assistant", "Assistant", right),
+            ("simulation", "Simulation", Qt.DockWidgetArea.BottomDockWidgetArea),
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(f"dock_{key}")
             if key in ("nets", "layers"):  # only of use for the PCB
                 dock.setWidget(getattr(self.pcb, key))
                 self.pcb.bars.append(dock)
+            elif key == "simulation":
+                dock.setWidget(self.simulation)
+                self.sheet.bars.append(dock)
             elif key == "assistant":
                 dock.setWidget(self.assistant)
             else:
@@ -199,6 +208,8 @@ class MainWindow(QMainWindow):
         self.splitDockWidget(self.docks["properties"], self.docks["assistant"], Qt.Orientation.Horizontal)
         self.splitDockWidget(self.docks["properties"], self.docks["layers"], Qt.Orientation.Vertical)
         self.docks["assistant"].hide()
+        self.tabifyDockWidget(self.docks["messages"], self.docks["simulation"])
+        self.docks["simulation"].hide()
         self.docks["explorer"].raise_()
         self.resizeDocks([self.docks["explorer"], self.docks["library"]], [260, 420], Qt.Orientation.Vertical)
         self.resizeDocks([self.docks["explorer"], self.docks["properties"]], [270, 290], Qt.Orientation.Horizontal)
@@ -341,6 +352,26 @@ class MainWindow(QMainWindow):
                 "Ask an AI service of your choice",
             )
         )
+        view.addAction(
+            add(
+                "simulation",
+                "S&imulation",
+                self.show_simulation,
+                "Ctrl+5",
+                "simulation",
+                "Voltages and currents of the circuit",
+            )
+        )
+        view.addAction(
+            add(
+                "calculators",
+                "&Calculators",
+                self.show_calculators,
+                "Ctrl+6",
+                "calculator",
+                "Trace width, resistors, filters and more",
+            )
+        )
         view.addSeparator()
         grid = add("grid", "Show &grid", lambda on: self.state.set_visible("grid", on), "Shift+G", checkable=True)
         view.addAction(grid)
@@ -411,7 +442,7 @@ class MainWindow(QMainWindow):
             ("rotate", "flip", "delete"),
             ("fit", "zoom_in", "zoom_out"),
             ("view3d", "export"),
-            ("assistant",),
+            ("simulation", "calculators", "assistant"),
         )
         for i, group in enumerate(groups):
             if i:
@@ -518,6 +549,7 @@ class MainWindow(QMainWindow):
             workspace.messages.rebuild()
             workspace.library.preview.update()
         self.assistant.rebuild()
+        self.simulation.rebuild()
         self.pcb.layers.sync()
 
     def log_error(self, text: str) -> None:
@@ -701,6 +733,37 @@ class MainWindow(QMainWindow):
         self._open_assistant()
         question()
 
+    def show_simulation(self) -> None:
+        self.show_workspace("schematic")
+        dock = self.docks["simulation"]
+        opening = dock.isHidden()
+        dock.show()
+        dock.raise_()
+        if opening and not dock.isFloating():
+            self.resizeDocks([dock], [max(300, self.height() * 2 // 5)], Qt.Orientation.Vertical)
+
+    def run_simulation(self) -> None:
+        self.show_simulation()
+        self.simulation.run()
+
+    def _probe(self, at, reach: float) -> bool:
+        probe = self.simulation.probe_at(at, reach)
+        if probe:
+            self.simulation.toggle_probe(probe)
+        return probe is not None
+
+    def explain_simulation(self, report: str) -> None:
+        self._ask_assistant(lambda: self.assistant.explain_simulation(report))
+
+    def show_calculators(self, key: str = "") -> None:
+        if self._calculators is None:
+            self._calculators = CalculatorsWindow(self)
+        if key:
+            self._calculators.open(key)
+        self._calculators.show()
+        self._calculators.raise_()
+        self._calculators.activateWindow()
+
     def show_3d(self) -> None:
         self.link.show_board()
         if self._view3d is None:
@@ -864,6 +927,10 @@ class MainWindow(QMainWindow):
         self.state.close()
         self.recovery.close()
         self.assistant.clear()
+        self.simulation.closing()
+        self.fixer.close()
+        if self._calculators is not None:
+            self._calculators.close()
         if self._view3d is not None:
             self._view3d.view.closing()
             self._view3d.close()

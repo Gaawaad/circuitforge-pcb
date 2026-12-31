@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field, replace
 
 from ..core import ops, sheet_edits, sheet_ops
+from ..core.arrange import arrange
 from ..core.autoroute import route_missing
 from ..core.checks import Issue, Severity
 from ..core.effects import Effect, check_board, compare_boards, compare_sheets
@@ -21,6 +22,7 @@ from ..core.ops import OperationError
 from ..core.repairs import Repair, repair, repair_all, route_nets, update_board
 from ..core.schematic import Schematic, Symbol
 from ..core.sheet_ops import SheetChanges
+from ..core.tidy import tidy
 from ..core.units import mm
 from .answers import Change
 
@@ -139,6 +141,10 @@ def _try(
             edit = _repaired(change, board, sheet, linked, seconds, wanted)
         elif change.action == "route_net":
             edit = _routed(change, board, seconds)
+        elif change.action == "arrange_parts":
+            edit = _arranged(change, board, sheet, seconds, wanted)
+        elif change.action == "tidy_traces":
+            edit = _tidied(change, board, seconds, wanted)
         elif change.action in _ON_SHEET:
             edit = _ON_SHEET[change.action](change, sheet)
         elif change.action in _ON_BOARD:
@@ -216,6 +222,25 @@ def _routed(change: Change, board: Board, seconds: float) -> Edit:
         raise OperationError(f"There is no net {name} on the board")
     found = route_nets(board, nets, seconds)
     return Edit(found.board, {}, found.text)
+
+
+def _arranged(change: Change, board: Board, sheet: Schematic, seconds: float, wanted: Callable[[], bool]) -> Edit:
+    only = None
+    if change.target.casefold() not in EVERYTHING:
+        only = {_part(board, ref).id for ref in change.target.replace(",", " ").split()}
+    found = arrange(board, sheet, only, seconds, wanted)
+    return Edit(found.changes, {}, found.text)
+
+
+def _tidied(change: Change, board: Board, seconds: float, wanted: Callable[[], bool]) -> Edit:
+    nets = None
+    if change.target.casefold() not in EVERYTHING:
+        net = _net(board, change.target)
+        if net is None:
+            raise OperationError(f"There is no net {change.target} on the board")
+        nets = {net}
+    found = tidy(board, nets, seconds, wanted)
+    return Edit(found.changes, {}, found.text)
 
 
 def _net(board: Board, name: str) -> str | None:

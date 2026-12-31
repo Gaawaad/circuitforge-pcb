@@ -18,11 +18,16 @@ from enum import StrEnum
 from .geometry import BBox, Point, bbox_of, bbox_union, local_to_board
 from .model import IntegrityError, ObjectStore, natural_key
 from .rules import AcceptedIssue
+from .simulation import SIM_ID, SimSettings
 from .units import mm
 
 #: Pins, wires and labels sit on this grid (50 mil).
 GRID = mm(1.27)
 ERC_ID = "erc"
+#: Objects that every schematic has and that cannot be deleted.
+SETTINGS = (ERC_ID, SIM_ID)
+#: Category of symbols that exist only for the simulation.
+SIMULATION = "Simulation"
 
 
 class PinType(StrEnum):
@@ -70,6 +75,11 @@ class SymbolDef:
     footprints: tuple[str, ...] = ()  # suggested library footprints, best first
     power: bool = False  # names its net after its value and is not a part
     show_pins: bool = True  # draw pin numbers and names
+
+    @property
+    def virtual(self) -> bool:
+        """Whether it stands for nothing that is bought or soldered, such as a source for the simulation."""
+        return self.category == SIMULATION
 
     @property
     def body(self) -> BBox:
@@ -147,7 +157,7 @@ class ErcSettings:
     id: str = ERC_ID
 
 
-SheetObject = Symbol | Wire | Junction | Label | NoConnect | ErcSettings
+SheetObject = Symbol | Wire | Junction | Label | NoConnect | ErcSettings | SimSettings
 
 
 @dataclass
@@ -157,11 +167,18 @@ class Schematic(ObjectStore):
 
     def __post_init__(self) -> None:
         self.objects.setdefault(ERC_ID, ErcSettings())
+        self.objects.setdefault(SIM_ID, SimSettings())
 
     @property
     def erc(self) -> ErcSettings:
         settings = self.objects[ERC_ID]
         assert isinstance(settings, ErcSettings)
+        return settings
+
+    @property
+    def sim(self) -> SimSettings:
+        settings = self.objects[SIM_ID]
+        assert isinstance(settings, SimSettings)
         return settings
 
     @property
@@ -173,6 +190,11 @@ class Schematic(ObjectStore):
         """Symbols that stand for real components, ordered by reference."""
         found = [s for s in self.symbols if not s.symbol.power]
         return sorted(found, key=lambda s: (natural_key(s.ref), s.id))
+
+    @property
+    def real_parts(self) -> list[Symbol]:
+        """The parts that belong on a board, so without the sources of the simulation."""
+        return [s for s in self.parts if not s.symbol.virtual]
 
     @property
     def wires(self) -> list[Wire]:
@@ -192,11 +214,11 @@ class Schematic(ObjectStore):
 
     @property
     def empty(self) -> bool:
-        return len(self.objects) <= 1
+        return len(self.objects) <= len(SETTINGS)
 
     def _check(self, changes: Mapping[str, SheetObject | None]) -> None:
-        if ERC_ID not in self.objects:
-            raise IntegrityError("The rule settings cannot be deleted")
+        if any(key not in self.objects for key in SETTINGS):
+            raise IntegrityError("The settings of the schematic cannot be deleted")
         for key, obj in changes.items():
             if obj is None:
                 continue

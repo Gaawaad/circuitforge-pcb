@@ -43,11 +43,32 @@ Select a part to set its value and footprint in the Properties panel.
 
 The Messages panel lists what the electrical rules check found. Click a line to see the place. If a violation is intended, choose **Accept** and write down why. **Rules** sets how serious each kind is.
 
+### Simulate it (optional)
+
+A simulation needs to know the supply and where 0 V is:
+
+1. Press **P** and place a `GND` symbol on connector pin 2.
+2. Place a `+5V` symbol on connector pin 1. Pick it from the small arrow beside the button.
+3. Give the resistor the value `330` and the LED the value `red`.
+4. Press **F9**.
+
+The program calculates the circuit with ngspice and shows the result in the Simulation panel (**Ctrl+5**).
+
+- **Calculate** picks the kind of calculation. **Operating point** shows the current through the LED and the power in the resistor.
+- Press **V** and click a wire or part to see its curve.
+- The **Models** tab shows how each part is calculated. Generic parts are simplified; you can add SPICE models of the manufacturer.
+
+The example board blinks: choose **File > Open example board** and press **F9**.
+
+For a quick question, such as which resistor an LED needs or how wide a trace must be, press **Ctrl+6** for the calculators.
+
 ## 5. Go to the PCB
 
 Click the **PCB** tab above the drawing area. The parts from your schematic are there, beside the board, and thin lines show what must be connected.
 
 Drag the parts onto the board. **R** rotates and **F** moves a part to the other side.
+
+**Board > Arrange parts** suggests places for all parts, or for those you selected, and shows them before anything moves.
 
 You can return to the schematic at any time and change it. The PCB follows when you open its tab again: parts keep their place, and nets keep their traces. Names and values that you change on the PCB go back to the schematic. **Ctrl+Z** takes an update back.
 
@@ -72,6 +93,8 @@ While routing:
 - **Enter** ends the trace where it is, and **Esc** cancels it.
 
 A trace turns red where it would touch copper of another net, and it cannot be placed there. It shows a warning where it comes closer than the rules allow.
+
+**Board > Route missing connections** finds traces for what is left, and **Board > Tidy traces** looks for shorter ways.
 
 ## 7. Fill the ground
 
@@ -143,7 +166,7 @@ Projects of Proteus 8.6 and 8.13 were tested. Simulation models are not taken ov
 ## Good to know
 
 - Wires and traces attached to a part follow it when it moves. Turn this off under **Edit > Traces and wires follow moved parts**.
-- **Ctrl+1** shows the schematic and **Ctrl+2** the PCB, **Ctrl+3** the 3D view and **Ctrl+4** the assistant. The same parts stay selected.
+- **Ctrl+1** shows the schematic and **Ctrl+2** the PCB, **Ctrl+3** the 3D view, **Ctrl+4** the assistant, **Ctrl+5** the simulation and **Ctrl+6** the calculators. The same parts stay selected.
 - Drag a selection box to the right to select what is fully inside it, or to the left to select everything it touches.
 - Click the same spot again to reach an object underneath.
 - **H** highlights a net, **G** and **U** change the PCB grid and units, **M** measures on the PCB, and **F2** lists all shortcuts.

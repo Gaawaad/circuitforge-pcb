@@ -15,6 +15,15 @@ Open CASCADE Technology (the TK*.dll files, used through cascadio)
   GNU Lesser General Public License version 2.1 with an exception
   Source code: https://github.com/Open-Cascade-SAS/OCCT
 
+ngspice (in the folder ngspice, started as a program of its own)
+  Modified BSD License. Parts of it are under the GNU Lesser General Public License version 2
+  (KLU, numparam), the Mozilla Public License 2.0 (OSDI) and in the public domain (XSPICE).
+  All licence texts are in ngspice/docs/COPYING.
+  Source code: https://sourceforge.net/projects/ngspice/files/ng-spice-rework/
+  Its folder also holds the LLVM OpenMP runtime (Apache License 2.0 with LLVM exceptions),
+  libsndfile (GNU Lesser General Public License version 2.1, https://github.com/libsndfile/libsndfile)
+  and libsamplerate (BSD 2-Clause License), as separate files that may be replaced.
+
 keyring, jaraco.classes, jaraco.context, jaraco.functools, more-itertools
   MIT License  https://pypi.org/project/keyring/
 

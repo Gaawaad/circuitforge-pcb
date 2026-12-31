@@ -11,6 +11,12 @@ cascadio = Path(find_spec("cascadio").origin).parent
 step_reader = [(str(f), "cascadio") for f in cascadio.glob("_core.*") if f.suffix in (".pyd", ".so")]
 step_reader += [(str(f), "cascadio.libs") for f in (cascadio.parent / "cascadio.libs").glob("*")]
 
+# The simulator is a program of its own. packaging/get_ngspice.py puts it here.
+simulator = root / "build" / "ngspice"
+if not (simulator / "bin").is_dir():
+    raise SystemExit("Run packaging/get_ngspice.py first")
+engine = [(str("ngspice" / f.relative_to(simulator)), str(f), "DATA") for f in simulator.rglob("*") if f.is_file()]
+
 a = Analysis(
     [str(root / "packaging" / "launcher.py")],
     pathex=[str(root)],
@@ -22,6 +28,8 @@ a = Analysis(
     ],
     excludes=["tkinter", "numpy", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick"],
 )
+# Added only now, so that PyInstaller does not take the simulator's files for libraries of this program.
+a.datas += engine
 # opengl32sw.dll stays in: it draws the 3D view on computers without a usable graphics driver.
 pyz = PYZ(a.pure)
 exe = EXE(

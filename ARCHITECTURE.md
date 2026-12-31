@@ -58,6 +58,12 @@ circuitforge/
     placing.py        finds free room for a part
     sheet_edits.py    schematic edits by name, such as "connect U1.4 to VCC"
     repairs.py        repairs for reported problems, each tried and checked on a copy
+    arrange.py        places for all parts, found by simulated annealing
+    tidy.py           shorter ways for existing traces
+    calculators.py    engineering formulas with their assumptions
+    quantity.py       values such as 4k7 or 100n
+    decoupling.py     which capacitors serve which supply pin
+    simulation.py     simulation settings that are saved in the project
     effects.py        what a change does to the results of the rule checks
     library.py        built-in footprints
     project.py        file format, validation, migration, atomic saving
@@ -74,6 +80,14 @@ circuitforge/
     prompts.py        what is asked
     answers.py        the form of an answer, and its check
     proposals.py      tries proposed changes on a copy
+  sim/                no Qt imports (enforced by a test)
+    models.py         which model each part gets, and the generic models
+    library.py        reads and checks SPICE models of the user
+    sources.py        signals written as text, such as SINE(0 1 1k)
+    deck.py           turns a schematic into a circuit for ngspice
+    engine.py         finds and runs ngspice
+    raw.py            reads its result file
+    simulate.py       results by net and part name, measurements, explained failures
   ui/
     state.py          the open project, selection and options, with change signals
     base_canvas.py    view control, events and tool dispatch for both canvases
@@ -95,13 +109,17 @@ circuitforge/
     assistant.py      the conversation
     ai_settings.py    settings and background requests
     ai_dialogs.py     data view and preview of changes
+    sim_panel.py      simulation settings, results and models
+    plot.py           curves
+    calculators_window.py
+                      the calculators
     fixing.py         repairs and proposals: work beside the window, preview, applying
     import_report.py  what an import changed or left out
     recovery.py       autosave and crash recovery
   app.py              start-up, logging, unexpected-error handling
 ```
 
-Simulation does not exist yet. It will be a package beside `core` that reads the same model.
+`sim` stands beside `core`, reads the same schematic and changes nothing.
 
 ## Adding a file format
 
@@ -145,6 +163,16 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Repairs never guess.** For each rule, `repairs.py` lists ways to solve a problem. Each way is tried on a copy and both checks run again. It counts only if the problem is gone and no error is new; the way with the fewest new warnings wins. Rules without an entry need a decision by the user.
 
+**The simulator is a separate program.** ngspice runs as its own process in a temporary folder, with a time limit, and can be stopped. A crash or an endless calculation cannot harm the window. Nets and parts get neutral names in its input, so no name in a design can be read as a command. Its start file is replaced, so results do not depend on the user's own settings.
+
+**No result without a calculation.** The panel shows only what was read from ngspice's result file. A part without a model, a supply without a voltage and a circuit without ground stop the calculation with an explanation. Every simplification is listed. Results of an older state of the schematic are marked.
+
+**Model texts are not trusted.** Only `.model`, `.subckt` and the elements in them are accepted. Lines that include files or run commands are refused before ngspice sees them.
+
+**Symbols and models are different things.** `model_for` chooses the user's model, then one with the name of the part's value, then a generic one. The choice is stored as a property of the part.
+
+**Placement has a measurable goal.** `arrange` minimises the length of the connections with penalties for overlaps and the board edge. It uses a fixed seed, so the same board gives the same suggestion. Both `arrange` and `tidy` return ordinary changes that go through the same preview as repairs.
+
 **The router proposes, the rules decide.** `autoroute.py` searches on a grid, but every piece of trace is measured with the exact shapes before it is used, with the same distances the design rules check asks for.
 
 **Data leaves only on purpose.** `Connection.local` is true for loopback addresses alone. Everything else needs permission for each project, given in a window that shows the messages as they will be sent. Keys travel only in headers, are not sent over unencrypted connections or after a redirect, and are removed from error texts. The project file has no field for AI settings.
@@ -155,7 +183,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 4. Version 2 added the schematic, version 3 the design rules, and version 4 zones, output settings and printed names. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 5. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, and version 5 the simulation settings. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

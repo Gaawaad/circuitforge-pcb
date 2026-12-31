@@ -574,7 +574,9 @@ def test_the_editor_core_needs_no_ai_and_the_ai_part_needs_no_window():
     code = (
         "import sys, pkgutil, importlib, circuitforge.core as c\n"
         "[importlib.import_module(m.name) for m in pkgutil.iter_modules(c.__path__, 'circuitforge.core.')]\n"
-        "assert not [m for m in sys.modules if m.startswith('circuitforge.ai')]\n"
+        "assert not [m for m in sys.modules if m.startswith(('circuitforge.ai', 'circuitforge.sim'))]\n"
+        "import circuitforge.sim as s\n"
+        "[importlib.import_module(m.name) for m in pkgutil.iter_modules(s.__path__, 'circuitforge.sim.')]\n"
         "import circuitforge.ai as a\n"
         "[importlib.import_module(m.name) for m in pkgutil.iter_modules(a.__path__, 'circuitforge.ai.')]\n"
         "assert not [m for m in sys.modules if m.startswith(('PySide6', 'circuitforge.ui'))]\n"

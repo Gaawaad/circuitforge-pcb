@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection. An optional AI assistant can use a service of your choice.
 
-Version 2.2 covers the path from a circuit to manufacturing files: draw the schematic, check it, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic.
+Version 2.3 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -12,6 +12,10 @@ Version 2.2 covers the path from a circuit to manufacturing files: draw the sche
 
 ![The example board in 3D](docs/screenshot-3d.png)
 
+![The simulation of the example](docs/screenshot-simulation.png)
+
+![The calculators](docs/screenshot-calculators.png)
+
 ![The assistant panel with a made-up sample answer](docs/screenshot-assistant.png)
 
 *The answer in this picture is a made-up sample, not the output of a real model.*
@@ -20,7 +24,7 @@ Version 2.2 covers the path from a circuit to manufacturing files: draw the sche
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-2.2.0.exe`. The same program is also available as `CircuitForge-2.2.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-2.3.0.exe`. The same program is also available as `CircuitForge-2.3.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -31,9 +35,11 @@ pip install -e .
 python -m circuitforge
 ```
 
+The Windows program brings ngspice along. From source, install it for the simulation: `apt install ngspice`, `brew install ngspice`, or on Windows `python packaging\get_ngspice.py`. Everything else works without it.
+
 On first start, choose **Open the example board**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 2.2
+## What works in 2.3
 
 | Area | Features |
 | --- | --- |
@@ -50,6 +56,9 @@ On first start, choose **Open the example board**, or press **F1** for the [gett
 | Copper zones | Zones of any shape or over the whole board, own clearance, thermal spokes or solid joints, priorities, islands removed or kept; filled again after every edit |
 | Design rules | 30 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
 | Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on both layers, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made |
+| Simulation | Operating point, DC sweep, AC response and behaviour over time with ngspice; probes in the schematic, plots with markers, tables of voltages, currents and power; generic models for common parts or SPICE models of your own; explanations when a circuit cannot be calculated ([more](docs/simulation.md)) |
+| Calculators | Trace width, voltage drop, vias, heat, voltage divider, LED resistor, RC filter and decoupling, each with its formula, assumptions and limits; a look at the capacitors of every supply pin ([more](docs/calculators.md)) |
+| Placement and tidying | Suggested places for all or selected parts, and shorter ways for existing traces; shown with their effect on the rule checks before anything changes |
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | Mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
@@ -74,10 +83,13 @@ Press **F2** in the application for all shortcuts.
 - **The assistant can be wrong**, also when it sounds certain. It sees an extract of the design as text, not datasheets or pictures. Treat its answers as hints for an engineer.
 - The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
-- Automatic routing connects what is missing within the design rules. It does not move existing traces or parts to make room, and it does not know about current, noise or fast signals. One run stops after 45 seconds; run it again for the rest.
+- Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals. One run stops after 45 seconds; run it again for the rest.
 - The assistant can only add parts from the built-in library.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 
+- The simulation uses generic, simplified models unless you add a manufacturer's model. Results show how a circuit works in principle, not its exact limits. Traces, tolerances and noise are not part of it.
+- The calculators are first estimates with simple formulas. The trace width formula is IPC-2221, not the newer IPC-2152.
+- **Arrange parts** makes connections short and keeps the rules. It does not know about heat, noise, fast signals, the best place for a decoupling capacitor, or where a connector should face. Connectors and mounting holes stay where they are unless you select them.
 - The design rules check covers geometry only. It does not know how much current a trace carries, how hot it gets, or whether a signal arrives cleanly.
 - The checks do not cover slots, solder mask openings or castellated edges.
 - Presets repeat figures that were read from the manufacturers' pages on 2026-12-29. They are the least a process accepts and can change, so check the page before ordering.
@@ -111,6 +123,6 @@ Build the Windows program on Windows with:
 powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 ```
 
-It installs pinned versions in a private environment, runs the tests, builds the program, starts it once as a check, and writes the `.exe` and a ZIP to `dist`.
+It installs pinned versions in a private environment, downloads ngspice and checks it against a known checksum, runs the tests, builds the program, starts it once as a check, and writes the `.exe` and a ZIP to `dist`.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organised, [ROADMAP.md](ROADMAP.md) for what comes next and the acceptance checklist, and [CHANGELOG.md](CHANGELOG.md) for the history.

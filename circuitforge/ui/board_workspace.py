@@ -20,6 +20,7 @@ from ..core.rules import DesignRules
 from ..core.units import Unit
 from .base_canvas import ToolEvent
 from .canvas import BoardCanvas
+from .fixing import ARRANGED, ROUTED, TIDIED
 from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
 from .render import Renderer
 from .rules_dialog import DesignRulesDialog
@@ -135,6 +136,28 @@ class BoardWorkspace(Workspace):
         board.addAction(add("new_net", "New &net…", lambda: self._new_net(), "Ctrl+E"))
         board.addAction(add("place", "Find a &footprint…", self.focus_library, "A"))
         board.addSeparator()
+        board.addAction(
+            add(
+                "arrange",
+                "&Arrange parts…",
+                self.arrange,
+                None,
+                "arrange",
+                "Suggest places for the selected parts, or for all",
+            )
+        )
+        board.addAction(
+            add("route_missing", "Route &missing connections…", self.route_missing, None, "autoroute", "Suggest traces")
+        )
+        board.addAction(
+            add(
+                "tidy",
+                "&Tidy traces…",
+                self.tidy,
+                tip="Suggest shorter ways for existing traces, of the selected net or of all",
+            )
+        )
+        board.addSeparator()
         board.addAction(add("drc", "&Check design rules", self.check, "F7", "drc", "Check the whole board"))
         live = add(
             "drc_live",
@@ -158,6 +181,9 @@ class BoardWorkspace(Workspace):
         tools = QToolBar("PCB tools", objectName="toolbar_pcb")
         for key in TOOLS:
             tools.addAction(self.window.actions_[f"tool_{key}"])
+        tools.addSeparator()
+        for key in ("arrange", "route_missing"):
+            tools.addAction(self.window.actions_[key])
         tools.addSeparator()
         for key in ("drc", "drc_rules", "update_pcb"):
             tools.addAction(self.window.actions_[key])
@@ -312,6 +338,24 @@ class BoardWorkspace(Workspace):
             return
         self.canvas.set_tool(TOOLS[key](self.canvas))
         self.canvas.setFocus()
+
+    def arrange(self) -> None:
+        """Suggest places for the selected parts, or for all when fewer than two are selected."""
+        refs = [c.ref for c in self.state.selected(Component)]
+        target = ", ".join(refs) if len(refs) > 1 else "all"
+        self.canvas.tool.cancel()
+        self.window.fixer.ask("arrange_parts", target, ARRANGED, "Looking for a good arrangement…")
+
+    def route_missing(self) -> None:
+        self.canvas.tool.cancel()
+        self.window.fixer.ask("route_net", "all", ROUTED, "Looking for routes…")
+
+    def tidy(self) -> None:
+        """Suggest better traces for the net of the selected copper, or for all nets."""
+        nets = {o.net for o in self.state.selected_copper() if o.net}
+        target = self.state.board.net_name(nets.pop()) if len(nets) == 1 else "all"
+        self.canvas.tool.cancel()
+        self.window.fixer.ask("tidy_traces", target, TIDIED, "Looking for shorter ways…")
 
     def set_layer(self, layer: Layer) -> None:
         if layer is self.state.active_layer:

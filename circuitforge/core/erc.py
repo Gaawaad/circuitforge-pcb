@@ -221,7 +221,8 @@ def _parts(sch: Schematic, library: dict[str, FootprintDef]) -> Iterable[Issue]:
             yield _issue("not-annotated", f"{part.ref or part.symbol.name} has no number yet", [part.id], part.position)
         else:
             by_ref[part.ref.casefold()].append(part)
-        yield from _footprint(part, library)
+        if not part.symbol.virtual:
+            yield from _footprint(part, library)
     for same in by_ref.values():
         if len(same) > 1:
             yield _issue(

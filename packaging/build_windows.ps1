@@ -16,6 +16,8 @@ if (-not (Test-Path "$venv\Scripts\python.exe")) { Run $Python @("-m", "venv", $
 $py = "$venv\Scripts\python.exe"
 Run $py @("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "packaging\requirements-windows.txt")
 
+Run $py @("packaging\get_ngspice.py")
+
 if (-not $SkipTests) {
     Run $py @("-m", "pytest", "-q")
     # Again with the real Windows display and fonts, which the first run does without.

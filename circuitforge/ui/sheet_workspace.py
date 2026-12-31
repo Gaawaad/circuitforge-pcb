@@ -21,7 +21,7 @@ from .sheet_canvas import SheetCanvas
 from .sheet_dialogs import RulesDialog, UpdateDialog
 from .sheet_panels import ErcPanel, SheetExplorer, SheetProperties, SymbolLibrary
 from .sheet_render import SheetRenderer
-from .sheet_tools import JunctionTool, LabelTool, NoConnectTool, SheetSelectTool, SymbolTool, WireTool
+from .sheet_tools import JunctionTool, LabelTool, NoConnectTool, ProbeTool, SheetSelectTool, SymbolTool, WireTool
 from .tools import Tool
 from .widgets import plural
 from .workspace import Workspace
@@ -34,6 +34,7 @@ SHEET_TOOLS: dict[str, type[Tool]] = {
     "wire": WireTool,
     "junction": JunctionTool,
     "no_connect": NoConnectTool,
+    "probe": ProbeTool,
 }
 
 
@@ -91,6 +92,9 @@ class SheetWorkspace(Workspace):
             action.setCheckable(True)
             self.tool_group.addAction(action)
             menu.addAction(action)
+        probe = add("sheet_probe", "Simulation &probe", self.probe, "V", "probe", "Pick voltages and currents to plot")
+        probe.setCheckable(True)
+        self.tool_group.addAction(probe)
         menu.addSeparator()
         menu.addAction(add("sheet_symbol", "Find a s&ymbol…", self.focus_library, "A", "symbol"))
         self.power_menu = menu.addMenu("&Power symbol")
@@ -121,6 +125,18 @@ class SheetWorkspace(Workspace):
             )
         )
         menu.addAction(add("sheet_renumber", "Number all parts again", lambda: self.annotate(True)))
+        menu.addSeparator()
+        menu.addAction(probe)
+        menu.addAction(
+            add(
+                "sheet_run",
+                "Run the &simulation",
+                self.window.run_simulation,
+                "F9",
+                "run",
+                "Calculate the circuit with ngspice",
+            )
+        )
         menu.addSeparator()
         menu.addAction(add("sheet_rules", "Electrical &rules…", self.edit_rules, None, "rules"))
         menu.addSeparator()
@@ -169,6 +185,9 @@ class SheetWorkspace(Workspace):
         for key in ("wire", "label", "junction", "no_connect"):
             bar.addAction(actions[f"sheet_{key}"])
         bar.addSeparator()
+        for key in ("sheet_probe", "sheet_run"):
+            bar.addAction(actions[key])
+        bar.addSeparator()
         for key in ("sheet_annotate", "sheet_rules", "update_pcb"):
             bar.addAction(actions[key])
         update = bar.widgetForAction(actions["update_pcb"])
@@ -194,6 +213,10 @@ class SheetWorkspace(Workspace):
         else:
             self.canvas.set_tool(SHEET_TOOLS[key](self.canvas))
         self.canvas.setFocus()
+
+    def probe(self) -> None:
+        self.window.show_simulation()
+        self.use_tool("probe")
 
     def _label_tool(self) -> None:
         text = self.canvas.ask_text("Net label", "Net name:", "")

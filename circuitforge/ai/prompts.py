@@ -66,6 +66,9 @@ apart from each other, using their size.
   - rotate_part: target is a part, rotation the new angle in degrees.
   - set_trace_width: target is a net, width in mm. It applies to all of its traces.
   - add_zone: target is a net, value the layer, top or bottom.
+  - arrange_parts: target is "all" or parts such as "R1, C3". The program looks for places with short connections, \
+puts decoupling capacitors next to supply pins and draws the traces again. Prefer it to many move_part actions.
+  - tidy_traces: target is a net, or "all". The program draws existing traces again where that makes them shorter.
 """
 
 _TASKS = {

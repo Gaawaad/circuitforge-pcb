@@ -91,7 +91,7 @@ def test_symbol_is_sound(symbol):
     positions = [(p.x, p.y) for p in symbol.pins]
     assert len(set(positions)) == len(positions)
     assert all(x % GRID == 0 and y % GRID == 0 for x, y in positions), "pins must be on the grid"
-    if symbol.power:
+    if symbol.power or symbol.virtual:
         return
     assert symbol.footprints, "every part needs a footprint to choose"
     part = Symbol("s", "X1", "", symbol, (0, 0))
@@ -206,7 +206,7 @@ def test_example_survives_moves_of_every_part():
                 sch, lambda t, k=part.id, d=(dx, dy): sheet_ops.move(t, [k], *(v * GRID for v in d)), part.id, before
             )
     # Moving everything at once only shifts the drawing.
-    everything = [k for k in sch.objects if k != "erc"]
+    everything = [k for k in sch.objects if k not in ("erc", "sim")]
     moved = Schematic(dict(sch.objects))
     changes = sheet_ops.move(moved, everything, 10 * GRID, 0)
     assert set(changes) == set(everything)
@@ -264,7 +264,7 @@ def test_random_sheet_edits_undo_and_save():
     states = [dict(doc.design.objects)]
     for _ in range(120):
         sch = doc.design
-        ids = rng.sample([k for k in sch.objects if k != "erc"], rng.randint(1, 4))
+        ids = rng.sample([k for k in sch.objects if k not in ("erc", "sim")], rng.randint(1, 4))
         action = rng.randrange(6)
         if action == 0:
             changes = sheet_ops.move(sch, ids, rng.randrange(-4, 5) * GRID, rng.randrange(-4, 5) * GRID)

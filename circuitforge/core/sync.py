@@ -71,7 +71,7 @@ def plan_board_update(
     library = builtin_library() if library is None else library
     netlist = netlist or build_netlist(sch)
     known = board.footprints
-    parts = sch.parts
+    parts = sch.real_parts
     footprints: dict[str, FootprintDef] = {}
     seen: dict[str, Symbol] = {}
     for part in parts:

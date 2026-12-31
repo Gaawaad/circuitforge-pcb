@@ -87,7 +87,7 @@ Acceptance: a user can fill ground zones, check the board, look at it in 3D, and
 | Board boundary and collision checks | Done, using the box around a model | `test_colliding_parts`, `test_parts_past_the_edge_and_too_tall` |
 | A board made from the files | Open | |
 
-## Version 2.0: AI assistant (this version)
+## Version 2.0: AI assistant
 
 Acceptance: a user can connect a service, see what is sent, ask for an explanation or a review, preview a proposed change, apply it and undo it. Without a service, everything else works as before.
 
@@ -130,21 +130,40 @@ Asked for by the user on 2026-12-31: "the AI assistant recommends but not solves
 | Proposals that fail are corrected once | Done | `test_unusable_changes_are_sent_back_once` |
 | Small limits of free plans | Done | `test_the_limits_of_a_service_are_kept`, `test_a_short_pause_of_the_service_is_waited_for` |
 
+## Version 2.3: calculators and simulation (this version)
+
+Acceptance: a user can calculate a circuit with ngspice, see curves and values at probes, understand a failure, use the calculators, and accept or refuse a suggested placement. Nothing in it needs AI or a connection.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Operating point, DC sweep, AC response, over time | Done | `test_divider`, `test_sweep_is_a_straight_line_both_ways`, `test_filter_has_its_corner_where_the_formula_says`, `test_capacitor_charges_after_the_time_constant` |
+| The example circuit agrees with the 555 formula | Done | `test_the_example_against_the_555_formula`, `test_the_timer_model_runs_with_other_parts` |
+| Probes, plots, settings, export of values | Done | `test_probes_are_picked_on_the_schematic`, `test_the_plot_zooms_and_measures`, `test_settings_are_edited_and_undone`, `test_values_picture_and_report` |
+| Models apart from symbols, choice of a model, SPICE models of the user | Done | `test_semiconductors_and_regulators`, `test_a_subcircuit_of_the_user`, `test_a_missing_model_is_said_and_can_be_added` |
+| No made-up results: what is missing stops the calculation | Done | `test_what_is_missing_is_said`, `test_damaged_results_are_refused`, `test_results_tell_when_they_are_old` |
+| Failures explained with the names of the design | Done | `test_failures_are_explained_with_the_names_of_the_design`, `test_an_oscillator_has_no_steady_state` |
+| Model texts cannot run commands or read files | Done | `test_model_texts_that_could_do_more_than_describe_a_part_are_refused`, `test_names_of_the_design_never_reach_the_simulator` |
+| ngspice inside the Windows program | Done | The start-up check of the Windows build simulates the example |
+| Calculators for trace width, voltage drop, vias, heat, divider, LED, RC filter, decoupling, with formulas and assumptions | Done | `tests/test_calculators.py`, `test_calculators_answer_while_typing` |
+| Placement suggestions for a whole board | Done | `test_a_better_arrangement_that_passes_the_checks`, `test_arrange_parts_from_the_menu` |
+| Tidying of existing traces | Done | `test_tidied_traces_are_shorter_and_as_wide`, `test_tidy_traces_and_nothing_to_do` |
+| Models of real parts from manufacturers in the library | Open, because their licences seldom allow passing them on | |
+
 ## Later versions
 
 | Version | Scope |
 | --- | --- |
 | 2.1 | Done: open Proteus 8 projects |
 | 2.2 | Done: repairs of reported problems, routing of missing connections, an assistant that wires and adds parts |
-| 2.3 (next) | Engineering calculators, and simulation with ngspice |
-| 2.4 (proposed) | Open other projects, part 2: recognise files by their content, import KiCad projects, read Gerber and drill files |
+| 2.3 | Done: engineering calculators, simulation with ngspice, placement suggestions for a whole board, tidying of traces |
+| 2.4 (proposed, next) | Open other projects, part 2: recognise files by their content, import KiCad projects, read Gerber and drill files |
 | 2.5 (proposed) | Open other projects, part 3: Altium |
 | 2.6 (proposed) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
 | 2.7 (proposed) | Assistant as an agent: work through a task in several steps, and learn from corrections |
 | 3.0 | Multilayer boards, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
-The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open: they do not depend on 2.3, except that the agent is more useful once it has calculators and simulation as tools.
+The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open. The agent can use the calculators and the simulation of 2.3 as tools.
 
 ### Notes for 2.4 and 2.5: files of other programs
 

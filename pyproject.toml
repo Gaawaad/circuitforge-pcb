@@ -37,7 +37,7 @@ ignore = ["E501", "RUF007", "RUF001", "RUF002", "RUF003", "SIM105", "SIM108"]
 "circuitforge/core/repairs.py" = ["B023"]  # each way is tried before the next one is made
 
 [tool.mypy]
-packages = ["circuitforge.core", "circuitforge.ai"]
+packages = ["circuitforge.core", "circuitforge.ai", "circuitforge.sim"]
 check_untyped_defs = true
 
 [tool.setuptools.package-data]

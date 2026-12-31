@@ -8,6 +8,7 @@ used is embedded once, so a project never depends on the installed library.
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 from collections.abc import Callable, Collection, Sequence
@@ -66,10 +67,11 @@ from .schematic import (
     SymbolShape,
     Wire,
 )
+from .simulation import Analysis, Probe, SimSettings
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 4
+FORMAT_VERSION = 5
 SUFFIX = ".cforge"
 
 
@@ -139,8 +141,35 @@ def _add_zones(raw: dict[str, Any]) -> dict[str, Any]:
     return {**raw, "board": {**board, "components": components, "zones": [], "output": output}}
 
 
+def _add_simulation(raw: dict[str, Any]) -> dict[str, Any]:
+    """4 to 5: schematics gain simulation settings."""
+    simulation = {
+        "analysis": "tran",
+        "duration": 0.01,
+        "step": 0.0,
+        "power_on": True,
+        "source": "",
+        "dc_start": 0.0,
+        "dc_stop": 5.0,
+        "dc_step": 0.05,
+        "ac_start": 10.0,
+        "ac_stop": 1e6,
+        "ac_points": 20,
+        "temperature": 27.0,
+        "supplies": {},
+        "probes": [],
+        "models": "",
+    }
+    return {**raw, "schematic": {**raw["schematic"], "simulation": simulation}}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
-MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _add_schematic, 2: _add_rules, 3: _add_zones}
+MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    1: _add_schematic,
+    2: _add_rules,
+    3: _add_zones,
+    4: _add_simulation,
+}
 
 
 class ProjectError(Exception):
@@ -251,6 +280,11 @@ def _zone_out(zone: Zone) -> dict[str, Any]:
     return {**asdict(zone), "points": [list(p) for p in zone.points]}
 
 
+def _simulation_out(sim: SimSettings) -> dict[str, Any]:
+    raw = {f.name: getattr(sim, f.name) for f in fields(SimSettings) if f.name != "id"}
+    return {**raw, "supplies": dict(sim.supplies), "probes": [asdict(p) for p in sim.probes]}
+
+
 def _schematic_out(sch: Schematic) -> dict[str, Any]:
     symbols: dict[str, SymbolDef] = {}
     parts = []
@@ -291,6 +325,7 @@ def _schematic_out(sch: Schematic) -> dict[str, Any]:
             "severities": dict(sch.erc.severities),
             "exceptions": [{"key": e.key, "text": e.text, "reason": e.reason} for e in sch.erc.exceptions],
         },
+        "simulation": _simulation_out(sch.sim),
     }
 
 
@@ -620,6 +655,39 @@ def _zone_in(raw: dict[str, Any]) -> Zone:
     )
 
 
+def _real(value: Any, what: str, low: float = -1e12) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ProjectError(f"The file is damaged: {what} is {value!r}")
+    if not low <= value <= 1e12:
+        raise ProjectError(f"The file is damaged: {what} is {value!r}")
+    return float(value)
+
+
+def _simulation_in(raw: dict[str, Any]) -> SimSettings:
+    what = "a simulation setting"
+    probes = tuple(
+        Probe(_choice(p["kind"], ("v", "i"), "a probe"), _str(p["symbol"], "a probe"), _str(p["pin"], "a probe"))
+        for p in raw["probes"]
+    )
+    return SimSettings(
+        analysis=Analysis(raw["analysis"]),
+        duration=_real(raw["duration"], what, 0),
+        step=_real(raw["step"], what, 0),
+        power_on=_bool(raw["power_on"], what),
+        source=_str(raw["source"], what),
+        dc_start=_real(raw["dc_start"], what),
+        dc_stop=_real(raw["dc_stop"], what),
+        dc_step=_real(raw["dc_step"], what),
+        ac_start=_real(raw["ac_start"], what, 0),
+        ac_stop=_real(raw["ac_stop"], what, 0),
+        ac_points=_int(raw["ac_points"], what, 1),
+        temperature=_real(raw["temperature"], what, -273.15),
+        supplies=tuple((name, None if v is None else _real(v, "a supply")) for name, v in raw["supplies"].items()),
+        probes=probes,
+        models=_str(raw["models"], what),
+    )
+
+
 def _schematic_in(raw: dict[str, Any]) -> Schematic:
     symbols = {key: _symbol_in(key, s) for key, s in raw["symbols"].items()}
     objects: list[SheetObject] = []
@@ -666,6 +734,7 @@ def _schematic_in(raw: dict[str, Any]) -> Schematic:
         for e in erc["exceptions"]
     )
     objects.append(ErcSettings(severities, exceptions))
+    objects.append(_simulation_in(raw["simulation"]))
     _no_duplicates(objects)
     sch = Schematic()
     sch.apply({o.id: o for o in objects})

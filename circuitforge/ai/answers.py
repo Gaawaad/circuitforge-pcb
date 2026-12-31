@@ -26,6 +26,8 @@ ACTIONS = (
     "set_footprint",
     "set_trace_width",
     "add_zone",
+    "arrange_parts",
+    "tidy_traces",
 )
 MOST = 25  # findings or changes in one answer
 

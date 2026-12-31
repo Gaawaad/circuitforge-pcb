@@ -7,10 +7,11 @@ named after a real device (NE555, LM358) use its published pinout.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from functools import cache
 
 from .library import builtin_library
-from .schematic import PinDef, PinType, SymbolDef, SymbolShape
+from .schematic import SIMULATION, PinDef, PinType, SymbolDef, SymbolShape
 from .units import mm
 
 P = PinType
@@ -374,6 +375,22 @@ def _build() -> list[SymbolDef]:
                 _footprints(*names),
             )
         )
+    # Sources exist only for the simulation. They have no footprint and never reach the board.
+    for name, text, value, inside in (
+        ("Source_Voltage", "Voltage source for the simulation, pin 1 positive", "5V", _circle(0, 0, 2)),
+        (
+            "Source_Current",
+            "Current source for the simulation, drives its current out of pin 1",
+            "1mA",
+            _circle(0, 0, 2),
+        ),
+    ):
+        marks = [_line((-1.4, 0), (-0.6, 0)), _line((-1, -0.4), (-1, 0.4)), _line((0.6, 0), (1.4, 0))]
+        if name == "Source_Current":
+            marks = [_line((1.2, 0), (-1.2, 0)), _line((-0.5, 0.6), (-1.2, 0), (-0.5, -0.6))]
+        prefix = "V" if name == "Source_Voltage" else "I"
+        drawn = _two_pin(name, SIMULATION, text, prefix, [inside, *marks], (), ("+", "-"))
+        lib.append(replace(drawn, value=value))
     return lib
 
 
