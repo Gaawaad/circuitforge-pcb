@@ -21,6 +21,7 @@ from ..core.drc_rules import RULES as BOARD_RULES
 from ..core.erc import RULES as SHEET_RULES
 from ..core.erc import run_erc
 from ..core.geometry import Point, bbox_of, dist
+from ..core.library import builtin_library
 from ..core.model import Board, Component, Net, Trace, Via, Zone, natural_key
 from ..core.netlist import Netlist, build_netlist
 from ..core.rules import LIMIT_LABELS, NET_LIMITS
@@ -57,7 +58,7 @@ class Design:
         if self.netlist is None:
             self.netlist = build_netlist(self.schematic)
         if self.erc is None:
-            self.erc = run_erc(self.schematic, self.netlist)
+            self.erc = run_erc(self.schematic, self.netlist, self.board.footprints | builtin_library())
         return self
 
 

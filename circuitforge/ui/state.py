@@ -58,6 +58,7 @@ class AppState(QObject):
         self.project = Project()
         self.doc = Document(self.project.board)
         self.sheet = SheetState(self.project.schematic, self.message)
+        self.sheet.placed_footprints = lambda: self.board.footprints
         self.path: Path | None = None
         self.display_name = "Untitled"
         self.conn = Connectivity()

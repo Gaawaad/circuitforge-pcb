@@ -486,6 +486,7 @@ def test_every_schematic_action_runs(sh, monkeypatch):
         sh.click(30, 30)
         sh.canvas.grab()
     skip = {"new", "open", "save", "save_as", "quit", "guide", "shortcuts", "about", "example"}
+    skip.add("import")
     for name, action in sh.w.actions_.items():
         if name not in skip and action.isEnabled():
             sh.sheet.select({sh.design.parts[0].id} if sh.design.parts else ())

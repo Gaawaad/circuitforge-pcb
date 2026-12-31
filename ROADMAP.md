@@ -105,31 +105,43 @@ Acceptance: a user can connect a service, see what is sent, ask for an explanati
 | Answers checked against a schema | Done | `test_answers_in_the_wrong_form_are_refused`, `test_text_from_a_model_stays_text` |
 | Preview, approval, undo, checks after changes | Done | `test_a_plan_leaves_the_design_alone_and_reports_the_effect`, `test_a_preview_shows_new_problems` |
 
+## Version 2.1: Proteus projects
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Open a Proteus project as a new project, original untouched | Done | `test_a_proteus_file_opens_as_a_new_unsaved_project`, `test_the_original_file_is_not_changed` |
+| Same connections as in Proteus | Done | `test_every_turn_and_mirror_puts_the_pins_on_the_wires`, `test_wires_that_only_touch_stay_apart`; compared for 79 real projects outside this repository |
+| Schematic and PCB belong together | Done | `test_board_and_schematic_belong_together` |
+| Report of what was changed or left out | Done | `test_what_cannot_be_kept_is_reported` |
+| Damaged files do no harm | Done | `test_damaged_files_never_do_more_than_fail_politely`, `test_open_accepts_a_proteus_file_and_a_bad_one_changes_nothing` |
+| Versions other than 8.6 and 8.13 | Open | |
+
 ## Later versions
 
 | Version | Scope |
 | --- | --- |
-| 2.1 (next) | Engineering calculators, placement proposals, assisted routing |
-| 2.2 | Simulation with ngspice |
-| 2.3 (proposed) | Open other projects, part 1: recognise files by their content, import Proteus and KiCad projects, read Gerber and drill files |
-| 2.4 (proposed) | Open other projects, part 2: Altium |
-| 2.5 (proposed) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
-| 2.6 (proposed) | Assistant as an agent: work through a task in several steps, and learn from corrections |
+| 2.1 | Done: open Proteus 8 projects |
+| 2.2 (next) | Engineering calculators, placement proposals, assisted routing |
+| 2.3 | Simulation with ngspice |
+| 2.4 (proposed) | Open other projects, part 2: recognise files by their content, import KiCad projects, read Gerber and drill files |
+| 2.5 (proposed) | Open other projects, part 3: Altium |
+| 2.6 (proposed) | Circuits from documents: read datasheets, PDF files, pictures of circuits and notes, and draft a schematic from them |
+| 2.7 (proposed) | Assistant as an agent: work through a task in several steps, and learn from corrections |
 | 3.0 | Multilayer boards, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
-The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open: they do not depend on 2.1 or 2.2, except that the agent is more useful once it has calculators and simulation as tools.
+The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open: they do not depend on 2.2 or 2.3, except that the agent is more useful once it has calculators and simulation as tools.
 
-### Notes for 2.3 and 2.4: files of other programs
+### Notes for 2.4 and 2.5: files of other programs
 
-The user has projects in Proteus, Altium Designer and KiCad, so these come first. [docs/file-formats.md](docs/file-formats.md) holds the full list of formats, with what can be expected of each.
+The user has projects in Proteus, Altium Designer and KiCad, so these come first. Proteus was done first, as the user asked. [docs/file-formats.md](docs/file-formats.md) holds the full list of formats, with what can be expected of each.
 
 - **Recognising** looks at the content, not only at the name. `.brd`, `.sch`, `.pcb`, `.prj` and `.lib` are used by many programs.
 - **Importing** creates a new CircuitForge project and a report of everything that was changed, simplified or left out. The original file is never written to.
 - **Gerber and drill files** (CircuitForge writes them since 1.3) open as a picture of each layer to compare with the design. They hold shapes, not parts, so a board rebuilt from them is a guess and is marked as one.
 - Boards with more than two copper layers can be shown but not edited before 3.0.
 
-### Notes for 2.5 and 2.6: documents and an agent
+### Notes for 2.6 and 2.7: documents and an agent
 
 > we need ability to read and understand the documents and images and the notes and implement the circuits
 

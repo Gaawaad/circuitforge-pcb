@@ -70,7 +70,7 @@ def plan_board_update(
 
     library = builtin_library() if library is None else library
     netlist = netlist or build_netlist(sch)
-    known = {c.footprint.name: c.footprint for c in board.components}
+    known = board.footprints
     parts = sch.parts
     footprints: dict[str, FootprintDef] = {}
     seen: dict[str, Symbol] = {}

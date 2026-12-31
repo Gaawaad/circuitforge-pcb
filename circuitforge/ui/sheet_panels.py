@@ -269,7 +269,7 @@ class SheetProperties(FormPanel):
         options: dict[str, object] = {"(none)": None}
         options.update((name, name) for name in symbol.footprints)
         fits = set(symbol.footprints)
-        for name, footprint in builtin_library().items():
+        for name, footprint in self.sheet.library().items():
             if name not in fits and not pin_map_problems(parts[0], footprint):
                 options[name] = name
         fits = {str(v) for v in options.values() if v}
@@ -290,7 +290,7 @@ class SheetProperties(FormPanel):
         combo.setMinimumContentsLength(10)
 
     def _pins(self, part: Symbol) -> None:
-        footprint = builtin_library().get(part.footprint or "")
+        footprint = self.sheet.library().get(part.footprint or "")
         table = self._table(len(part.symbol.pins), ["Pin", "Name", "Pad", "Net"], 3)
         table.setObjectName("Pins")
         if not any(p.name for p in part.symbol.pins):

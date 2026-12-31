@@ -568,6 +568,7 @@ def test_every_tool_and_menu_action_runs(ui, monkeypatch):
         ui.canvas.grab()
         ui.canvas.escape()
     skip = {"new", "open", "save", "save_as", "quit", "new_net", "guide", "shortcuts", "about", "example"}
+    skip.add("import")
     ui.w.pcb.use_tool("select")
     for name, action in ui.w.actions_.items():
         if name not in skip:

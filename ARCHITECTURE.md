@@ -57,6 +57,10 @@ circuitforge/
     library.py        built-in footprints
     project.py        file format, validation, migration, atomic saving
     example.py        the example project
+    importers.py      the list of programs whose projects can be opened
+    imported.py       result and report of an import
+    proteus.py        reads Proteus 8 files (docs/proteus-format.md)
+    proteus_import.py turns them into a project
   ai/                 no Qt imports, and core does not import it (enforced by a test)
     http.py           a small HTTP client that tests can replace
     providers.py      Groq, Gemini, NVIDIA and Ollama behind one interface
@@ -86,11 +90,16 @@ circuitforge/
     assistant.py      the conversation
     ai_settings.py    settings and background requests
     ai_dialogs.py     data view and preview of changes
+    import_report.py  what an import changed or left out
     recovery.py       autosave and crash recovery
   app.py              start-up, logging, unexpected-error handling
 ```
 
 Simulation does not exist yet. It will be a package beside `core` that reads the same model.
+
+## Adding a file format
+
+An import is a function from a path to an `Imported`: a new project, the name of the program, and notes about everything that was changed or left out. Add it to `IMPORTERS` in `core/importers.py` with a function that recognises the content of the file. The menu, the file dialogs, the command line and the report need no change. An import only reads the original file, and a damaged file raises `ProjectError`. Tests make their own files; projects of real people do not belong in this repository.
 
 ## Rules the code relies on
 

@@ -415,6 +415,11 @@ class Board(ObjectStore):
         return [o for o in self.objects.values() if isinstance(o, Component)]
 
     @property
+    def footprints(self) -> dict[str, FootprintDef]:
+        """Footprints of the parts on the board, by name."""
+        return {c.footprint.name: c.footprint for c in self.components}
+
+    @property
     def traces(self) -> list[Trace]:
         return [o for o in self.objects.values() if isinstance(o, Trace)]
 
