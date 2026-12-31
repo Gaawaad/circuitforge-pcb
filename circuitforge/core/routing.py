@@ -10,8 +10,8 @@ from .connectivity import CopperItem, copper_items
 from .geometry import Point, Shape, bbox_overlap
 from .model import Board, Layer, PadKind
 
-#: Rounding to whole nanometres can make a gap this much too small.
-TOLERANCE = 10
+#: Rounding, and arcs drawn as short lines, can make a gap this much too small: half a micrometre.
+TOLERANCE = 500
 
 
 class CornerMode(StrEnum):

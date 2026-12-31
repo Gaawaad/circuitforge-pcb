@@ -309,7 +309,7 @@ def pin_numbers(text: str) -> list[str]:
 # -- drawings -------------------------------------------------------------------------------
 
 #: How far a line may leave the curve it stands for.
-_CURVE = 5_000
+_CURVE = 500
 
 
 def arc_points(start: Point, mid: Point, end: Point) -> list[Point]:
