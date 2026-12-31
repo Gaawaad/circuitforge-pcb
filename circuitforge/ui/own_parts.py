@@ -70,7 +70,7 @@ class OwnParts:
                 "find_parts",
                 "Find &parts…",
                 self.window.find_parts,
-                "Ctrl+Shift+P",
+                "Ctrl+L",
                 tip="Search thousands of parts with symbol, footprint and 3D model",
             )
         )

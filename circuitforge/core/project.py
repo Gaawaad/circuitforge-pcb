@@ -26,6 +26,7 @@ from .model import (
     BoardInfo,
     BoardObject,
     Component,
+    Cutout,
     FootprintDef,
     IntegrityError,
     Islands,
@@ -73,7 +74,7 @@ from .simulation import Analysis, Probe, SimSettings
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 8
+FORMAT_VERSION = 9
 SUFFIX = ".cforge"
 
 
@@ -186,6 +187,13 @@ def _add_inner_layers(raw: dict[str, Any]) -> dict[str, Any]:
     return {**raw, "board": {**raw["board"], "inner_layers": []}}
 
 
+def _add_cutouts(raw: dict[str, Any]) -> dict[str, Any]:
+    """8 to 9: corners of the board outline can be round, and boards gain cut-outs."""
+    points = raw["board"]["outline"]
+    outline = None if points is None else {"corners": points, "radii": []}
+    return {**raw, "board": {**raw["board"], "outline": outline, "cutouts": []}}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     1: _add_schematic,
@@ -195,6 +203,7 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     5: _add_pad_shapes,
     6: _add_length_groups,
     7: _add_inner_layers,
+    8: _add_cutouts,
 }
 
 
@@ -310,6 +319,10 @@ def _model_out(m: ModelRef) -> dict[str, Any]:
         "scale": m.scale,
         "extent": None if m.extent is None else list(m.extent),
     }
+
+
+def _edge_out(shape: Outline | Cutout) -> dict[str, Any]:
+    return {"corners": [list(p) for p in shape.corners], "radii": list(shape.radii)}
 
 
 def _zone_out(zone: Zone) -> dict[str, Any]:
@@ -439,7 +452,8 @@ def to_dict(project: Project) -> dict[str, Any]:
         "board": {
             "info": {"title": info.title, "revision": info.revision, "author": info.author},
             "inner_layers": list(board.stack.inner),
-            "outline": [list(p) for p in outline.points] if outline else None,
+            "outline": _edge_out(outline) if outline else None,
+            "cutouts": [{"id": c.id, **_edge_out(c)} for c in sorted(board.cutouts, key=lambda c: c.id)],
             "rules": _rules_out(board.rules),
             "output": _output_out(board.output),
             "nets": nets,
@@ -854,6 +868,16 @@ def from_dict(raw: Any) -> Project:
         raise ProjectError(f"The file is damaged: {exc}") from exc
 
 
+def _edge_in(raw: dict[str, Any], what: str) -> tuple[tuple[tuple[int, int], ...], tuple[int, ...]]:
+    corners = tuple(_point(p, what) for p in raw["corners"])
+    radii = tuple(_int(r, what, 0) for r in raw["radii"])
+    if len(corners) < 3:
+        raise ProjectError(f"The file is damaged: {what} has fewer than three corners")
+    if radii and len(radii) != len(corners):
+        raise ProjectError(f"The file is damaged: {what} has corners without a radius")
+    return corners, radii
+
+
 def _read(raw: dict[str, Any]) -> Project:
     data = raw["board"]
     footprints = {key: _footprint_in(key, fp) for key, fp in data["footprints"].items()}
@@ -867,10 +891,8 @@ def _read(raw: dict[str, Any]) -> Project:
     objects.append(_output_in(data["output"]))
     objects += [_zone_in(z) for z in data["zones"]]
     if data["outline"] is not None:
-        outline = Outline(tuple(_point(p, "the board outline") for p in data["outline"]))
-        if len(outline.points) < 3:
-            raise ProjectError("The file is damaged: the board outline has fewer than three corners")
-        objects.append(outline)
+        objects.append(Outline(*_edge_in(data["outline"], "the board outline")))
+    objects += [Cutout(_str(c["id"], "a cut-out"), *_edge_in(c, "a cut-out")) for c in data["cutouts"]]
     for n in data["nets"]:
         net_class = None if n["class"] is None else _str(n["class"], "a net class")
         limits = _net_limits_in(n["limits"], "a net")

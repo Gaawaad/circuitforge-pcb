@@ -51,6 +51,14 @@ def test_all_sheets_and_units_of_the_schematic_are_joined(opened):
     round_trip(opened)
 
 
+def test_cutouts_come_along(tmp_path):
+    drawn = '(gr_circle (center 130 122) (end 133 122) (stroke (width 0.1)) (layer "Edge.Cuts"))'
+    drawn += ' (gr_rect (start 104 120) (end 112 124) (stroke (width 0.1)) (layer "Edge.Cuts"))'
+    board = kicad_import.load(kf.project(tmp_path / "demo", pcb=kf.board(drawn))).project.board
+    assert sorted(c.is_circle for c in board.cutouts) == [False, True]
+    assert sorted(r for r in board.outline.radius_list if r) == pytest.approx([mm(2)] * 2, abs=2_000)
+
+
 def test_the_board_keeps_its_places_sides_and_copper(opened):
     board = opened.project.board
     x0, y0, x1, y1 = bbox_of(board.outline.points)

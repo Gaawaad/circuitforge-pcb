@@ -174,11 +174,22 @@ The assistant can be wrong. The rule checks are exact; its opinions are not.
 
 ## Working without a schematic
 
-You can also build a board directly. On the **PCB** tab, place footprints from the Library panel, press **C** and click two pads that belong together. The Nets panel renames nets. Press **B** or **P** to draw a rectangular or free board outline.
+You can also build a board directly. On the **PCB** tab, place footprints from the Library panel, press **C** and click two pads that belong together. The Nets panel renames nets.
+
+## Change the shape of the board
+
+**Board > Board edge and cut-outs** holds everything for this. Two buttons in the toolbar do the same.
+
+- **Board size and corners** takes the width, the height and the corner radius as numbers. **Fit around the parts** finds a size that leaves 5 mm around everything.
+- To draw the edge, press **B** for a rectangle or **P** for any shape. There is a round board too.
+- To change it, click the edge. Drag a square handle to move a corner or a side. Drag a round handle to round all corners, or hold **Shift** for one corner. The Properties panel shows the same as numbers.
+- Right-click a side to add a corner, or a corner to round or remove it.
+
+A cut-out is a place without board, such as a window for a display or a slot. Press **Shift+B** for a rectangle, or choose a round cut-out, a slot or any shape from the menu. Copper zones and automatic traces keep away from it. Drag a cut-out by its inside to move it, and press **Delete** to remove it.
 
 ## Draw your own parts
 
-The Library panel shows the basic parts. For everything else choose **Library > Find parts** (**Ctrl+Shift+P**) and type a name or a purpose, such as `lm358` or `buck converter`. Pick the footprint you want, look at the part, and choose **Place in schematic**.
+The Library panel shows the basic parts. For everything else choose **Library > Find parts** (**Ctrl+L**) and type a name or a purpose, such as `lm358` or `buck converter`. Pick the footprint you want, look at the part, and choose **Place in schematic**.
 
 When a part is not there, look for it on the website of its maker or distributor and download it for KiCad. **Library > Import parts** adds the ZIP file to your library.
 
@@ -223,7 +234,7 @@ KiCad 6 and newer can be opened. Open an older project in a new KiCad and save i
 ## Open an Altium project
 
 1. Choose **File > Import a project** and pick the `.PrjPcb` file. Keep the schematic (`.SchDoc`) and board (`.PcbDoc`) files where they are. If you have only one of them, pick that file.
-2. Read the report. **Please check** lists what may need your attention, for example cut-outs, or vias that end inside the board.
+2. Read the report. **Please check** lists what may need your attention, for example vias that end inside the board.
 3. Compare the schematic and the PCB with Altium, then press **Ctrl+S** to save a CircuitForge project. The Altium files stay as they are.
 
 A project with several sheets opens as one large sheet. Labels join the connections that go from one to another.

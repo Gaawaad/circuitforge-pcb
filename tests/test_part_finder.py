@@ -245,3 +245,9 @@ def test_names_of_two_different_footprints_do_not_mix(window):
     assert window.state.bring_footprint(changed) == "DIP-8_W7.62mm"
     assert window.state.bring_footprint(first) == "DIP-8_W7.62mm (KiCad)"
     assert window.state.bring_footprint(first) == "DIP-8_W7.62mm (KiCad)"
+
+
+def test_its_shortcut_is_not_taken(window):
+    keys = window.actions_["find_parts"].shortcuts()
+    others = [k for name, a in window.actions_.items() if name != "find_parts" for k in a.shortcuts()]
+    assert keys and not set(k.toString() for k in keys) & set(k.toString() for k in others)

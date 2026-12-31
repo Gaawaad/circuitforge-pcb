@@ -771,14 +771,14 @@ class MainWindow(QMainWindow):
             return
         dialog = NewProjectDialog(self._projects_folder(), self.state.units, self)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.create_project(dialog.path, dialog.size_nm)
+            self.create_project(dialog.path, dialog.size_nm, dialog.radius_nm)
             self.settings.setValue("projects_folder", str(dialog.path.parent.parent))
 
-    def create_project(self, path: Path, size: tuple[int, int] | None) -> bool:
+    def create_project(self, path: Path, size: tuple[int, int] | None, radius: int = 0) -> bool:
         new = Project(editor={"units": self.state.units.value, "grid": self.state.grid, "workspace": "schematic"})
         changes = {"info": BoardInfo(title=path.stem)}
         if size:
-            changes.update(ops.set_outline(ops.rectangle((0, 0), size)))
+            changes.update(ops.set_outline(ops.rectangle((0, 0), size), (radius,) * 4))
         new.board.apply(changes)
         try:
             project.save(new, path)

@@ -2,7 +2,7 @@
 
 ## The parts collection
 
-**Library > Find parts** (**Ctrl+Shift+P**) searches the parts that come with the program.
+**Library > Find parts** (**Ctrl+L**) searches the parts that come with the program.
 
 | | |
 | --- | --- |

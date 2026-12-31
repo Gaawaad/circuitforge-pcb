@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from ..core.model import Component, Layer, Outline, Trace, Via, Zone
+from ..core.model import Component, Cutout, Layer, Outline, Trace, Via, Zone
 
 #: Kinds of objects, then sides of the board: field of the filter -> label.
 KINDS = {
@@ -12,7 +12,7 @@ KINDS = {
     "traces": "Traces",
     "vias": "Vias",
     "zones": "Zones",
-    "outline": "Outline",
+    "outline": "Outline",  # and cut-outs
 }
 SIDES = {"top": "Top", "inner": "Inner", "bottom": "Bottom"}
 
@@ -39,7 +39,7 @@ class SelectionFilter:
             # A via is copper of both sides: working on one side must not take it from the other.
             # The inner layers do not count, because their switch is hidden on a board with two layers.
             return self.vias and self.top and self.bottom
-        return self.outline if isinstance(obj, Outline) else True
+        return self.outline if isinstance(obj, (Outline, Cutout)) else True
 
     def _side(self, layer: Layer) -> bool:
         return self.inner if layer.number else self.top if layer is Layer.TOP else self.bottom

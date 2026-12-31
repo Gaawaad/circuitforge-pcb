@@ -155,7 +155,8 @@ def _outline(p: QPainter, board: Board, scale: float, width: float = 0.25) -> No
     if board.outline:
         p.setPen(QPen(INK, width / scale))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPolygon(polygon(board.outline.points))
+        for edge in (board.outline, *board.cutouts):
+            p.drawPolygon(polygon(edge.points))
 
 
 def draw_art(p: QPainter, art: LayerArt, color: QColor, background: QColor) -> None:

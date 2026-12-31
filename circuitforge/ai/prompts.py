@@ -83,7 +83,9 @@ priority, such as ["clearance=0.3"].
 drawn at 45°. Prefer route_net, which also chooses the width.
   - add_via: target is a net, with x and y. change_via: target as above. Both: settings diameter, drill.
   - remove_selected: target is "selected". Deletes everything the user has selected.
-  - set_board_outline: settings width and height, or points.
+  - set_board_outline: settings width and height, or points. radius in settings rounds the corners, also alone.
+  - add_cutout: a hole or slot through the board without copper: x and y of its middle, settings width, height and \
+radius, or diameter; or points. remove_cutouts: x and y in the cut-out, or target "all".
   - add_board_part: symbol is a footprint, with x and y, for parts that are not in the schematic, such as mounting holes.
   - set_label: target is a part or "all", value where its name is printed: above, below, left, right, center, hidden.
   - rename_part, rename_net: value is the new name. remove_net: target is a net that is only on the board.

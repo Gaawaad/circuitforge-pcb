@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from .altium import Record, board_length, bow, outline, parse_record, readable, records
-from .converting import Converter, Shelf, Simplified, board_drawing, corners, sorted_names, without_repeats
+from .converting import Converter, Shelf, Simplified, board_drawing, board_edges, corners, sorted_names, without_repeats
 from .geometry import (
     Point,
     bbox_of,
@@ -38,7 +38,6 @@ from .model import (
     Layer,
     LayerStack,
     Net,
-    Outline,
     PadConnection,
     PadDef,
     PadKind,
@@ -142,6 +141,8 @@ class BoardReader:
         self.nets: list[Net] = []
         self.used: set[str] = set()
         self.left: dict[str, int] = defaultdict(int)
+        #: cut-outs in the board
+        self.holes: list[tuple[Point, ...]] = []
 
     # -- reading ------------------------------------------------------------------------------
 
@@ -212,7 +213,7 @@ class BoardReader:
             if shapes:
                 objects.append(board_drawing(shapes, side, CATEGORY))
         if self._closed():
-            objects.append(Outline(self.edge))
+            objects += board_edges([self.edge, *self.holes], note)
         elif objects:
             note("The PCB has no closed board edge. Draw one before you make production files.")
         self.simplified.report(note, "Altium")
@@ -272,8 +273,8 @@ class BoardReader:
             note(f"{n} cut-outs in copper areas were left out, so CircuitForge fills copper there. Check these places.")
         if n := left["holes"]:
             note(
-                f"The board has {n} cut-outs. CircuitForge uses only the outer edge, so they were left out. Tell the"
-                " manufacturer about them, or drill them as holes."
+                f"{n} cut-outs in the board were left out because of their shape. Draw them again with the cut-out"
+                " tools."
             )
         if n := left["odd"]:
             note(f"{n} copper areas were left out because of their shape.")
@@ -425,7 +426,11 @@ class BoardReader:
             about = parse_record(item.data[22 : 22 + size])
             kind = about.whole("KIND")
             if about.flag("ISBOARDCUTOUT"):
-                self.left["holes"] += 1
+                ring = without_repeats(tuple(self._region(item, 22 + size, bool(shaped))))
+                if polygon_problem(ring):
+                    self.left["holes"] += 1
+                else:
+                    self.holes.append(ring)
                 continue
             if kind == 1:
                 self.left["cutouts"] += item.layer in (*self.copper, _EVERY)

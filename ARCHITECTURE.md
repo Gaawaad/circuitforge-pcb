@@ -25,6 +25,7 @@ circuitforge/
   core/               no Qt imports allowed (enforced by a test)
     units.py          nanometre integers, parsing and formatting of mm and mil
     geometry.py       points, polygons, shapes, distances
+    edge.py           rounded corners, circles and slots, and where there is board
     model.py          immutable design objects and the Board
     document.py       undo and redo history
     ops.py            every design operation, as a function from board to changes
@@ -134,7 +135,7 @@ circuitforge/
     selection_filter.py
                       which kinds and sides the mouse and Select all can pick
     render.py         board drawing
-    tools.py          select, place, route, via, connect, outline, measure
+    tools.py          select, place, route, via, connect, outline, cut-outs, measure
     panels.py         explorer, library, nets, properties, layers, messages
     lengths_panel.py  groups of nets that are to be equally long
     sheet_*.py        the same parts for the schematic
@@ -196,6 +197,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **Coordinates.** X grows right, Y grows up, and angles turn counter-clockwise, as in Gerber. A part on the bottom is mirrored in its own X direction, then rotated, then moved.
 
 **Shapes.** Pads, traces and vias are all a point, segment or convex polygon swept by a disc. One distance function covers all of them. The clearance check uses the same function, so it measures the real outlines and not boxes around them.
+
+**The board edge.** The outline and each cut-out are stored as corners with a radius each. A circle is a square with full radii, and a slot is a rectangle. `points` is the same edge with its curves as short lines, at most 2 µm off, and everything measures and makes that. `Board.rim` answers whether a place has board and how far the next edge is, with cut-outs. The importers turn the short lines and arcs of other programs back into corners and radii, and keep the points where the result would differ.
 
 **Edits.** Design objects are immutable and have permanent ids. An operation returns `{id: new object or None}`. `Document.execute` applies it and remembers the reverse, so every operation can be undone without code of its own. `apply` rejects changes that would leave references to missing nets or duplicate net names, and restores the previous state.
 
@@ -275,7 +278,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 8. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, version 7 the groups of equal length, and version 8 the inner copper layers. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 9. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, version 7 the groups of equal length, version 8 the inner copper layers, and version 9 round corners and cut-outs. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

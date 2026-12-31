@@ -164,10 +164,19 @@ def fill_board(board: Board) -> dict[str, ZoneFill]:
 
 def _board_area(board: Board) -> list[Path] | None:
     """Where copper is allowed at all; None without a usable outline."""
-    outline = board.outline
-    if outline is None or polygon_problem(outline.points):
+    rim = board.rim
+    if rim is None:
         return None
-    return _offset([outline.points], -board.rules.limits.edge_clearance - ARC)
+    keep = board.rules.limits.edge_clearance + ARC
+    inside = _offset([rim.outer], -keep)
+    if not rim.cutouts:
+        return inside
+    return _combine(pc.CT_DIFFERENCE, inside, _offset([_left(c) for c in rim.cutouts], keep))
+
+
+def _left(path: Path) -> Path:
+    """Counter-clockwise, because areas that turn the other way count as holes."""
+    return path if polygon_area(path) > 0 else path[::-1]
 
 
 def _offset(paths: Sequence[Path], by: int) -> list[Path]:
