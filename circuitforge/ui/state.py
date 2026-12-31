@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QSettings, QTimer, Signal
+from PySide6.QtCore import QAbstractEventDispatcher, QObject, QSettings, QTimer, Signal
 
-from ..core import ops
+from ..core import ops, pacing
 from ..core.checks import CheckResult, Issue
 from ..core.connectivity import Connectivity, analyse
 from ..core.document import Document
 from ..core.drc import reach_for, run_drc
-from ..core.model import SETTINGS, Changes, IntegrityError, Layer, Net, Trace, Via
+from ..core.model import SETTINGS, Board, Changes, IntegrityError, Layer, Net, Trace, Via
 from ..core.project import Project
 from ..core.routing import CornerMode
 from ..core.units import MAX_COORD, Unit, format_length, mil, mm, parse_length
@@ -41,6 +42,44 @@ LAYERS = {
     "markers": "Rule markers",
     "grid": "Grid",
 }
+
+
+#: An analysis that takes longer than this many milliseconds moves to the background.
+SLOW_MS = 50
+#: Boards with more objects than this are analysed in the background from the start.
+MANY_OBJECTS = 2500
+
+
+class _Analysis:
+    """One analysis of a copy of the board, on a thread of its own."""
+
+    def __init__(self, doc: Document, check: bool) -> None:
+        self.doc = doc
+        self.revision = doc.design.revision
+        self.check = check
+        self.conn = Connectivity()
+        self.drc: CheckResult | None = None
+        self.error: BaseException | None = None
+        self.elapsed = 0.0
+        # Board objects never change, so a copy of the dictionaries is a copy of the board.
+        self.board: Board = doc.design.snapshot()
+        # A daemon thread does not keep the program open when its window is closed.
+        self.thread = threading.Thread(target=self._run, name="analysis", daemon=True)
+        self.thread.start()
+
+    def _run(self) -> None:
+        started = time.perf_counter()
+        try:
+            self.conn = analyse(self.board, reach_for(self.board))
+            if self.check:
+                self.drc = run_drc(self.board, self.conn)
+        except pacing.Cancelled:
+            pass
+        except BaseException as exc:
+            self.error = exc
+        finally:
+            pacing.finished()
+        self.elapsed = (time.perf_counter() - started) * 1000
 
 
 class AppState(QObject):
@@ -80,7 +119,12 @@ class AppState(QObject):
         self.corner_mode = CornerMode.DIAGONAL
         self.visible = {key: settings.value(f"visible/{key}", key != "courtyard", type=bool) for key in LAYERS}
         self._timer = QTimer(self, singleShot=True, interval=0)
-        self._timer.timeout.connect(self.analyse_now)
+        self._timer.timeout.connect(self._analyse_soon)
+        self._job: _Analysis | None = None
+        self._slow = False
+        self._giving_way = False
+        self._watch = QTimer(self, interval=25)
+        self._watch.timeout.connect(self._collect)
         self.open_project(self.project, None, "Untitled")
 
     @property
@@ -111,7 +155,16 @@ class AppState(QObject):
         self.selection = set()
         self.focus_pad = self.highlight_net = self.active_net = None
         self._read_editor(project.editor)
-        self.check_now()
+        self.drc_current = False
+        self._slow = len(project.board.objects) > MANY_OBJECTS
+        if self._slow:
+            self._drop_job()
+            self.conn, self.drc = Connectivity(), CheckResult()
+            self.analysis_serial += 1
+            self._start_job(check=True)
+            self.analysisChanged.emit()
+        else:
+            self.check_now()
         self.projectChanged.emit()
         self.boardChanged.emit()
         self.selectionChanged.emit()
@@ -177,7 +230,8 @@ class AppState(QObject):
         self.live_check = on
         self.settings.setValue("drc/live", on)
         if on and not self.drc_current:
-            self.analyse_now()
+            self._drop_job()
+            self._analyse_soon()
 
     def check_now(self) -> None:
         """Check the whole board, also when live checking is off."""
@@ -186,18 +240,87 @@ class AppState(QObject):
     def close(self) -> None:
         """Forget postponed checks, which would report to a window that is gone."""
         self._timer.stop()
+        self._drop_job()
         self.sheet.close()
 
-    def analyse_now(self, check: bool | None = None) -> None:
-        """Recompute connectivity and, when live, the design rules. Large boards get a longer pause between runs."""
+    @property
+    def analysing(self) -> bool:
+        """Whether an analysis is running in the background."""
+        return self._job is not None
+
+    def _analyse_soon(self) -> None:
+        """Analyse after an edit: at once on a small board, in the background on a large one."""
+        if self._job is not None:
+            return  # it is followed by another one when the board has changed since
+        if self._slow:
+            self._start_job(self.live_check)
+        else:
+            self.analyse_now()
+
+    def _start_job(self, check: bool) -> None:
         self._timer.stop()
+        self._job = _Analysis(self.doc, check)
+        self._watch.start()
+        self._give_way(True)
+
+    def _drop_job(self) -> None:
+        if self._job is None:
+            return
+        pacing.cancel(self._job.thread)
+        self._job = None
+        self._watch.stop()
+        self._give_way(False)
+
+    def _give_way(self, on: bool) -> None:
+        """Let the analysis run only while the window has nothing to do."""
+        loop = QAbstractEventDispatcher.instance()
+        if loop is None or on == self._giving_way:
+            return
+        self._giving_way = on
+        if on:
+            loop.awake.connect(pacing.hold)
+            loop.aboutToBlock.connect(pacing.release)
+        else:
+            loop.awake.disconnect(pacing.hold)
+            loop.aboutToBlock.disconnect(pacing.release)
+            pacing.release()
+
+    def _collect(self) -> None:
+        """Take over the results of the background analysis once they are there."""
+        job = self._job
+        if job is None or job.thread.is_alive():
+            return
+        self._drop_job()
+        if job.error is not None:
+            raise job.error
+        # Results of a board that was edited meanwhile are still newer than the ones on show.
+        self.conn = job.conn
+        self.analysis_serial += 1
+        current = job.revision == self.board.revision
+        if current:
+            self.board.fills = job.board.fills
+        if job.drc is not None:
+            self.drc, self.drc_current = job.drc, current
+        self._pace(job.elapsed)
+        self.analysisChanged.emit()
+        if not current:
+            self._timer.start()
+
+    def _pace(self, elapsed: float) -> None:
+        self._slow = elapsed > SLOW_MS
+        # A short pause, so that a series of quick edits is analysed once.
+        self._timer.setInterval(150 if self._slow else 0)
+
+    def analyse_now(self, check: bool | None = None) -> None:
+        """Recompute connectivity and, when live, the design rules, and wait for the result."""
+        self._timer.stop()
+        self._drop_job()
         started = time.perf_counter()
         self.conn = analyse(self.board, reach_for(self.board))
         self.analysis_serial += 1
         if self.live_check if check is None else check:
             self.drc, self.drc_current = run_drc(self.board, self.conn), True
-        elapsed = (time.perf_counter() - started) * 1000
-        self._timer.setInterval(0 if elapsed < 30 else min(1500, int(elapsed * 3)))
+        self._pace((time.perf_counter() - started) * 1000)
         self.analysisChanged.emit()
 
     @property

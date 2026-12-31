@@ -325,6 +325,7 @@ class RouteTool(Tool):
 
     def __init__(self, canvas: BoardCanvas) -> None:
         super().__init__(canvas)
+        self._pads_of: tuple[object, list[tuple[Point, int]]] = (None, [])
         self._reset()
 
     def _reset(self) -> None:
@@ -557,6 +558,15 @@ class RouteTool(Tool):
     def reference_point(self) -> Point | None:
         return self.last
 
+    def _net_pads(self) -> list[tuple[Point, int]]:
+        """Centre and width of the pads on the net that is being routed."""
+        board = self.state.board
+        key = (id(board), board.revision, self.net)
+        if self._pads_of[0] != key:
+            pads = [(p.center, p.shape.bbox[2] - p.shape.bbox[0]) for p in board.all_pads() if p.net == self.net]
+            self._pads_of = (key, pads)
+        return self._pads_of[1]
+
     def paint(self, p: QPainter) -> None:
         view, state = self.canvas.view, self.state
         if self.last is None:
@@ -585,11 +595,9 @@ class RouteTool(Tool):
         if self.net:  # show where this net still wants to go
             p.setPen(QPen(self._color("accent"), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            for pad in state.board.all_pads():
-                if pad.net == self.net:
-                    c = view.to_screen(pad.center)
-                    r = max(7.0, view.pixels((pad.shape.bbox[2] - pad.shape.bbox[0]) / 2) + 3)
-                    p.drawEllipse(c, r, r)
+            for center, width in self._net_pads():
+                r = max(7.0, view.pixels(width / 2) + 3)
+                p.drawEllipse(view.to_screen(center), r, r)
         if self.target:
             length = sum(dist(o.start, o.end) for s in self.steps for o in s if isinstance(o, Trace))
             length += sum(dist(a, b) for a, b in zip(self.pending, self.pending[1:], strict=False))

@@ -64,6 +64,7 @@ circuitforge/
     quantity.py       values such as 4k7 or 100n
     decoupling.py     which capacitors serve which supply pin
     simulation.py     simulation settings that are saved in the project
+    pacing.py         lets the check in the background step aside for the window
     effects.py        what a change does to the results of the rule checks
     library.py        built-in footprints
     project.py        file format, validation, migration, atomic saving
@@ -92,6 +93,7 @@ circuitforge/
     state.py          the open project, selection and options, with change signals
     base_canvas.py    view control, events and tool dispatch for both canvases
     canvas.py         board: picking, snapping, painting
+    scene.py          finds the objects near a place without looking at all of them
     render.py         board drawing
     tools.py          select, place, route, via, connect, outline, measure
     panels.py         explorer, library, nets, properties, layers, messages
@@ -120,6 +122,15 @@ circuitforge/
 ```
 
 `sim` stands beside `core`, reads the same schematic and changes nothing.
+
+## Large boards
+
+The window has to answer within a few milliseconds, however large the board is.
+
+- The canvas keeps a picture of everything that does not follow the mouse. Moving the view shifts that picture and paints only the strips that come into sight. While the wheel turns, the picture is stretched when painting a new one would take too long, and an exact one follows.
+- `BoxIndex` and `Scene` find what is near a place. Code that runs for every movement of the mouse must not loop over all objects.
+- An analysis that takes longer than `SLOW_MS` moves to a thread, which works on a copy of the board. Python runs one thread at a time, so loops in `core` that can take long call `pacing.breathe()`, where they wait while the window is busy.
+- `analyse_now()` and `check_now()` still wait for the result, for exports and everything else that needs it.
 
 ## Adding a file format
 

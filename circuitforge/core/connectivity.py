@@ -13,8 +13,9 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from .geometry import Point, Shape, dist, near_pairs
+from .geometry import BoxIndex, Point, Shape, dist, near_pairs
 from .model import Board, Layer, PadKind, Zone
+from .pacing import breathe
 from .zones import Piece, ZoneFill, fill_board
 
 
@@ -168,6 +169,7 @@ def analyse(board: Board, reach: int = 0) -> Connectivity:
 
     # 2. Direct contact between different nets.
     for i, j in pairs:
+        breathe()
         a, b = items[i], items[j]
         if a.net and b.net and a.net != b.net:
             result.shorts.append(_contact((a.net, b.net), [a, b], _contact_point(a, b)))
@@ -175,13 +177,15 @@ def analyse(board: Board, reach: int = 0) -> Connectivity:
     # 3. Clusters of each net, and the shortest links that would join them.
     result.fills = fill_board(board)
     result.areas = [Area(f.zone, piece) for f in result.fills.values() for piece in f.pieces]
+    places = BoxIndex(item.shape.bbox for item in items) if result.areas else None
     for k, area in enumerate(result.areas):
-        for i, item in enumerate(items):
+        if area.zone.net is None or places is None:
+            continue
+        for i in places.near(area.piece.bbox):
             if (
-                area.zone.net is not None
-                and effective[i] == area.zone.net
-                and area.zone.layer in item.layers
-                and area.piece.touches(item.shape)
+                effective[i] == area.zone.net
+                and area.zone.layer in items[i].layers
+                and area.piece.touches(items[i].shape)
             ):
                 result.covered.append((i, k))
     joined = _Union(len(items) + len(result.areas))
@@ -195,6 +199,7 @@ def analyse(board: Board, reach: int = 0) -> Connectivity:
         if net is not None:
             clusters[net][joined.find(i)].append(i)
     for net_id, status in result.nets.items():
+        breathe()
         groups = clusters.get(net_id, {}).values()
         status.pads = len(
             {items[i].label for g in groups for i in g if items[i].pad is not None and items[i].net == net_id}
@@ -232,6 +237,7 @@ def _spanning_lines(net: str, items: list[CopperItem], groups: list[list[int]]) 
     # For each waiting cluster: distance to the tree, tree anchor, own anchor.
     best = {k: _nearest(anchors[0], anchors[k]) for k in waiting}
     while waiting:
+        breathe()
         k = min(waiting, key=lambda n: (best[n][0], n))
         waiting.remove(k)
         _, near, far = best[k]
