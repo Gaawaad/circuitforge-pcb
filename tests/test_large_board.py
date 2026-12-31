@@ -22,6 +22,7 @@ from circuitforge.core.model import Component, Trace
 from circuitforge.core.units import mm
 from circuitforge.core.zones import Piece
 from circuitforge.ui import state as state_module
+from circuitforge.ui.render import Renderer
 from circuitforge.ui.scene import Scene
 
 
@@ -125,7 +126,13 @@ def unlike(a: QImage, b: QImage) -> int:
 
 
 @pytest.mark.parametrize("zoom", [1, 4])
-def test_moving_the_view_gives_the_same_picture(ui, zoom):
+def test_moving_the_view_gives_the_same_picture(ui, zoom, monkeypatch):
+    # Qt starts dashes elsewhere when a part of the line is out of sight, and may round the
+    # place of a text to the next pixel. Neither can be seen as a seam; everything else is exact.
+    cosmetic = Renderer._cosmetic
+    monkeypatch.setattr(Renderer, "_cosmetic", staticmethod(lambda color, width, _style=None: cosmetic(color, width)))
+    monkeypatch.setattr(Renderer, "_draw_pad_labels", lambda *_: None)
+    monkeypatch.setitem(ui.state.visible, "text", False)
     ui.state.open_project(zone_project(), None, "Example")
     ui.settle()
     canvas = ui.canvas
@@ -140,7 +147,7 @@ def test_moving_the_view_gives_the_same_picture(ui, zoom):
         moved = picture(canvas)
     assert painted and all(a.width() * a.height() < canvas.width() * canvas.height() / 2 for a in painted)
     canvas.restyle()
-    assert unlike(moved, picture(canvas)) < 20
+    assert unlike(moved, picture(canvas)) == 0
 
 
 def test_the_wheel_ends_with_the_exact_picture(ui):
