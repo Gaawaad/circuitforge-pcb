@@ -48,6 +48,7 @@ from .ai_settings_dialog import AISettingsDialog
 from .chat import Conversation, Elided, Said, Steps, Told
 from .chat_character import Character, Mood
 from .drafter import Drafter, about_papers
+from .earlier_chats import Chat, ChatsDialog
 from .fixing import SIDES, Outcome, describe
 from .learning import Learner
 from .notes_dialog import NotesDialog
@@ -181,6 +182,7 @@ class AssistantPanel(QWidget):
         self.window_, self.state, self.ai = window, window.state, ai
         self.history: list[Exchange] = []
         self._blocks: list[chat.Block] = []
+        self._kept: Chat | None = None  # this conversation, as it is stored
         self._repeat: Callable[[], bool] | None = None  # asks the last question once more
         self._started = 0.0
         self.pinned = False
@@ -249,9 +251,10 @@ class AssistantPanel(QWidget):
         self.aloud = self._tool("speaker", "Read answers aloud", self._aloud_changed, checkable=True)
         self.aloud.setChecked(bool(self.window_.settings.value("chat/aloud", False, type=bool)))
         self.aloud.setToolTip("Read every answer aloud, with a voice of your computer")
+        earlier = self._tool("earlier", "Earlier chats", self.open_earlier)
         memory = self._tool("memory", "What the assistant remembers", self.edit_notes)
         self.clear_button = self._tool("new_chat", "New chat", self.clear)
-        self.clear_button.setToolTip("Start again and forget this conversation")
+        self.clear_button.setToolTip("Start a new conversation")
         self.pin_button = self._tool("pin", "Pin to the side", lambda: None)
         settings = self._tool("settings", "AI settings", self.edit_settings)
         self.close_button = self._tool("close", "Close the chat", lambda: None)
@@ -261,7 +264,7 @@ class AssistantPanel(QWidget):
         row.addWidget(self.character)
         row.addSpacing(6)
         row.addLayout(names, 1)
-        for tool in (self.aloud, memory, self.clear_button, self.pin_button, settings, self.close_button):
+        for tool in (self.aloud, earlier, memory, self.clear_button, self.pin_button, settings, self.close_button):
             row.addWidget(tool)
         return head
 
@@ -902,6 +905,8 @@ class AssistantPanel(QWidget):
     def _busy(self, on: bool) -> None:
         self._show_send()
         self._show_mood()
+        if not on:
+            QTimer.singleShot(0, self, self.keep)  # when the answer is there as well
         for button in self.quick.values():
             button.setEnabled(not on)
         self.rebuild()
@@ -955,7 +960,50 @@ class AssistantPanel(QWidget):
     def _theme(self):
         return self.window_.colors.theme
 
+    # -- earlier conversations ------------------------------------------------
+
+    @property
+    def keeping(self) -> bool:
+        return bool(self.window_.settings.value("chat/keep", True, type=bool))
+
+    def keep(self) -> None:
+        """Store the conversation as it is now."""
+        if self.keeping and any(isinstance(b, Said) for b in self._blocks):
+            if self._kept is None:
+                self._kept = Chat(self.state.display_name)
+            self._kept.blocks, self._kept.history = list(self._blocks), list(self.history)
+            self.window_.chats.save(self._kept)
+
+    def open_earlier(self) -> None:
+        if self._job or self.window_.fixer.busy:
+            self._note("Something else is still being worked out. Try again when it is finished.")
+            return
+        self.keep()
+        current = self._kept.id if self._kept else ""
+        dialog = ChatsDialog(self.window_.chats, self.keeping, current, self.window_)
+        dialog.exec()
+        self.window_.settings.setValue("chat/keep", dialog.keep.isChecked())
+        chosen = dialog.chosen
+        dialog.deleteLater()
+        if chosen:
+            self.go_on_with(chosen)
+
+    def go_on_with(self, earlier: Chat) -> None:
+        self.clear()
+        self._decided.clear()  # the services have not been allowed to get this conversation
+        self._kept = earlier
+        self._blocks, self.history = list(earlier.blocks), list(earlier.history)
+        self.rebuild()
+        if earlier.project != self.state.display_name:
+            self._note(
+                f"This chat was about “{earlier.project}”. New questions are about the design that is open now, and the "
+                "earlier questions and answers go along with them."
+            )
+        self.input.setFocus()
+
     def _show(self, block: chat.Block) -> None:
+        if self._kept is None and isinstance(block, Said):
+            self._kept = Chat(self.state.display_name)  # another project may be open when it is stored
         self._blocks.append(block)
         self.rebuild()
 
@@ -986,6 +1034,8 @@ class AssistantPanel(QWidget):
 
     def clear(self) -> None:
         self._drop_job()
+        self.keep()
+        self._kept = None
         self._stop_hearing()
         self.speaker.stop()
         self._repeat = None

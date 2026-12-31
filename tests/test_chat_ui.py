@@ -20,6 +20,7 @@ from circuitforge.ai import hearing, http
 from circuitforge.ai.providers import AIError, Connection
 from circuitforge.ui import chat, fixing, voice
 from circuitforge.ui.chat_character import Mood
+from circuitforge.ui.earlier_chats import Chat, ChatStore
 
 LEFT = Qt.MouseButton.LeftButton
 
@@ -157,6 +158,89 @@ def test_an_example_goes_into_the_message(bench):  # noqa: F811
     [example] = [b for b in bench.panel.view.findChildren(QPushButton) if b.text().startswith("Remember")]
     example.click()
     assert bench.panel.input.toPlainText() == example.text() and not bench.requests
+
+
+# -- earlier conversations --------------------------------------------------------
+
+
+def choose(monkeypatch, act):
+    from circuitforge.ui import assistant
+
+    monkeypatch.setattr(assistant.ChatsDialog, "exec", act)
+
+
+def test_an_earlier_chat_is_opened_again(bench, monkeypatch):  # noqa: F811
+    bench.use("groq")
+    bench.remember = True
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: NO)
+    bench.will_say("See **C3**.", changes=[change("set_value", "R3", value="1k")])
+    bench.ask("First question?")
+    bench.panel.clear_button.click()
+    bench.will_say("Two.")
+    bench.ask("Second question?")
+    asked = len(bench.consents)
+
+    def pick(dialog):
+        assert dialog.list.count() == 1 and "First question?" in dialog.list.item(0).text()  # not the open one
+        dialog._open()
+
+    choose(monkeypatch, pick)
+    bench.panel.open_earlier()
+    assert "First question?" in bench.text and "See C3." in bench.text and "Second" not in bench.text
+    assert not any(address.startswith("cf:changes") for _, address in bench.panel.view.links())
+    bench.will_say("Three.")
+    bench.ask("Go on?")
+    assert len(bench.consents) == asked + 1  # what is sent holds the earlier chat, so the user sees it
+    assert "First question?" in json.dumps(bench.requests[-1].body)
+    QTest.qWait(20)
+    chats = bench.w.chats.load()
+    assert len(chats) == 2 and [e.question for e in chats[0].history] == ["First question?", "Go on?"]
+
+
+def test_chats_survive_the_window_and_say_which_project_they_were_about(bench):  # noqa: F811
+    bench.use("groq")
+    say(bench, turn("calculate", "Size it.", target="led"), turn("finish", "470 Ω."))
+    bench.panel.input.setPlainText("Find a resistor")
+    bench.panel.work_typed()
+    bench.wait()
+    before = list(bench.panel._blocks)
+    name = bench.w.state.display_name
+    bench.w.open_example()  # another design, which ends the conversation
+    [stored] = ChatStore(bench.w.chats.folder).load()
+    assert stored.project == name and stored.blocks == before
+    stored.project = "Another board"
+    bench.panel.go_on_with(stored)
+    assert "This chat was about “Another board”" in bench.text
+
+
+def test_chats_are_searched_deleted_and_not_kept_when_unwanted(bench, monkeypatch):  # noqa: F811
+    for text in ("Remember: use 0805 resistors", "Remember: use wide traces"):
+        bench.ask(text)
+        bench.panel.clear()
+
+    def look(dialog):
+        dialog.find.setText("wide")
+        assert [dialog.list.item(i).isHidden() for i in range(2)] in ([True, False], [False, True])
+        dialog.find.clear()
+        dialog.list.selectAll()
+        dialog.delete.click()
+        assert not dialog.empty.isHidden() and not dialog.open_button.isEnabled()
+        dialog.keep.setChecked(False)
+
+    choose(monkeypatch, look)
+    bench.panel.open_earlier()
+    bench.ask("Remember: use vias")
+    bench.panel.clear()
+    assert not bench.w.chats.load()
+
+
+def test_spoiled_chat_files_are_passed_over(tmp_path):
+    store = ChatStore(tmp_path / "chats")
+    chat_ = Chat("Demo", blocks=[chat.Said("Hello")])
+    store.save(chat_)
+    for name, text in (("a", "nonsense"), ("b", "[]"), ("c", '{"version": 1}'), ("d", '{"version": 99}')):
+        (store.folder / f"{name}.json").write_text(text)
+    assert [c.title for c in store.load()] == ["Hello"]
 
 
 # -- where it is ------------------------------------------------------------------

@@ -286,7 +286,8 @@ Acceptance: the chat looks like a conversation, shows what each step did and who
 | Copy, ask again, thumbs | Done | `test_thumbs_reach_the_model_with_the_next_question`, `test_asking_again_leaves_out_the_answer_before` |
 | Voice input, only to services that the user agreed to | Done with simulated services and a simulated microphone | `test_speech_goes_into_the_message_and_is_not_sent`, `test_the_user_is_asked_before_a_recording_goes_out` |
 | Answers read aloud | Done | `test_answers_are_read_aloud_when_wanted` |
-| Earlier conversations kept and opened again, talking hands-free | Open | |
+| Earlier conversations kept and opened again | Done | `test_an_earlier_chat_is_opened_again`, `test_chats_are_searched_deleted_and_not_kept_when_unwanted` |
+| Talking hands-free | Open | |
 
 ## Later versions
 

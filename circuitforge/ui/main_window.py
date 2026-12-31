@@ -40,6 +40,7 @@ from .board_workspace import BoardWorkspace
 from .calculators_window import CalculatorsWindow
 from .chat_window import ChatWindow
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
+from .earlier_chats import ChatStore
 from .examples_dialog import ExamplesDialog
 from .export_dialog import ExportDialog
 from .fab_view import FabPage
@@ -82,6 +83,7 @@ class MainWindow(QMainWindow):
         self.colors = Palette(settings)
         self.state = AppState(settings)
         self.recovery = RecoveryStore(recovery_folder)
+        self.chats = ChatStore(recovery_folder.parent / "chats")
         self._autosaved: object = None
         self.actions_: dict[str, QAction] = {}
         self._icons: list[tuple[str, QAction]] = []
@@ -560,6 +562,7 @@ class MainWindow(QMainWindow):
         ai_menu.addAction(
             add("ai_notes", "What the assistant &remembers…", lambda: self._ask_assistant(self.assistant.edit_notes))
         )
+        ai_menu.addAction(add("ai_chats", "Earlier c&hats…", lambda: self._ask_assistant(self.assistant.open_earlier)))
         ai_menu.addAction(add("ai_settings", "AI se&ttings…", self.assistant.edit_settings))
 
         help_ = bar.addMenu("&Help")

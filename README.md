@@ -137,6 +137,7 @@ Press **F2** in the application for all shortcuts.
 - When a proposed change does not work, the result of trying it is sent back once so that the model can correct itself. A request that is too large is sent again with less data.
 - When the assistant works in steps, every step sends the design with the changes tried so far, and the results of checks, calculations and simulations. The window at the start says so, and the same services get it.
 - Voice input sends your recording, and nothing of your design, to Groq, Mistral or Google Gemini, whichever you have switched on. You are asked before the first one. The recording is deleted from your computer right after it was read. Reading aloud uses a voice of your computer and sends nothing.
+- Your chats are stored on your computer, apart from the project, until you delete them under **Assistant > Earlier chats** or switch that off there. The last 100 are kept. Going on with one sends its last questions and answers along with the next question, and you see that first.
 - What the assistant remembers is stored in the settings of the program, not in the project, and goes along with every question.
 - What it learns from your decisions is kept in the same place, on your computer. It consists of fixed sentences of the program, such as "For the symbol Resistor, use the footprint R_0805". They name no part, net or project. You can read, switch off and delete each one, or switch learning off.
 - With Ollama on your own computer, nothing leaves it. **Never send design data to other computers** makes sure of that.

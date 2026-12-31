@@ -162,7 +162,7 @@ The assistant also learns from what you do with its proposals. When you correct 
 
 **Explain** in the Messages panel tells you what a problem means, also without a service.
 
-Click the microphone to speak instead of typing, and again when you are done. Below an answer you can copy it, have it read aloud, ask again, or say with a thumb whether it helped.
+The clock in the head of the chat lists earlier chats, to go on with one or to delete it. Click the microphone to speak instead of typing, and again when you are done. Below an answer you can copy it, have it read aloud, ask again, or say with a thumb whether it helped.
 
 The assistant can be wrong. The rule checks are exact; its opinions are not.
 

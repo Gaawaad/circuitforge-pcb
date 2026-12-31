@@ -147,6 +147,7 @@ circuitforge/
     chat_window.py    the window above the design, and pinning to the side
     chat_character.py, chat_icons.py
                       the small chip, and the icons of the chat
+    earlier_chats.py  conversations kept as files, and their list
     voice.py          the microphone, and reading aloud
     task.py           tasks in several steps, as the conversation shows them
     notes_dialog.py   what the assistant remembers and learned
