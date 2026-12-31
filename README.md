@@ -65,9 +65,9 @@ On first start, choose **Open the example board**, or press **F1** for the [gett
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
-| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals to route, wire, add, move and change parts, with a before and after picture and their effect on the rule checks, made only when you approve |
+| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve |
 | Reports | The check results as a web page or a CSV table |
-| Editing | Undo and redo, multi-selection, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
+| Editing | Undo and redo, multi-selection, a selection filter by kind of object and board side, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
 | View | Zoom, pan, fit, grid and snapping, mm and mil, measuring, layer visibility and colours, dark and light themes |
 
 Press **F2** in the application for all shortcuts.
@@ -91,7 +91,7 @@ Press **F2** in the application for all shortcuts.
 - The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
 - Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals. One run stops after 45 seconds; run it again for the rest.
-- The assistant can only add parts from the built-in library.
+- The assistant can only add parts from the built-in library. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 
 - KiCad import: boards with inner copper layers lose what is on them, long holes become round, and unusual pad shapes become rectangles. Keep-out areas, texts and pictures on the board are left out. The report names every part concerned. It was tested with sample projects that come with KiCad 6 to 10, compared with KiCad's own netlists and Gerber files.

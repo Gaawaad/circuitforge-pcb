@@ -771,3 +771,65 @@ def test_the_panel_keeps_its_neighbours_wide_enough(bench):
     QTest.qWait(50)
     assert before < 420 and abs(w.docks["properties"].width() - before) < 60
     assert w.docks["assistant"].width() >= 300
+
+
+# -- carrying out what the chat asks for ----------------------------------------
+
+
+def add_zones(bench):
+    from test_ai_edits import with_zones
+
+    board = with_zones(bench.w.state.board)
+    old = bench.w.state.board.objects
+    bench.w.state.run("Zones", {k: board.objects.get(k) for k in [*old, *board.objects]})
+    bench.w.state.check_now()
+
+
+def loose(bench):
+    return [z for z in bench.w.state.board.zones if z.net is None]
+
+
+def test_an_order_is_carried_out_without_a_service(bench, monkeypatch):
+    """The words of the user who asked for this."""
+    add_zones(bench)
+    shown = []
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda d: shown.append(d.chosen_steps) or bench.consent)
+    bench.consent = NO
+    bench.ask("remove the copper zone not connected to thr gnd")
+    assert len(loose(bench)) == 3 and "Nothing was changed" in bench.text
+    bench.consent = YES
+    bench.ask("remove the copper zone not connected to thr gnd")
+    assert not loose(bench) and len(bench.w.state.board.zones) == 2 and not bench.requests
+    assert shown[1] == ["Remove 3 zones without a net on the bottom layer. Kept: zones of GND, VCC"]
+    bench.ask("remove the zones without a net")
+    assert "Every zone has a net" in bench.text and len(shown) == 2
+    bench.w.state.undo()
+    assert len(loose(bench)) == 3
+
+
+def test_an_order_to_the_model_opens_the_preview(bench, monkeypatch):
+    add_zones(bench)
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: YES)
+    bench.use("ollama")
+    bench.will_say("There is no action for that.")
+    bench.will_say("I propose this.", changes=[change("remove_zone", "zone1"), change("remove_zone", "zone2")])
+    bench.ask("remove the two loose copper areas on the left")
+    assert len(loose(bench)) == 1 and len(bench.requests) == 2
+    # A question does not open a window, but the proposal is there.
+    bench.will_say("Yes.", [finding(affected_objects=["zones"])], [change("remove_zone", "no net")])
+    bench.ask("Is there a zone that does nothing?")
+    assert len(loose(bench)) == 1 and "not in this design" not in bench.text
+    bench.follow("Preview 1 proposed change")
+    bench.wait()
+    assert not loose(bench)
+
+
+def test_the_selection_goes_to_the_model(bench, monkeypatch):
+    add_zones(bench)
+    monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: YES)
+    bench.use("ollama")
+    zone = loose(bench)[1]
+    bench.w.state.select([zone.id])
+    bench.will_say("Gone.", changes=[change("remove_selected", "selected")])
+    bench.ask("delete this")
+    assert zone.id not in bench.w.state.board.objects and len(loose(bench)) == 2

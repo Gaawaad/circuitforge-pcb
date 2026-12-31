@@ -1,0 +1,171 @@
+"""The selection filter of the PCB, with the mouse, Select all, the keyboard and the assistant."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+import pytest
+from PySide6.QtCore import Qt
+from test_ui import SHIFT, app, ui  # noqa: F401
+
+from circuitforge.core import ops
+from circuitforge.core.model import Component, Layer, Trace, Via, Zone
+from circuitforge.ui.selection_filter import EVERYTHING, KINDS, PRESETS, SIDES, SelectionFilter
+
+
+@pytest.fixture
+def pcb(ui):  # noqa: F811
+    """The example board covered with zones on both sides and a part on the bottom."""
+    ui.w.open_example()
+    ui.w.show_workspace("pcb")
+    ui.state.set_option(active_layer=Layer.TOP)
+    ui.w.pcb.cover_board()
+    ui.state.set_option(active_layer=Layer.BOTTOM)
+    ui.w.pcb.cover_board()
+    ui.state.run("Flip", lambda: ops.flip(ui.board, [ui.board.components[0].id]))
+    ui.state.select(())
+    ui.settle()
+    ui.canvas.zoom_fit()
+    assert {t.layer for t in ui.board.traces} == set(Layer) and ui.board.vias
+    return ui
+
+
+def choose(ui, name):  # noqa: F811
+    """Pick an entry of the list in the toolbar."""
+    combo = ui.w.pcb.filter_combo
+    combo.activated.emit(combo.findText(name))
+    ui.settle()
+
+
+def switch(ui, key):  # noqa: F811
+    ui.w.actions_[f"select_{key}"].trigger()
+    ui.settle()
+
+
+def chosen(ui):  # noqa: F811
+    return [ui.board.objects[k] for k in ui.state.selection]
+
+
+def kinds(ui):  # noqa: F811
+    return Counter(type(o) for o in chosen(ui))
+
+
+def test_select_all_takes_what_the_filter_allows(pcb):
+    board = pcb.board
+    for name, expected in {
+        "Everything": [*board.components, *board.traces, *board.vias, *board.zones],
+        "Components only": board.components,
+        "Traces only": board.traces,
+        "Vias only": board.vias,
+        "Zones only": board.zones,
+        "Top copper only": [o for o in (*board.traces, *board.zones) if o.layer is Layer.TOP],
+        "Bottom copper only": [o for o in (*board.traces, *board.zones) if o.layer is Layer.BOTTOM],
+    }.items():
+        choose(pcb, name)
+        pcb.key(Qt.Key.Key_Escape)
+        assert not pcb.state.selection
+        pcb.key(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+        assert expected and pcb.state.selection == {o.id for o in expected}, name
+
+
+def test_a_selection_is_narrowed_and_can_be_changed_again(pcb):
+    pcb.w.pcb.select_all()
+    everything = set(pcb.state.selection)
+    choose(pcb, "Traces only")
+    assert kinds(pcb) == {Trace: len(pcb.board.traces)}
+    assert f"{len(pcb.board.traces)} of {len(everything)} selected" in pcb.w.hint.text()
+    choose(pcb, "Components only")
+    assert kinds(pcb) == {Component: len(pcb.board.components)}
+    choose(pcb, "Everything")
+    assert pcb.state.selection == everything
+
+
+def test_nothing_comes_back_after_deselecting_or_deleting(pcb):
+    pcb.w.pcb.select_all()
+    choose(pcb, "Traces only")
+    pcb.key(Qt.Key.Key_Delete)
+    assert not pcb.board.traces and pcb.board.vias and pcb.board.components
+    choose(pcb, "Everything")
+    assert not pcb.state.selection
+    pcb.w.pcb.select_all()
+    choose(pcb, "Traces only")  # there are none any more
+    assert not pcb.state.selection
+    pcb.key(Qt.Key.Key_Escape)
+    choose(pcb, "Everything")
+    assert not pcb.state.selection
+
+
+def test_kinds_and_sides_are_switched_one_by_one(pcb):
+    for key in ("components", "zones", "vias", "bottom"):
+        switch(pcb, key)
+    assert pcb.state.filter == SelectionFilter(components=False, zones=False, vias=False, bottom=False)
+    assert pcb.w.pcb.filter_combo.currentIndex() == -1
+    pcb.w.pcb.select_all()
+    assert pcb.state.selection == {t.id for t in pcb.board.traces if t.layer is Layer.TOP}
+    choose(pcb, "Everything")
+    assert all(pcb.w.actions_[f"select_{key}"].isChecked() for key in (*KINDS, *SIDES))
+
+
+def test_a_selection_box_and_clicks_obey_the_filter(pcb):
+    x0, y0, x1, y1 = (v / 1e6 for v in pcb.board.bbox(["outline"]))
+    choose(pcb, "Vias only")
+    pcb.drag((x0 - 1, y0 - 1), (x1 + 1, y1 + 1))
+    assert kinds(pcb) == {Via: len(pcb.board.vias)}
+    part = pcb.board.components[1]
+    pad = pcb.pad(next(p.label for p in pcb.board.pads(part)))
+    before = pcb.board.objects.copy()
+    pcb.click(*pad)
+    assert not pcb.state.selection and "Vias only" in pcb.w.hint.text()
+    pcb.drag(pad, (pad[0] + 5, pad[1]))  # starts a box instead of moving the part
+    assert pcb.board.objects == before
+    choose(pcb, "Components only")
+    pcb.click(*pad)
+    assert chosen(pcb) == [part]
+    pcb.click(*pad)  # does not step to the zone beneath
+    pcb.click(*pad)
+    assert chosen(pcb) == [part]
+
+
+def test_a_box_with_shift_adds_to_the_selection(pcb):
+    x0, y0, x1, y1 = (v / 1e6 for v in pcb.board.bbox(["outline"]))
+    part = pcb.board.components[1]
+    pcb.state.select([part.id])
+    pcb.state.set_filter(SelectionFilter(components=False, vias=False, zones=False))
+    pcb.state.select([part.id])  # chosen in a list, which the filter leaves alone
+    pcb.drag((x0 - 1, y0 - 1), (x1 + 1, y1 + 1), SHIFT)
+    assert kinds(pcb) == {Component: 1, Trace: len(pcb.board.traces)}
+
+
+def test_whole_net_and_delete_with_a_side(pcb):
+    net = next(v.net for v in pcb.board.vias if v.net)
+    choose(pcb, "Bottom copper only")
+    pcb.state.set_option(active_net=net)
+    pcb.w.pcb.select_net()
+    expected = {t.id for t in pcb.board.traces if t.net == net and t.layer is Layer.BOTTOM}
+    assert expected and pcb.state.selection == expected
+    top = [t for t in pcb.board.traces if t.layer is Layer.TOP]
+    pcb.w.pcb.select_all()
+    pcb.key(Qt.Key.Key_Delete)
+    assert pcb.board.traces == top and pcb.board.vias and all(z.layer is Layer.TOP for z in pcb.board.zones)
+
+
+def test_the_assistant_sees_the_filtered_selection(pcb):
+    pcb.w.pcb.select_all()
+    choose(pcb, "Zones only")
+    assert pcb.w.assistant.design().selected_objects == {z.id for z in pcb.board.zones}
+    assert kinds(pcb) == {Zone: len(pcb.board.zones)}
+
+
+def test_the_filter_rests_in_the_schematic(pcb):
+    bar = next(b for b in pcb.w.pcb.bars if b.objectName() == "toolbar_filter")
+    assert not bar.isHidden()
+    pcb.w.show_workspace("schematic")
+    assert bar.isHidden() and not pcb.w.actions_["select_traces"].isEnabled()
+
+
+def test_names():
+    assert [f.name for f in PRESETS.values()] == list(PRESETS)
+    assert EVERYTHING.switched("vias", False).switched("bottom", False).name == (
+        "Components, Traces, Zones, Outline (top side)"
+    )
+    assert SelectionFilter(*[False] * 7).name == "Nothing"

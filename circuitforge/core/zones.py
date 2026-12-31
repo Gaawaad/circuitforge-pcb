@@ -142,6 +142,11 @@ class _Block:
     need: int
 
 
+def zone_names(board: Board) -> dict[str, str]:
+    """Short names for the zones, which have none of their own: "zone1" and so on, with their ids."""
+    return {f"zone{number}": zone.id for number, zone in enumerate(board.zones, 1)}
+
+
 def fill_board(board: Board) -> dict[str, ZoneFill]:
     """Fill every zone. The result is remembered until the board changes."""
     cached = board.fills

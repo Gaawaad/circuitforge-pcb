@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from .answers import SCHEMA, Answer, BadAnswer, parse
+from .answers import ACTIONS, SCHEMA, Answer, BadAnswer, parse
 from .context import Context
 from .providers import AIError, Message, Provider, Trouble, Usage
 
@@ -39,7 +39,8 @@ those names in affected_objects.
 - Write for an engineer in plain, short sentences, in the language of the question. No Markdown tables or headings.
 
 - When the user wants something solved, improved or added, do it: propose the changes instead of describing how the \
-user could make them by hand. Leave out only what needs a decision or information that you do not have, and say what \
+user could make them by hand. The actions below cover nearly every edit of this program, so look for the one that \
+fits before you say that something cannot be done. Leave out only what needs a decision or information that you do not have, and say what \
 that is. The user sees a preview, checked by the program, and approves it, so never say that a change was made.
 
 Answer with one JSON object of this form and nothing else:
@@ -65,7 +66,27 @@ target the existing part it belongs to. It is placed and routed automatically.
 apart from each other, using their size.
   - rotate_part: target is a part, rotation the new angle in degrees.
   - set_trace_width: target is a net, width in mm. It applies to all of its traces.
-  - add_zone: target is a net, value the layer, top or bottom.
+  - add_zone: target is a net, value the layer, top or bottom. It fills the board, or the area with the corners in \
+points, such as ["0,0","20,0","20,10"].
+  - remove_zone, remove_traces, remove_vias: target says which: an id such as "zone1", a net, "no net", "all", or \
+"selected" for what the user has selected. value may limit it to one layer. x and y instead pick what is at a place.
+  - change_zone: target as for remove_zone. net is its new net, value its new layer, points its new corners, settings \
+any of clearance, min_width, thermal_gap, spoke_width, connection (thermal, holes, solid), islands (remove, keep), \
+priority, such as ["clearance=0.3"].
+  - set_trace_layer: target as above, value the new layer. set_copper_net: target as above, net the new net.
+  - add_trace: target is a net, points positions or pins such as ["R1.2","12,5"], value the layer. Prefer route_net.
+  - add_via: target is a net, with x and y. change_via: target as above. Both: settings diameter, drill.
+  - remove_selected: target is "selected". Deletes everything the user has selected.
+  - set_board_outline: settings width and height, or points.
+  - add_board_part: symbol is a footprint, with x and y, for parts that are not in the schematic, such as mounting holes.
+  - set_label: target is a part or "all", value where its name is printed: above, below, left, right, center, hidden.
+  - rename_part, rename_net: value is the new name. remove_net: target is a net that is only on the board.
+  - set_properties: target is a part, settings such as ["Tolerance=1%"].
+  - move_symbol, rotate_symbol, mirror_symbol: the symbol of a part in the schematic, as move_part; see on_sheet.
+  - set_rules: target is "board", a net or "class NAME", settings such as ["clearance=0.2","trace_width=0.3"]; \
+["class=NAME"] puts a net in a class. accept_problem: target is a problem id, reason why it is acceptable. Use these \
+two only when the user asks for exactly that, never to make a problem disappear.
+  - set_project_info: settings title, revision, author.
   - arrange_parts: target is "all" or parts such as "R1, C3". The program looks for places with short connections, \
 puts decoupling capacitors next to supply pins and draws the traces again. Prefer it to many move_part actions.
   - tidy_traces: target is a net, or "all". The program draws existing traces again where that makes them shorter.
@@ -117,6 +138,12 @@ class Result:
     context: Context  # what the service saw in the end
 
 
+#: For an answer without changes to a user who asked for one. Small models tend to describe the edit instead.
+NOTHING_DONE = (
+    "The user asked you to do this, but your answer has no changes. The program can do these actions: "
+    f"{', '.join(ACTIONS)}. If one of them does what the user wants, send the whole JSON object again with it in "
+    '"changes". If a decision or information is missing, or no action fits, say in "reply" exactly what.'
+)
 #: Tells what is wrong with an answer, in words for the model, or nothing.
 Review = Callable[[Answer], str]
 
@@ -165,13 +192,15 @@ def ask(provider: Provider, wanted: list[Message], context: Context, review: Rev
     first: Answer | None = None
     try:
         first = parse(reply.text, context)
-        said = review(first) if review and first.changes else ""
+        said = review(first) if review else ""
         if not said:
             return Result(first, reply.usage, context)
-        complaint = (
-            f"The program tried your changes on a copy of the design and found:\n{said}\n"
-            "Send the whole JSON object again with better changes. Leave out what cannot be done, and say so."
-        )
+        complaint = said
+        if first.changes:
+            complaint = (
+                f"The program tried your changes on a copy of the design and found:\n{said}\n"
+                "Send the whole JSON object again with better changes. Leave out what cannot be done, and say so."
+            )
     except BadAnswer as exc:
         complaint = (
             f"Your answer does not have the agreed form: {exc}. Send the corrected JSON object and nothing else."

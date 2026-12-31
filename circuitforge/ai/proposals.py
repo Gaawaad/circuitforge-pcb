@@ -23,11 +23,10 @@ from ..core.repairs import Repair, repair, repair_all, route_nets, update_board
 from ..core.schematic import Schematic, Symbol
 from ..core.sheet_ops import SheetChanges
 from ..core.tidy import tidy
-from ..core.units import mm
 from .answers import Change
+from .edits import EDITS, Edit, find_comp, find_net, layer_in
 
 BUILDS_ON = "It builds on a change that is not chosen"
-NARROWEST, WIDEST = mm(0.05), mm(20)
 EVERYTHING = ("", "*", "all", "everything", "all nets", "all problems")
 
 
@@ -36,22 +35,6 @@ class Step:
     change: Change
     text: str
     problem: str = ""  # why it cannot be done
-
-
-@dataclass(slots=True)
-class Edit:
-    board: Changes = field(default_factory=dict)
-    sheet: SheetChanges = field(default_factory=dict)
-    text: str = ""  # better than what is known before trying
-    #: The objects that it changes, as they were. With this, the edit is also used when other steps
-    #: before it are left out, as long as they did not touch the same objects.
-    before: dict[str, object] | None = None
-
-    def fits(self, board: Board, sheet: Schematic) -> bool:
-        return all(
-            (board.objects.get(k) if k in self.board else sheet.objects.get(k)) == v
-            for k, v in (self.before or {}).items()
-        )
 
 
 #: What each step does, by its number and the numbers of the steps made before it.
@@ -163,8 +146,12 @@ def _try(
             edit = _arranged(change, board, sheet, seconds, wanted)
         elif change.action == "tidy_traces":
             edit = _tidied(change, board, seconds, wanted)
+        elif change.action in _WITHOUT_SHEET and not _in_schematic(change.target, sheet, board):
+            edit = _WITHOUT_SHEET[change.action](change, board)
         elif change.action in _ON_SHEET:
             edit = _ON_SHEET[change.action](change, sheet)
+        elif change.action in EDITS:
+            edit = EDITS[change.action](change, board, sheet, follow)
         elif change.action in _ON_BOARD:
             edit = _ON_BOARD[change.action](change, board, follow)
         elif change.action == "set_value":
@@ -244,7 +231,7 @@ def _routed(change: Change, board: Board, seconds: float) -> Edit:
     name = change.target or change.net or ""
     if name.casefold() in EVERYTHING:
         nets = {n.id for n in board.nets}
-    elif net := _net(board, name):
+    elif net := find_net(board, name):
         nets = {net}
     else:
         raise OperationError(f"There is no net {name} on the board")
@@ -255,7 +242,7 @@ def _routed(change: Change, board: Board, seconds: float) -> Edit:
 def _arranged(change: Change, board: Board, sheet: Schematic, seconds: float, wanted: Callable[[], bool]) -> Edit:
     only = None
     if change.target.casefold() not in EVERYTHING:
-        only = {_part(board, ref).id for ref in change.target.replace(",", " ").split()}
+        only = {find_comp(board, ref).id for ref in change.target.replace(",", " ").split()}
     found = arrange(board, sheet, only, seconds, wanted)
     return Edit(found.changes, {}, found.text)
 
@@ -263,7 +250,7 @@ def _arranged(change: Change, board: Board, sheet: Schematic, seconds: float, wa
 def _tidied(change: Change, board: Board, seconds: float, wanted: Callable[[], bool]) -> Edit:
     nets = None
     if change.target.casefold() not in EVERYTHING:
-        net = _net(board, change.target)
+        net = find_net(board, change.target)
         if net is None:
             raise OperationError(f"There is no net {change.target} on the board")
         nets = {net}
@@ -271,24 +258,11 @@ def _tidied(change: Change, board: Board, seconds: float, wanted: Callable[[], b
     return Edit(found.changes, {}, found.text)
 
 
-def _net(board: Board, name: str) -> str | None:
-    folded = name.strip().casefold()
-    return next((n.id for n in board.nets if n.name.casefold() == folded), None)
-
-
 # -- edits of the board --------------------------------------------------------
 
 
-def _part(board: Board, ref: str) -> Component:
-    folded = ref.casefold()
-    found = next((c for c in board.components if c.ref.casefold() == folded), None)
-    if found is None:
-        raise OperationError(f"There is no part {ref} on the board")
-    return found
-
-
 def _move(change: Change, board: Board, follow: bool) -> Edit:
-    comp = _part(board, change.target)
+    comp = find_comp(board, change.target)
     if change.x is None or change.y is None:
         raise OperationError("The new position is missing")
     if max(abs(change.x), abs(change.y)) > 2000:
@@ -308,7 +282,7 @@ def _move(change: Change, board: Board, follow: bool) -> Edit:
 def _rotate(change: Change, board: Board, follow: bool) -> Edit:
     if change.rotation is None:
         raise OperationError("The new angle is missing")
-    return Edit(_turned(board, _part(board, change.target).id, change.rotation, follow))
+    return Edit(_turned(board, find_comp(board, change.target).id, change.rotation, follow))
 
 
 def _turned(board: Board, key: str, angle: float, follow: bool) -> Changes:
@@ -319,40 +293,13 @@ def _turned(board: Board, key: str, angle: float, follow: bool) -> Changes:
 
 
 def _flip(change: Change, board: Board, _follow: bool) -> Edit:
-    return Edit(ops.flip(board, [_part(board, change.target).id]))
-
-
-def _widen(change: Change, board: Board, _follow: bool) -> Edit:
-    net = _net(board, change.target)
-    if net is None:
-        raise OperationError(f"There is no net {change.target} on the board")
-    if change.width is None:
-        raise OperationError("The new width is missing")
-    width = mm(change.width)
-    if not NARROWEST <= width <= WIDEST:
-        raise OperationError("The new width is not usable")
-    traces = [t for t in board.traces if t.net == net]
-    if not traces:
-        raise OperationError(f"{board.net_name(net)} has no traces yet")
-    return Edit({t.id: replace(t, width=width) for t in traces})
-
-
-def _zone(change: Change, board: Board, _follow: bool) -> Edit:
-    net = _net(board, change.target)
-    if net is None:
-        raise OperationError(f"There is no net {change.target} on the board")
-    layer = Layer.TOP if (change.value or "").strip().casefold() == "top" else Layer.BOTTOM
-    if any(z.net == net and z.layer is layer for z in board.zones):
-        raise OperationError(f"{board.net_name(net)} already has a zone on that layer")
-    return Edit(ops.board_zone(board, layer, net)[1])
+    return Edit(ops.flip(board, [find_comp(board, change.target).id]))
 
 
 _ON_BOARD: dict[str, Callable[[Change, Board, bool], Edit]] = {
     "move_part": _move,
     "rotate_part": _rotate,
     "flip_part": _flip,
-    "set_trace_width": _widen,
-    "add_zone": _zone,
 }
 
 
@@ -398,6 +345,55 @@ _ON_SHEET: dict[str, Callable[[Change, Schematic], Edit]] = {
 }
 
 
+# -- the same for parts that are only on the board, as in a project without a schematic --
+
+
+def _in_schematic(target: str, sheet: Schematic, board: Board) -> bool:
+    """False only for a part, or the pin of one, that the board has and the schematic has not."""
+    names = {target.casefold(), target.casefold().rpartition(".")[0]}
+    return any(s.ref.casefold() in names for s in sheet.parts) or not any(
+        c.ref.casefold() in names for c in board.components
+    )
+
+
+def _pad(board: Board, pin: str) -> tuple[Component, str]:
+    ref, _, number = pin.strip().rpartition(".")
+    comp = find_comp(board, ref)
+    if number not in comp.footprint.pad_numbers:
+        raise OperationError(f"{comp.ref} has no pin {number}")
+    return comp, number
+
+
+def _connect_pad(change: Change, board: Board) -> Edit:
+    comp, number = _pad(board, change.target)
+    name = (change.net or "").strip()
+    if not name:
+        raise OperationError("The net is missing")
+    if now := comp.net_of(number):
+        raise OperationError(f"{comp.ref}.{number} is already connected to {board.net_name(now)}. Disconnect it first")
+    if net := find_net(board, name):
+        return Edit(ops.assign_pads(board, [(comp.id, number)], net))
+    if "." in name:
+        other, pad = _pad(board, name)
+        return Edit(ops.connect_pads(board, (comp.id, number), (other.id, pad))[1])
+    net, made = ops.create_net(board, name)
+    return Edit(made | ops.assign_pads(board, [(comp.id, number)], net))
+
+
+def _disconnect_pad(change: Change, board: Board) -> Edit:
+    comp, number = _pad(board, change.target)
+    if not comp.net_of(number):
+        raise OperationError(f"{comp.ref}.{number} is not connected")
+    return Edit(ops.assign_pads(board, [(comp.id, number)], None))
+
+
+_WITHOUT_SHEET: dict[str, Callable[[Change, Board], Edit]] = {
+    "connect_pin": _connect_pad,
+    "disconnect_pin": _disconnect_pad,
+    "remove_part": lambda c, b: Edit(ops.delete(b, [find_comp(b, c.target).id])),
+}
+
+
 def _value(change: Change, board: Board, sheet: Schematic) -> Edit:
     value = " ".join((change.value or "").split())
     if not value or len(value) > 60:
@@ -434,7 +430,10 @@ def _describe(change: Change, board: Board, sheet: Schematic) -> str:
             start = f" from {' and '.join(f'{w / 1e6:g}' for w in widths[:3])}" if widths else ""
             return f"Make the traces of {target}{start} to {change.width:g} mm wide"
         case "add_zone":
-            return f"Fill the {(change.value or 'bottom').strip().lower()} layer with a zone of {target}"
+            layer = layer_in(change.value) or Layer.BOTTOM
+            if change.points:
+                return f"Add a zone of {target} with {len(change.points)} corners on the {layer.value} layer"
+            return f"Fill the {layer.value} layer with a zone of {target}"
         case "set_value" | "set_footprint":
             symbol = next((s for s in sheet.parts if s.ref.casefold() == target.casefold()), None)
             if change.action == "set_footprint":
@@ -456,10 +455,16 @@ def _describe(change: Change, board: Board, sheet: Schematic) -> str:
             return f"Route {target or 'the missing connections'}"
         case "fix_problem":
             return f"Repair: {change.issue.text}" if change.issue else "Repair the reported problems"
-    return f"{change.action} {target}"
+    return f"{change.action.replace('_', ' ').capitalize()} {target}".rstrip()
 
 
 def moved_parts(old: Board, new: Board) -> list[str]:
     """References of the parts that a plan changes."""
     before = {c.id: c for c in old.components}
     return sorted((c.ref for c in new.components if before.get(c.id) != c), key=natural_key)
+
+
+def changed_zones(old: Board, new: Board) -> set[str]:
+    """Ids of the zones that a plan adds, changes or removes."""
+    before, after = ({z.id: z for z in b.zones} for b in (old, new))
+    return {k for k in before | after if before.get(k) != after.get(k)}

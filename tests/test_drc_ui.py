@@ -175,6 +175,10 @@ def test_routing_too_close_warns_but_is_allowed(board):
     board.key(Qt.Key.Key_X)
     board.state.set_option(active_net=board.board.nets[0].id)
     line = top + 0.125 + 0.1
+    # Close enough that a pixel of the screen is much smaller than the distances that count here.
+    board.canvas.view.fit(
+        (mm(x - 5), mm(line - 3), mm(x + 5), mm(line + 3)), board.canvas.width(), board.canvas.height()
+    )
     board.click(x - 4, line)
     board.hover(x + 0.5, line)
     assert board.canvas.tool.crowded and not board.canvas.tool.blocked
