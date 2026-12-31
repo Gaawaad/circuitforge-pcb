@@ -38,6 +38,7 @@ from .assistant import AssistantPanel
 from .board_link import BoardLink
 from .board_workspace import BoardWorkspace
 from .calculators_window import CalculatorsWindow
+from .chat_window import ChatWindow
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
 from .examples_dialog import ExamplesDialog
 from .export_dialog import ExportDialog
@@ -113,6 +114,7 @@ class MainWindow(QMainWindow):
         self._calculators: CalculatorsWindow | None = None
         self._build_status()
         self._build_docks()
+        self.chat = ChatWindow(self, self.assistant)
         self._build_actions()
         self._build_toolbars()
         self._connect()
@@ -120,7 +122,7 @@ class MainWindow(QMainWindow):
         self._default_layout = self.saveState()
         if geometry := settings.value("window/geometry"):
             self.restoreGeometry(geometry)
-        self._restore_layout(settings.value(LAYOUT_KEY))
+        self._restore_layout(settings.value(LAYOUT_KEY), start=True)
         self._timer = QTimer(self, interval=AUTOSAVE_SECONDS * 1000)
         self._timer.timeout.connect(self.autosave)
         self._timer.start()
@@ -224,7 +226,7 @@ class MainWindow(QMainWindow):
         if matches:
             new.model.select(matches)
 
-    def _restore_layout(self, layout) -> None:
+    def _restore_layout(self, layout, start: bool = False) -> None:
         """Toolbars and panels of the inactive workspace are hidden, but not forgotten."""
         self._leave_page()
         for workspace in self.workspaces.values():
@@ -233,6 +235,7 @@ class MainWindow(QMainWindow):
             self.restoreState(layout)
         for workspace in self.workspaces.values():
             workspace.remember_bars()
+        self.chat.layout_restored(start)
         self._activate(self.active)
 
     def _layout(self):
@@ -275,7 +278,7 @@ class MainWindow(QMainWindow):
                 dock.setWidget(self.simulation)
                 self.sheet.bars.append(dock)
             elif key == "assistant":
-                dock.setWidget(self.assistant)
+                pass  # filled by the ChatWindow, when the chat is pinned to the side
             else:
                 stack = QStackedWidget()
                 for workspace in self.workspaces.values():
@@ -512,8 +515,9 @@ class MainWindow(QMainWindow):
             group.addAction(action)
             themes.addAction(action)
         panels = view.addMenu("&Panels")
-        for dock in self.docks.values():
-            panels.addAction(dock.toggleViewAction())
+        for key, dock in self.docks.items():
+            if key != "assistant":  # opened with its own command, because it need not be a panel
+                panels.addAction(dock.toggleViewAction())
         panels.addSeparator()
         panels.addAction(add("reset_layout", "Reset panel layout", self.reset_layout))
 
@@ -522,6 +526,16 @@ class MainWindow(QMainWindow):
 
         ai_menu = bar.addMenu("&Assistant")
         ai_menu.addAction(self.actions_["assistant"])
+        ai_menu.addAction(
+            add(
+                "ai_character",
+                "Show the character on the &design",
+                self.chat.set_opener,
+                tip="A click on it opens the chat",
+                checkable=True,
+            )
+        )
+        self.actions_["ai_character"].setChecked(self.chat.show_opener)
         ai_menu.addSeparator()
         for key, text, slot in (
             ("ai_fix", "&Fix the reported problems", self.assistant.fix_problems),
@@ -684,7 +698,8 @@ class MainWindow(QMainWindow):
             workspace.canvas.restyle()
             workspace.messages.rebuild()
             workspace.library.preview.update()
-        self.assistant.rebuild()
+        self.assistant.restyle()
+        self.chat.restyle()
         self.simulation.rebuild()
         self.pcb.layers.sync()
         for page in (self._view3d, self._fab):
@@ -867,20 +882,11 @@ class MainWindow(QMainWindow):
         return self._save_to(self.state.path) if self.state.path else self.save_as()
 
     def show_assistant(self) -> None:
-        self._open_assistant()
+        self.chat.show()
         self.assistant.input.setFocus()
 
-    def _open_assistant(self) -> None:
-        dock, beside = self.docks["assistant"], self.docks["properties"]
-        opening = dock.isHidden()
-        width = beside.width()
-        dock.show()
-        dock.raise_()
-        if opening and not dock.isFloating():  # takes its room from the canvas, not from the panel beside it
-            self.resizeDocks([beside, dock], [width, 380], Qt.Orientation.Horizontal)
-
     def _ask_assistant(self, question: Callable[[], None]) -> None:
-        self._open_assistant()
+        self.chat.show()
         question()
 
     def show_simulation(self) -> None:
@@ -1081,11 +1087,13 @@ class MainWindow(QMainWindow):
             return
         self.settings.setValue("window/geometry", self.saveGeometry())
         self.settings.setValue(LAYOUT_KEY, self._layout())
+        self.chat.closing()
         self._timer.stop()
         self.state.close()
         self.recovery.close()
         self.assistant.learner.end_project()
         self.assistant.clear()
+        self.assistant.quiet()
         self.simulation.closing()
         self.fixer.close()
         if self._calculators is not None:

@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.3.0
+
+A new look for the chat with the assistant.
+
+- **The chat is a rounded window above the design.** Move it by its head, and drag its edges to change its size. One button pins it to the side like the other panels. Its place is remembered
+- **A small chip** in the corner of the design opens the chat. It looks around while the assistant works, so you can close the chat meanwhile. **Assistant > Show the character on the design** hides it
+- Your messages and the answers are bubbles. Each step of a task is a card with what was done and why, and a click shows its result
+- Below an answer: whether it was written on this computer or online, by which service and model, how long it took, and **What was used**
+- **Copy**, **Read aloud**, **Ask again**, and thumbs up or down. The assistant hears with your next question what you thought of the answer
+- **Speak instead of typing.** Groq, Mistral or Google Gemini writes down what you say, and the text waits in the message until you send it. You are asked before the first recording goes out
+- Reading aloud uses a voice of your computer and sends nothing
+
 ## 2.11.0
 
 The assistant learns from what you do with its proposals.

@@ -382,9 +382,13 @@ ICONS: dict[str, Callable[[QPainter], None]] = {
 }
 
 
-def icon(name: str, theme: Theme) -> QIcon:
+def icon(name: str, theme: Theme, color: str = "") -> QIcon:
+    """``color`` replaces the colour of the theme's text."""
+    from .chat_icons import CHAT_ICONS
+
+    draw = ICONS.get(name) or CHAT_ICONS[name]
     result = QIcon()
-    for mode, color in ((QIcon.Mode.Normal, theme.text), (QIcon.Mode.Disabled, theme.muted)):
+    for mode, tone in ((QIcon.Mode.Normal, color or theme.text), (QIcon.Mode.Disabled, theme.muted)):
         for ratio in (1, 2):
             pixmap = QPixmap(24 * ratio, 24 * ratio)
             pixmap.setDevicePixelRatio(ratio)
@@ -393,10 +397,8 @@ def icon(name: str, theme: Theme) -> QIcon:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             if mode is QIcon.Mode.Disabled:
                 p.setOpacity(0.5)
-            p.setPen(
-                QPen(QColor(color), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-            )
-            ICONS[name](p)
+            p.setPen(QPen(QColor(tone), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            draw(p)
             p.end()
             result.addPixmap(pixmap, mode)
     return result

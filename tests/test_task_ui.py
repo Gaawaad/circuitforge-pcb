@@ -56,7 +56,7 @@ def test_the_version_2_7_workflow(bench, monkeypatch):  # noqa: F811
     [dialog] = bench.consents
     assert all(m["content"] in bench._consent_text(dialog) for m in bench.requests[0].body["messages"])
     assert "up to 15 steps" in " ".join(label.text() for label in dialog.findChildren(assistant.QLabel))
-    for words in ("✓ Try", "✓ Check", "Simulated: See how fast", "frequency", "Calculated", "Tried on a copy",
+    for words in ("✓ Try", "✓ Check", "Simulated", "See how fast", "frequency", "Calculated", "Tried on a copy",
                   "It blinks twice as fast.", "come from the program", "1 change applied"):  # fmt: skip
         assert words in bench.text, words
     assert value(state.sheet.design, "C1") == "4.7u" and value(state.sheet.design, "R3") != "1k"

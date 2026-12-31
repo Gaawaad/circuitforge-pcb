@@ -257,7 +257,7 @@ Acceptance: what repairs, routing and the assistant draw has a width that suits 
 | The assistant can leave both to the program | Done | `test_the_assistant_can_leave_width_and_corners_to_the_program` |
 | Widths from the current of each net | Open; needs currents from the user or the simulation | |
 
-## Version 2.11: the assistant that learns (this version)
+## Version 2.11: the assistant that learns
 
 > i want the AI part works as an agent learn and improved
 
@@ -271,6 +271,22 @@ Acceptance: what the user does with proposals changes later proposals without be
 | Nothing learned names a part, net or project, and only sentences of the program are sent | Done | `test_mistakes_name_nothing_of_the_design`, `test_nothing_unknown_is_told` |
 | Readable, can be switched off and deleted | Done | `test_it_learns_a_habit_and_uses_it`, `test_nothing_is_forgotten_by_cancel`, `test_without_learning` |
 | How much real models improve by it | Open; needs accounts | |
+
+## Version 3.3: a new look for the chat (this version)
+
+> we want to make the ai chat some thing like this (with a picture of a rounded chat window)
+
+Acceptance: the chat looks like a conversation, shows what each step did and who answered, stays out of the way of the design, and can be used by voice.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| A window above the design that moves, changes its size and can be pinned | Done | `test_the_window_opens_moves_pins_and_is_remembered` |
+| Step cards with their results | Done | `test_steps_are_cards_that_open_and_stay_open` |
+| Service, model, time and what was used below each answer | Done | `test_an_answer_says_who_wrote_it_and_what_was_used` |
+| Copy, ask again, thumbs | Done | `test_thumbs_reach_the_model_with_the_next_question`, `test_asking_again_leaves_out_the_answer_before` |
+| Voice input, only to services that the user agreed to | Done with simulated services and a simulated microphone | `test_speech_goes_into_the_message_and_is_not_sent`, `test_the_user_is_asked_before_a_recording_goes_out` |
+| Answers read aloud | Done | `test_answers_are_read_aloud_when_wanted` |
+| Earlier conversations kept and opened again, talking hands-free | Open | |
 
 ## Later versions
 
@@ -286,6 +302,7 @@ Acceptance: what the user does with proposals changes later proposals without be
 | 2.8 | Done: ten more example circuits and a window to choose one |
 | 2.10 | Done: groups of nets whose traces get the same length |
 | 2.11 | Done: the assistant learns from what the user keeps, changes, undoes and leaves out |
+| 3.3 | Done: a new look for the chat, voice input and answers read aloud |
 | 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 

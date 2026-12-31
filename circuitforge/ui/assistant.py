@@ -4,21 +4,23 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import escape
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QMimeData, Qt, QUrl
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeyEvent
+from PySide6.QtCore import QEvent, QMimeData, Qt, QTimer, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QGuiApplication, QKeyEvent
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
-    QGridLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
@@ -28,25 +30,30 @@ from ..ai.commands import asks_for_edit, read_note, read_order, wants_steps
 from ..ai.context import Context, Design, Scope, Target, build_context
 from ..ai.edits import EDITS
 from ..ai.experience import Lesson
+from ..ai.hearing import HEARING, LONGEST, first_heard
 from ..ai.prompts import NOTHING_DONE, Exchange, Task, messages
 from ..ai.proposals import Cache, Step, plan, shortcomings
-from ..ai.providers import AIError, Message, Trouble
-from ..ai.router import KIND_OF, KINDS, Candidate, Kind, Measured, Routed, Router, line_up
+from ..ai.providers import PROVIDERS, AIError, Connection, Message, Trouble
+from ..ai.router import GRADES, KIND_OF, KINDS, Candidate, Kind, Measured, Routed, Router, line_up
 from ..core.checks import Issue, Severity
 from ..core.drc_rules import RULES as BOARD_RULES
 from ..core.erc import RULES as SHEET_RULES
 from ..core.model import Component
 from ..core.ops import OperationError
 from ..core.report import values
+from . import chat
 from .ai_dialogs import DataDialog, Receiver
 from .ai_meter import LimitsPanel
 from .ai_settings import MOST_NOTES, AISettings, Job
 from .ai_settings_dialog import AISettingsDialog
+from .chat import Conversation, Elided, Said, Steps, Told
+from .chat_character import Character, Mood
 from .drafter import Drafter, about_papers
 from .fixing import SIDES, Outcome, describe
 from .learning import Learner
 from .notes_dialog import NotesDialog
 from .task import Worker
+from .voice import Recorder, Speaker, VoiceError
 from .widgets import ChoiceCombo, plural
 
 if TYPE_CHECKING:
@@ -61,11 +68,17 @@ SCOPES: dict[str, object] = {
 }
 WAITING = "Waiting for an answer…"
 MOST_LEFT = 8  # problems shown, and sent to the service, at a time
+CAREFUL = "AI can be wrong, so check before you rely on it."
+LIKED = {
+    True: "\n(The user marked this answer as helpful.)",
+    False: "\n(The user marked this answer as not helpful. Answer differently.)",
+}
 ALREADY_TRIED = "The program's own repairs do not solve these problems, so do not use fix_problem for them."
 _VERBS = r"solve|fix|repair|resolve|correct|route|auto-?route"
 _THINGS = r"issues?|problems?|errors?|warnings?|violations?|mistakes?|connections?|nets|traces|board|pcb|schematic|drc|erc|everything|all|them|it"
 WELCOME = (
-    "Ask about your design, or use a button below. Examples:",
+    "What shall we work on?",
+    "Ask about your design, or tell me what to change. You see every change before it is made. Examples:",
     (
         "Solve my issues in the PCB.",
         "Remove the copper zones without a net.",
@@ -95,9 +108,24 @@ class _Input(QPlainTextEdit):
     def __init__(self, panel: AssistantPanel) -> None:
         super().__init__()
         self.panel = panel
-        self.setPlaceholderText("Ask about your design, or drop a document or a picture of a circuit here")
+        self.setPlaceholderText("Ask, or say what to change…")
         self.setTabChangesFocus(True)
-        self.setFixedHeight(64)
+        self.setAccessibleName("Message to the assistant")
+        self.document().setDocumentMargin(3)
+        self.document().documentLayout().documentSizeChanged.connect(lambda _size: self._fit())
+        self._fit()
+
+    def _fit(self) -> None:
+        """As high as the text, up to six lines."""
+        lines = min(6, max(1, round(self.document().size().height())))
+        self.setFixedHeight(lines * self.fontMetrics().lineSpacing() + 8)
+
+    def event(self, event: QEvent) -> bool:
+        # Otherwise the command that ends a tool of the canvas would take the key.
+        if event.type() == QEvent.Type.ShortcutOverride and event.key() == Qt.Key.Key_Escape and not self.panel.pinned:
+            event.accept()
+            return True
+        return super().event(event)
 
     # Files and pictures open the window for documents, with what is typed so far as the notes.
 
@@ -117,6 +145,8 @@ class _Input(QPlainTextEdit):
                 self.panel.work_typed()
             else:
                 self.panel.send_typed()
+        elif event.key() == Qt.Key.Key_Escape and not self.panel.pinned:
+            self.panel.close_button.click()
         else:
             super().keyPressEvent(event)
 
@@ -126,7 +156,10 @@ class AssistantPanel(QWidget):
         super().__init__()
         self.window_, self.state, self.ai = window, window.state, ai
         self.history: list[Exchange] = []
-        self._blocks: list[str] = []
+        self._blocks: list[chat.Block] = []
+        self._repeat: Callable[[], bool] | None = None  # asks the last question once more
+        self._started = 0.0
+        self.pinned = False
         self._targets: list[Target] = []  # what the links in the conversation lead to
         self._proposals: list[tuple[list[Change], Cache | None]] = []
         self._offers: list[str] = []  # rules that the assistant suggests to remember
@@ -141,25 +174,76 @@ class AssistantPanel(QWidget):
         self.learner = Learner(self)
         self.setAcceptDrops(True)
 
-        self.service = QLabel()
-        self.service.setProperty("role", "muted")
-        settings = QPushButton("AI settings…")
-        settings.clicked.connect(self.edit_settings)
-        self.clear_button = QPushButton("Clear")
-        self.clear_button.setToolTip("Forget this conversation")
-        self.clear_button.clicked.connect(self.clear)
-        top = QHBoxLayout()
-        top.addWidget(self.service, 1)
-        top.addWidget(self.clear_button)
-        top.addWidget(settings)
+        self.speaker = Speaker(self)
+        self.recorder = Recorder()
+        self._hearing: Job | None = None  # a recording is being written down
+        self._clock = QTimer(self, interval=250)
+        self._clock.timeout.connect(self._tick)
+        self._tools: list[chat.Tool] = []
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+
+        self.view = Conversation(window.colors, *WELCOME)
+        self.view.anchorClicked.connect(self._link)
+        self.view.acted.connect(self._act)
+        self.view.exampleChosen.connect(self._take_example)
         self.meter = LimitsPanel(ai, window.colors)
         self.meter.chip.clicked.connect(window.show_assistant)
-        self.view = QTextBrowser()
-        self.view.setOpenLinks(False)
-        self.view.setOpenExternalLinks(False)
-        self.view.anchorClicked.connect(self._link)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        self.head = self._build_head()
+        layout.addWidget(self.head)
+        layout.addWidget(self.view, 1)
+        layout.addWidget(self._build_foot())
+        self.setMinimumWidth(300)
+        self.state.analysisChanged.connect(self._count_problems)
+        self.state.sheet.checked.connect(self._count_problems)
+        self.ai.changed.connect(self._settings_changed)
+        self.state.projectChanged.connect(self._project_changed)
+        self._show_service()
+        self._count_problems()
+        self.restyle()
+
+    # -- the parts of the panel ---------------------------------------------
+
+    def _tool(self, *args, **more) -> chat.Tool:
+        tool = chat.Tool(*args, **more)
+        self._tools.append(tool)
+        return tool
+
+    def _build_head(self) -> QFrame:
+        head = QFrame(objectName="head")
+        self.character = Character(self.window_.colors, 40)
+        title = QLabel("Assistant")
+        title.setProperty("role", "title")
+        self.service = Elided()
+        self.service.setProperty("role", "muted")
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        names.addWidget(title)
+        names.addWidget(self.service)
+        self.aloud = self._tool("speaker", "Read answers aloud", self._aloud_changed, checkable=True)
+        self.aloud.setChecked(bool(self.window_.settings.value("chat/aloud", False, type=bool)))
+        self.aloud.setToolTip("Read every answer aloud, with a voice of your computer")
+        memory = self._tool("memory", "What the assistant remembers", self.edit_notes)
+        self.clear_button = self._tool("new_chat", "New chat", self.clear)
+        self.clear_button.setToolTip("Start again and forget this conversation")
+        self.pin_button = self._tool("pin", "Pin to the side", lambda: None)
+        settings = self._tool("settings", "AI settings", self.edit_settings)
+        self.close_button = self._tool("close", "Close the chat", lambda: None)
+        row = QHBoxLayout(head)
+        row.setContentsMargins(12, 8, 8, 8)
+        row.setSpacing(2)
+        row.addWidget(self.character)
+        row.addSpacing(6)
+        row.addLayout(names, 1)
+        for tool in (self.aloud, memory, self.clear_button, self.pin_button, settings, self.close_button):
+            row.addWidget(tool)
+        return head
+
+    def _build_foot(self) -> QFrame:
         self.quick: dict[str, QPushButton] = {}
-        quick = QGridLayout()
+        chips = []
         for key, text, tip, slot in (
             (
                 "fix",
@@ -171,59 +255,289 @@ class AssistantPanel(QWidget):
             ("schematic", "Review schematic", "Look for likely mistakes in the circuit", self.review_schematic),
             ("layout", "Review PCB", "Suggest improvements to placement and traces", self.review_layout),
             (
-                "draft",
-                "Circuit from a document or picture…",
-                "Draft a schematic from a PDF, a picture, a Word file or your notes. You check it before it is added",
-                self.drafter.open,
-            ),
-            (
                 "task",
-                "Work on it in steps",
+                "Work in steps",
                 "Type a task first. The assistant plans it, calculates, simulates, tries changes on a copy and checks "
                 "them. You see the result before anything changes (Ctrl+Enter)",
                 self.work_typed,
             ),
         ):
-            button = QPushButton(text)
+            button = QPushButton(text, objectName="chip")
             button.setToolTip(tip)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _c=False, s=slot: s())
-            wide = key in ("draft", "task")
-            quick.addWidget(
-                button, len(self.quick) // 2 + (key == "task"), 0 if wide else len(self.quick) % 2, 1, 2 if wide else 1
-            )
+            chips.append(button)
             self.quick[key] = button
+
+        attach = self._tool("attach", "Circuit from a document or picture", self.drafter.open, 20)
+        attach.setToolTip(
+            "Draft a schematic from a PDF, a picture, a Word file or your notes. You check it before it is added. "
+            "Files can also be dropped on the chat"
+        )
+        self.quick["draft"] = attach  # rests like the others while an answer is awaited
+        self.input = _Input(self)
+        self.voice_button = self._tool("mic", "Speak", self.voice, 20)
+        self.voice_button.setToolTip("Speak instead of typing. Click again when you are done")
+        entry = QFrame(objectName="entry")
+        inside = QHBoxLayout(entry)
+        inside.setContentsMargins(12, 5, 6, 5)
+        inside.addWidget(self.input, 1)
+        inside.addWidget(self.voice_button, 0, Qt.AlignmentFlag.AlignBottom)
+        self.send_button = chat.Tool("send", "Send", self._send_or_stop, 20)
+        self.send_button.setObjectName("send")
+        self.send_button.setFixedSize(38, 38)
+        writing = QHBoxLayout()
+        writing.setSpacing(6)
+        writing.addWidget(attach, 0, Qt.AlignmentFlag.AlignBottom)
+        writing.addWidget(entry, 1)
+        writing.addWidget(self.send_button, 0, Qt.AlignmentFlag.AlignBottom)
+
         self.scope = ChoiceCombo(SCOPES, Scope.AUTO)
         self.scope.setToolTip(
             "Which part of the design goes with a question. Automatic takes the selected parts, or an overview."
         )
-        self.show_data = QPushButton("View data…")
+        self.show_data = QPushButton("View data…", objectName="disclosure")
         self.show_data.setToolTip("See exactly what would be sent")
         self.show_data.clicked.connect(self.view_data)
         data = QHBoxLayout()
         label = QLabel("Data")
         label.setProperty("role", "muted")
         data.addWidget(label)
-        data.addWidget(self.scope, 1)
+        data.addWidget(self.scope)
         data.addWidget(self.show_data)
-        self.input = _Input(self)
-        self.send_button = QPushButton("Send")
-        self.send_button.clicked.connect(self._send_or_stop)
-        entry = QHBoxLayout()
-        entry.addWidget(self.input, 1)
-        entry.addWidget(self.send_button, 0, Qt.AlignmentFlag.AlignBottom)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 6, 8, 8)
-        layout.addLayout(top)
-        layout.addWidget(self.view, 1)
-        layout.addWidget(self.meter)
-        layout.addLayout(quick)
-        layout.addLayout(data)
-        layout.addLayout(entry)
-        self.setMinimumWidth(300)
-        self.ai.changed.connect(self._settings_changed)
-        self.state.projectChanged.connect(self._project_changed)
-        self._show_service()
+        data.addStretch(1)
+        careful = Elided("AI can be wrong")
+        careful.setProperty("role", "muted")
+        careful.setToolTip(CAREFUL)
+        data.addWidget(careful)
+
+        foot = QFrame(objectName="foot")
+        column = QVBoxLayout(foot)
+        column.setContentsMargins(12, 9, 12, 9)
+        column.setSpacing(8)
+        column.addWidget(chat.Chips(chips))
+        column.addWidget(self.meter)
+        column.addLayout(writing)
+        column.addLayout(data)
+        return foot
+
+    def restyle(self) -> None:
+        self.setStyleSheet(chat.style(self._theme))
+        for tool in self._tools:
+            tool.restyle(self._theme)
+        self._show_aloud()
+        self._show_voice()
+        self._show_send()
+        self.character.update()
         self.rebuild()
+
+    def _show_send(self) -> None:
+        self.send_button.name = "stop" if self._job else "send"
+        self.send_button.call("Stop" if self._job else "Send")
+        self.send_button.restyle(self._theme, self._theme.accent_text)
+
+    def pinned_now(self, on: bool) -> None:
+        """Told by the window that holds the chat."""
+        self.pinned = on
+        self.pin_button.name = "float" if on else "pin"
+        self.pin_button.call("Show above the design" if on else "Pin to the side")
+        self.pin_button.restyle(self._theme)
+        self.close_button.setVisible(not on)  # a panel has a button of its own
+
+    def _count_problems(self) -> None:
+        count = len(self.state.sheet.erc.issues) + len(self.state.issues)
+        self.quick["fix"].setText(f"Fix {plural(count, 'problem')}" if count else "Fix problems")
+
+    def _take_example(self, text: str) -> None:
+        self.input.setPlainText(text)
+        self.input.moveCursor(self.input.textCursor().MoveOperation.End)
+        self.input.setFocus()
+
+    # -- below an answer ----------------------------------------------------
+
+    def _act(self, name: str, part: chat._Part) -> None:
+        answer = part.block
+        number = next((i for i, b in enumerate(self._blocks) if b is answer), None)
+        if number is None or not isinstance(answer, chat.Answer):
+            return
+        if name == "copy":
+            QGuiApplication.clipboard().setText(answer.plain)
+            self.state.message.emit("Answer copied", False)
+        elif name == "speaker":
+            if self.speaker.speaking:
+                self.speaker.stop()
+            else:
+                self._read_aloud(answer.plain)
+        elif name == "again" and self._repeat and not self._job:
+            if self._repeat():
+                self._blocks[number] = replace(answer, again=False)
+                self.rebuild()
+        elif name in ("thumb_up", "thumb_down"):
+            up = name == "thumb_up"
+            self._blocks[number] = replace(answer, liked=None if answer.liked is up else up)
+            self._judge(answer.exchange, self._blocks[number].liked)
+            self.rebuild()
+
+    def _judge(self, answered: tuple[str, str] | None, liked: bool | None) -> None:
+        """The model reads with the next question what the user thought of the answer."""
+        for number, exchange in enumerate(self.history):
+            if answered and exchange.question == answered[0] and exchange.answer.startswith(answered[1]):
+                text = exchange.answer
+                for said in LIKED.values():
+                    text = text.replace(said, "")
+                self.history[number] = replace(exchange, answer=text + (LIKED[liked] if liked is not None else ""))
+
+    def _read_aloud(self, text: str) -> None:
+        try:
+            self.speaker.say(text)
+        except VoiceError as exc:
+            self._note(str(exc))
+
+    def _aloud_changed(self) -> None:
+        self.window_.settings.setValue("chat/aloud", self.aloud.isChecked())
+        self._show_aloud()
+        if not self.aloud.isChecked():
+            self.speaker.stop()
+
+    def _show_aloud(self) -> None:
+        self.aloud.restyle(self._theme, self._theme.accent if self.aloud.isChecked() else self._theme.muted)
+
+    # -- speaking instead of typing ------------------------------------------
+
+    def _hearers(self) -> list[Connection]:
+        """Services that are switched on and can write down a recording."""
+        if self.ai.local_only:
+            return []
+        found = (self.ai.connection(p) for p in HEARING if self.ai.enabled(p))
+        return [c for c in found if c.key]
+
+    def voice(self) -> None:
+        """Start listening, or write down what was said."""
+        if self._hearing:
+            self._stop_hearing()
+        elif self.recorder.running:
+            self._write_down()
+        else:
+            hearers = self._hearers()
+            if not hearers:
+                names = [PROVIDERS[p].info.name for p in HEARING]
+                why = (
+                    "The AI settings do not allow sending data to other computers, and voice input needs that."
+                    if self.ai.local_only
+                    else f"Voice input needs {names[0]}, {names[1]} or {names[2]}. Switch one on in the AI settings."
+                )
+                self._note(why)
+                return
+            if not self._may_hear(hearers):
+                return
+            self.speaker.stop()
+            try:
+                self.recorder.start()
+            except VoiceError as exc:
+                self._note(str(exc))
+                return
+            self._clock.start()
+        self._show_voice()
+
+    def _may_hear(self, hearers: Sequence[Connection]) -> bool:
+        """A recording only goes to services that the user agreed to."""
+        settings = self.window_.settings
+        known = str(settings.value("chat/hearers", "")).split()
+        if all(c.provider in known for c in hearers):
+            return True
+        names = [PROVIDERS[c.provider].info.name for c in hearers]
+        text = f"Your recording goes to {names[0]}, which writes it down."
+        if len(names) > 1:
+            text += f" When that does not work, it goes to {' or '.join(names[1:])}."
+        text += " The text then appears in the chat, where you can check it before you send it."
+        if training := [n for c, n in zip(hearers, names, strict=True) if self.ai.trains(c.provider)]:
+            text += f"\n\nThe terms of {' and '.join(training)} allow learning from what is sent."
+        box = QMessageBox(QMessageBox.Icon.Question, "Voice input", text, parent=self.window_)
+        box.setStandardButtons(QMessageBox.StandardButton.Cancel)
+        # Made here, because Python would not hear of the end of a button that the box makes.
+        yes = QPushButton("Start speaking")
+        box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
+        always = QCheckBox("Do not ask again for these services")
+        box.setCheckBox(always)
+        chosen: list[bool] = []
+        yes.clicked.connect(lambda: chosen.append(True))
+        box.exec()
+        remember = always.isChecked()
+        box.deleteLater()
+        if not chosen:
+            return False
+        if remember:
+            settings.setValue("chat/hearers", " ".join(dict.fromkeys([*known, *(c.provider for c in hearers)])))
+        return True
+
+    def _write_down(self) -> None:
+        self._clock.stop()
+        try:
+            wave = self.recorder.stop()
+        except VoiceError as exc:
+            self._note(str(exc))
+            self._show_voice()
+            return
+        hearers, transport = self._hearers(), self.ai.transport
+        job = Job(lambda: first_heard(hearers, wave, lambda: job is self._hearing, transport), self, "listening")
+        self._hearing = job
+        job.done.connect(lambda text: self._heard(job, text))
+        job.failed.connect(lambda error: self._heard(job, "", error))
+        job.start()
+        self._show_voice()
+
+    def _heard(self, job: Job, text: str, error: AIError | None = None) -> None:
+        if job is not self._hearing:
+            return
+        self._hearing = None
+        self._show_voice()
+        if error:
+            self.show_error(error)
+            return
+        cursor = self.input.textCursor()
+        before = self.input.toPlainText()[: cursor.selectionStart()]
+        cursor.insertText(f" {text}" if before and not before[-1].isspace() else text)
+        self.input.setFocus()
+
+    def _stop_hearing(self) -> None:
+        self._clock.stop()
+        self.recorder.cancel()
+        if self._hearing:
+            self._hearing.abandon()
+            self._hearing = None
+        self._show_voice()
+
+    def _tick(self) -> None:
+        if self.recorder.seconds >= LONGEST:
+            self._write_down()
+        self._show_voice()
+
+    def _show_voice(self) -> None:
+        listening = self.recorder.running
+        words = "Stop and write it down" if listening else "Cancel" if self._hearing else "Speak"
+        self.voice_button.call(words, "" if words != "Speak" else "Speak instead of typing. Click again when done")
+        self.voice_button.restyle(self._theme, self._theme.accent if listening or self._hearing else self._theme.muted)
+        self._show_mood()
+
+    def _show_mood(self) -> None:
+        """The line below the title, and the face of the character."""
+        if self.recorder.running:
+            text, mood = f"Listening, {self.recorder.seconds:.0f} s", Mood.LISTENING
+        elif self._hearing:
+            text, mood = "Writing down what you said…", Mood.WORKING
+        elif self._job:
+            text, mood = "Working…", Mood.WORKING
+        else:
+            text, mood = self._services, Mood.IDLE
+        self.service.setText(text)
+        self.character.feel(mood)
+        if window := getattr(self.window_, "chat", None):  # which is made after this panel
+            window.opener.feel(mood)
+
+    def quiet(self) -> None:
+        """The window closes."""
+        self._stop_hearing()
+        self.speaker.stop()
 
     # -- what the user can ask --------------------------------------------
 
@@ -234,7 +548,7 @@ class AssistantPanel(QWidget):
             self.worker.reply(text)
         elif text and not self._job and (note := read_note(text)):
             self.input.clear()
-            self._add(_user(text))
+            self._say(text)
             self.remember(note)
         elif text and not self._job and self.ai.connected and wants_steps(text):
             self.work_typed()
@@ -268,7 +582,7 @@ class AssistantPanel(QWidget):
 
     def _carry_out(self, text: str, order: Change) -> None:
         """An order that needs no AI service, because it leaves nothing to guess."""
-        self._add(_user(text))
+        self._say(text)
         try:
             edit = EDITS[order.action](order, *self.window_.fixer.copies(), self.state.follow)
         except OperationError as exc:
@@ -284,7 +598,7 @@ class AssistantPanel(QWidget):
         """Repair what the program can repair by itself, and ask the AI service about the rest."""
         if self._job or self.window_.fixer.busy:
             return
-        self._add(_user(question))
+        self._say(question)
         self._note("Trying the program's own repairs first. They need no AI service.")
         self.window_.fixer.fix_all(sides, lambda outcome: self._repaired(question, sides, outcome, typed))
 
@@ -371,11 +685,11 @@ class AssistantPanel(QWidget):
         request.messages = messages(task, said, context, self.history, self.ai.guidance())
         return request
 
-    def _ask(self, task: Task, question: str, scope: Scope, focus: Sequence[Issue] = ()) -> bool:
+    def _ask(self, task: Task, question: str, scope: Scope, focus: Sequence[Issue] = (), again: bool = False) -> bool:
         """Returns False when nothing was sent for a reason that keeps the question in place."""
         asked = task in (Task.EXPLAIN, Task.FIX)  # then the question is already in the conversation
-        if task is Task.EXPLAIN:
-            self._add(_user(question))
+        if task is Task.EXPLAIN and not again:
+            self._say(question)
             self._add(self._facts(focus[0]))
         self.learner.look_back()
         if not self.ai.connected:
@@ -400,8 +714,10 @@ class AssistantPanel(QWidget):
         request = self._permitted(task, question, scope, focus, candidates)
         if request is None:
             return False
-        if not asked:
-            self._add(_user(question))
+        if again and self.history and self.history[-1].question == question:
+            self.history.pop()  # or the model would repeat itself
+        elif not asked:
+            self._say(question)
         history, notes, stop = list(self.history), self.ai.guidance(), threading.Event()
         board, sheet = self.window_.fixer.copies()
         follow, linked = self.state.follow, self.window_.link.automatic
@@ -434,11 +750,13 @@ class AssistantPanel(QWidget):
             wanted=lambda: not stop.is_set(),
         )
         job = Job(lambda: router.ask(task, request.said, request.context, history, review, notes), self)
+        self._repeat = lambda: self._ask(task, question, scope, focus, again=True)
         self._start(job, request.candidates, lambda result: self._answered(job, request, result, failed))
         return True
 
     def _start(self, job: Job, candidates: list[Candidate], done: Callable[[Routed], None]) -> None:
-        self._job = job
+        self._job, self._started = job, time.monotonic()
+        self.speaker.stop()
         self.meter.work_on(candidates)
         job.said.connect(lambda text: self._wait_text(job, text))
         job.done.connect(done)
@@ -567,7 +885,8 @@ class AssistantPanel(QWidget):
         self._busy(False)
 
     def _busy(self, on: bool) -> None:
-        self.send_button.setText("Stop" if on else "Send")
+        self._show_send()
+        self._show_mood()
         for button in self.quick.values():
             button.setEnabled(not on)
         self.rebuild()
@@ -590,7 +909,7 @@ class AssistantPanel(QWidget):
             Trouble.TIMEOUT,
         )
         more = ' <a href="cf:settings">AI settings</a>' if links else ""
-        self._add(f'<p style="color:{self._theme.error}">{escape(str(error))}{more}</p>')
+        self._add(f"<p>{escape(str(error))}{more}</p>", "error")
 
     def _answered(self, job: Job, request: _Request, routed: Routed, failed: Sequence[Step] = ()) -> None:
         if job is not self._job:
@@ -600,7 +919,7 @@ class AssistantPanel(QWidget):
         self.ai.count(routed.candidate.provider, result.usage)
         self._look_up_limits(routed.candidate)
         self.history.append(Exchange(request.question, _short(result.answer)))
-        self._add(self._answer(routed, request))
+        self._show_answer(self._answer(routed, request))
         self.offer_to_remember(result.answer.remember)
         self.learner.failed(result.answer.changes, failed)
         ordered = request.task is Task.CHAT and _is_order(request.question)
@@ -621,32 +940,40 @@ class AssistantPanel(QWidget):
     def _theme(self):
         return self.window_.colors.theme
 
-    def _add(self, html: str) -> None:
-        self._blocks.append(html)
+    def _show(self, block: chat.Block) -> None:
+        self._blocks.append(block)
         self.rebuild()
 
+    def _add(self, html: str, tone: str = "text") -> None:
+        self._show(Told(html, tone))
+
     def _note(self, text: str) -> None:
-        self._add(f'<p style="color:{self._theme.muted}">{escape(text)}</p>')
+        self._add(f"<p>{escape(text)}</p>", "muted")
+
+    def _say(self, text: str, more: str = "") -> None:
+        """A message of the user. Only the newest answer can be asked for once more."""
+        self._blocks = [replace(b, again=False) if isinstance(b, chat.Answer) and b.again else b for b in self._blocks]
+        self._show(Said(text, more))
+
+    def author(self, candidate: Candidate, seconds: float | None = None) -> chat.Author:
+        took = time.monotonic() - self._started if seconds is None else seconds
+        connection = candidate.connection
+        return chat.Author(candidate.name, candidate.model, connection.local, took, GRADES[candidate.grade].lower())
+
+    def _show_answer(self, answer: chat.Answer) -> None:
+        self._show(answer)
+        if self.aloud.isChecked():
+            self._read_aloud(answer.plain)
 
     def rebuild(self) -> None:
-        blocks = self._blocks
-        if not blocks:
-            head, examples = WELCOME
-            items = "".join(f"<li>{escape(e)}</li>" for e in examples)
-            blocks = [f'<p style="color:{self._theme.muted}">{escape(head)}</p><ul>{items}</ul>']
-        waiting = f'<p style="color:{self._theme.muted}">{escape(self._waiting)}</p>' if self._job else ""
-        style = f"<style>a {{ color: {self._theme.accent}; }} li {{ margin-bottom: 3px; }}</style>"
-        if self._blocks:
-            blocks = [*blocks[:-1], '<a name="latest"></a>', blocks[-1]]
-        self.view.setHtml(style + "".join(blocks) + waiting)
-        bar = self.view.verticalScrollBar()
-        bar.setValue(bar.maximum() if self._blocks else 0)
-        if self._blocks and not self._job:
-            self.view.scrollToAnchor("latest")  # a long answer is read from its start
+        self.view.show_blocks(self._blocks, self._waiting if self._job else "")
         self.clear_button.setEnabled(bool(self._blocks))
 
     def clear(self) -> None:
         self._drop_job()
+        self._stop_hearing()
+        self.speaker.stop()
+        self._repeat = None
         self._blocks, self.history, self._targets, self._proposals, self._offers = [], [], [], [], []
         self.worker.forget()
         self.drafter.readings.clear()
@@ -676,19 +1003,21 @@ class AssistantPanel(QWidget):
         where = self._target(Target("problem", "Show it", issue, issue.code in BOARD_RULES))
         return f"<table>{table}</table><p>{escape(rule.explanation)} {where}</p>"
 
-    def _answer(self, routed: Routed, request: _Request) -> str:
+    def _answer(self, routed: Routed, request: _Request) -> chat.Answer:
         result = routed.result
-        answer, muted = result.answer, self._theme.muted
+        answer = result.answer
         parts = [f"<p>{_rich(answer.reply)}</p>"] if answer.reply else []
         parts += [self._finding(f) for f in answer.findings]
         if answer.changes:
             parts.append(self.proposal(answer.changes))
-        model, name = routed.candidate.model, routed.candidate.name
-        notes = [f"Written by {model} on {name}. AI can be wrong, so check before you rely on it."]
+        if not answer.checked:
+            parts.append(
+                f'<p style="color:{self._theme.warning}">This answer came as plain text, so its form and the names in '
+                "it were not checked.</p>"
+            )
+        notes = [f"Your design: {result.context.summary}."]
         if routed.skipped:
             notes.append(f"Not used: {'; '.join(f'{s.name}, because {s.why}' for s in routed.skipped)}.")
-        if not answer.checked:
-            notes.append("This answer came as plain text, so its form and the names in it were not checked.")
         if request.task is not Task.CHAT:
             notes.append(self._still_reported())
         if result.context.left_out:
@@ -698,8 +1027,15 @@ class AssistantPanel(QWidget):
             notes.append(f"{(usage.sent or 0) + (usage.received or 0):,} tokens used.")
         if usage.left:
             notes.append(f"Left: {usage.left}.")
-        parts.append(f'<p style="color:{muted}; font-size:small">{escape(" ".join(notes))}</p>')
-        return "".join(parts)
+        if self.ai.notes:
+            notes.append(f"{plural(len(self.ai.notes), 'rule')} that you asked to remember.")
+        return chat.Answer(
+            "".join(parts),
+            self.author(routed.candidate),
+            tuple(notes),
+            again=True,
+            exchange=(request.question, _short(answer)),
+        )
 
     def proposal(self, changes: list[Change], cache: Cache | None = None) -> str:
         """A link that opens the preview."""
@@ -823,9 +1159,8 @@ class AssistantPanel(QWidget):
             self.window_.fixer.preview(changes, finish, cache)
 
     def _done(self, outcome: Outcome) -> None:
-        steps = "".join(f"<li>{escape(s)}</li>" for s in outcome.steps)
-        if steps:
-            self._add(f"<ul>{steps}</ul>")
+        if outcome.steps:
+            self._show(Steps(tuple(chat.Row(s) for s in outcome.steps)))
         more = f" {self._still_reported()}" if outcome.applied else ""
         self._note(describe(outcome)[0] + more)
 
@@ -869,16 +1204,12 @@ class AssistantPanel(QWidget):
         else:
             self.ai.set_notes([*notes, rule])
             text = f"Remembered: “{rule[:LONGEST_NOTE]}” It goes along with every question from now on."
-        self._add(
-            f'<p style="color:{self._theme.muted}">{escape(text)} <a href="cf:notes">What the assistant remembers</a></p>'
-        )
+        self._add(f'<p>{escape(text)} <a href="cf:notes">What the assistant remembers</a></p>', "muted")
 
     def tell_lesson(self, lesson: Lesson) -> None:
         """What was learned is never used silently."""
         text = f"Learned from what you did: “{lesson.text}.” It goes along with questions from now on."
-        self._add(
-            f'<p style="color:{self._theme.muted}">{escape(text)} <a href="cf:notes">What the assistant remembers</a></p>'
-        )
+        self._add(f'<p>{escape(text)} <a href="cf:notes">What the assistant remembers</a></p>', "muted")
 
     def edit_notes(self) -> None:
         ai = self.ai
@@ -908,9 +1239,10 @@ class AssistantPanel(QWidget):
             text = f"{names[0]} and {plural(len(names) - 1, 'more service')}"
         else:
             text = "No service allowed" if self.ai.connected else "Not connected"
-        self.service.setText(text)
+        self._services = text
         self.service.setToolTip(", ".join(names) or text)
         self.show_data.setEnabled(bool(names))
+        self._show_mood()
 
     def _settings_changed(self) -> None:
         self._decided = {k: yes for k, yes in self._decided.items() if yes}  # refusals are asked about again
@@ -954,10 +1286,6 @@ def _is_order(question: str) -> bool:
 
 def _place(candidate: Candidate) -> tuple[str, str]:
     return candidate.provider, candidate.connection.address
-
-
-def _user(text: str) -> str:
-    return f"<hr><p><b>{escape(text).replace(chr(10), '<br>')}</b></p>"
 
 
 def _rich(text: str) -> str:
