@@ -476,7 +476,6 @@ def test_every_schematic_action_runs(sh, monkeypatch):
     monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.fixing.ProposalDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.assistant.AISettingsDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
-    monkeypatch.setattr("circuitforge.ui.fixing.ProposalDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
 
     class Menu(QMenu):
         def exec(self, *_at):

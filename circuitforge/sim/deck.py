@@ -145,6 +145,10 @@ def build_deck(
 
     lines = _parts(deck, parts, library)
     lines += _supplies(deck, netlist, settings, names)
+    driven = deck.supplies or any(kind_of(p.symbol) in ("vsource", "isource") for p in parts)
+    if grounds and not driven and not library.models:
+        said = "Nothing supplies this circuit. Place a power symbol such as +5V on its supply, or a voltage source"
+        deck.problems.append(Problem(said))
     analysis, source = _analysis(deck, parts, settings)
     if source and settings.analysis is Analysis.AC:
         lines = [f"{line} AC 1" if line.split(" ")[0] == source else line for line in lines]

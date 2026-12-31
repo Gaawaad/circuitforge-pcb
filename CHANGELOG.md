@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.3.0
+
+Calculates circuits, and helps with placement.
+
+- **Simulation** (Ctrl+5, F9) with ngspice, which comes with the Windows program: operating point, DC sweep, AC response and behaviour over time. Everything runs on your own computer
+- Probes are set in the schematic (V). Plots have zoom and a marker, and tables show lows, highs, means, frequencies, and the voltage, current and power of every net and part
+- Generic models for resistors, capacitors, inductors, diodes, LEDs, transistors, the 555 timer, dual amplifiers and fixed regulators. SPICE models of manufacturers can be added to the project. Every assumption is listed, and a part without a model is never left out silently
+- Explanations when a circuit cannot be calculated, with the parts and nets concerned
+- New symbols for voltage and current sources, which stay off the PCB
+- **Calculators** (Ctrl+6): trace width, voltage drop, vias, heat, voltage divider, LED resistor, RC filter and decoupling, with formulas, assumptions and limits. The decoupling page checks the supply pins of the open design
+- **Board > Arrange parts** suggests places for all or selected parts, and **Board > Tidy traces** suggests shorter ways for existing traces. A preview shows the result and its effect on the rule checks first
+- The assistant can propose both, and can explain simulation results
+- Projects use format 5. Projects of older versions open as before; version 2.2 cannot open projects saved by 2.3
+
 ## 2.2.0
 
 Solves reported problems instead of only describing them.

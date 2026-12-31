@@ -171,6 +171,9 @@ def test_what_is_missing_is_said():
     text = problems(sheet(("Y1", "Crystal", "16MHz", {1: "A", 2: "GND"})))
     assert "no simulation model for Y1" in text
     assert "source to vary" in problems(sheet(("R1", "Resistor", "1k", {1: "A", 2: "GND"})), analysis=Analysis.AC)
+    # Labels alone bring no voltage, and a table full of zeros would look like a result.
+    lamp = sheet(("R1", "Resistor", "1k", {1: "+5V", 2: "A"}), ("D1", "LED", "red", {2: "A", 1: "GND"}))
+    assert "Nothing supplies" in problems(lamp)
     with pytest.raises(SimulationError, match="Y1"):
         simulate(ENGINE, sheet(("Y1", "Crystal", "16MHz", {1: "A", 2: "GND"})), SimSettings())
 

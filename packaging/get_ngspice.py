@@ -15,8 +15,7 @@ from pathlib import Path
 
 VERSION = "47"
 URL = (
-    "https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/old-releases/"
-    f"{VERSION}/ngspice-{VERSION}_64.7z"
+    f"https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/old-releases/{VERSION}/ngspice-{VERSION}_64.7z"
 )
 SHA256 = "59225971bd68cdd1199443649aa4615a9e6d684933f205ab49006a3942518f5a"
 #: The models of table.cm are under the GPL and nothing here uses them, so they stay out, like all OSDI models.
@@ -53,7 +52,7 @@ def download(target: Path) -> None:
 
 
 def unpack(archive: Path, folder: Path) -> None:
-    system_tar = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32" / "tar.exe"
+    system_tar = Path(os.environ.get("SYSTEMROOT", "C:/Windows")) / "System32" / "tar.exe"
     ways = [["7z", "x", "-y", f"-o{folder}", str(archive)], [str(system_tar), "-xf", str(archive), "-C", str(folder)]]
     for way in ways:
         if shutil.which(way[0]) and subprocess.run(way, stdout=subprocess.DEVNULL).returncode == 0:
