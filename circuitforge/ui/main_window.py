@@ -35,6 +35,7 @@ from .board_link import BoardLink
 from .board_workspace import BoardWorkspace
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
 from .export_dialog import ExportDialog
+from .fixing import Fixer
 from .import_report import ImportReportDialog, has_report
 from .recovery import RecoveryStore
 from .sheet_workspace import SheetWorkspace
@@ -67,6 +68,7 @@ class MainWindow(QMainWindow):
         self._icons: list[tuple[str, QAction]] = []
 
         self.link = BoardLink(self)
+        self.fixer = Fixer(self)
         self._view3d: View3DWindow | None = None  # made when it is first asked for
         self.sheet = SheetWorkspace(self)
         self.pcb = BoardWorkspace(self)
@@ -386,6 +388,7 @@ class MainWindow(QMainWindow):
         ai_menu.addAction(self.actions_["assistant"])
         ai_menu.addSeparator()
         for key, text, slot in (
+            ("ai_fix", "&Fix the reported problems", self.assistant.fix_problems),
             ("ai_explain", "&Explain the selected problem", self.assistant.explain_selected),
             ("ai_schematic", "Review the &schematic", self.assistant.review_schematic),
             ("ai_layout", "Review the &PCB", self.assistant.review_layout),
@@ -447,6 +450,8 @@ class MainWindow(QMainWindow):
             signal.connect(lambda: self.counts.setText(self.active.counts()))
         for workspace in self.workspaces.values():
             workspace.canvas.cursorMoved.connect(self._show_position)
+            workspace.messages.fixRequested.connect(self.fixer.fix)
+            workspace.messages.fixAllRequested.connect(lambda key=workspace.key: self.fixer.fix_all((key,)))
             workspace.messages.explainRequested.connect(
                 lambda issue: self._ask_assistant(lambda: self.assistant.explain(issue))
             )

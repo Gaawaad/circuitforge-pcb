@@ -39,6 +39,8 @@ class IssuePanel(QWidget):
     restoreRequested = Signal(str)  # key of an accepted violation
     rulesRequested = Signal()
     explainRequested = Signal(object)  # Issue
+    fixRequested = Signal(object)  # Issue
+    fixAllRequested = Signal()
 
     #: Headers after Type, Message and Rule.
     extra_columns: tuple[str, ...] = ()
@@ -72,8 +74,23 @@ class IssuePanel(QWidget):
         self.explain_button = QPushButton("Explain")
         self.explain_button.setToolTip("Explain this problem in the Assistant panel")
         self.explain_button.clicked.connect(self._explain)
+        self.fix_button = QPushButton("Fix…")
+        self.fix_button.setToolTip("Look for a repair of this problem and show it before anything changes")
+        self.fix_button.clicked.connect(self._fix)
+        self.fix_all_button = QPushButton("Fix all…")
+        self.fix_all_button.setToolTip(
+            "Look for repairs of all errors and warnings and show them before anything changes"
+        )
+        self.fix_all_button.clicked.connect(self.fixAllRequested)
         self.column = QVBoxLayout()
-        for button in (self.explain_button, self.accept_button, self.restore_button, self.rules_button):
+        for button in (
+            self.fix_button,
+            self.fix_all_button,
+            self.explain_button,
+            self.accept_button,
+            self.restore_button,
+            self.rules_button,
+        ):
             self.column.addWidget(button)
         self.column.addStretch()
         left = QVBoxLayout()
@@ -171,6 +188,8 @@ class IssuePanel(QWidget):
         self.accept_button.setEnabled(bool(now and now.issue and self._reported(now)))
         self.restore_button.setEnabled(bool(now and now.accepted))
         self.explain_button.setEnabled(bool(now and now.issue))
+        self.fix_button.setEnabled(bool(now and now.issue and self._reported(now)))
+        self.fix_all_button.setEnabled(any(i.severity is not Severity.INFO for i in self.result().issues))
         advice = self.rules[now.issue.code].explanation if now and now.issue else ""
         self.advice.setText(advice)
         self.advice.setVisible(bool(advice))
@@ -192,13 +211,17 @@ class IssuePanel(QWidget):
         if (now := self.current()) and now.issue:
             self.explainRequested.emit(now.issue)
 
+    def _fix(self) -> None:
+        if (now := self.current()) and now.issue:
+            self.fixRequested.emit(now.issue)
+
     def _restore(self) -> None:
         if now := self.current():
             self.restoreRequested.emit(now.key)
 
     def _menu(self, at) -> None:
         menu = QMenu(self)
-        for button in (self.explain_button, self.accept_button, self.restore_button):
+        for button in (self.fix_button, self.explain_button, self.accept_button, self.restore_button):
             if button.isEnabled():
                 menu.addAction(button.text(), button.click)
         menu.addAction("Rules…", self.rulesRequested)

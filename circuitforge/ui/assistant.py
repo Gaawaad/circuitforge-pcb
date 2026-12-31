@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import threading
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from html import escape
 from typing import TYPE_CHECKING
@@ -11,6 +13,7 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QDialog,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
@@ -22,15 +25,17 @@ from PySide6.QtWidgets import (
 
 from ..ai.answers import Answer, Change, Finding
 from ..ai.context import Context, Design, Scope, Target, build_context
-from ..ai.prompts import Exchange, Result, Task, ask, messages
+from ..ai.prompts import Exchange, Result, Task, converse, messages
+from ..ai.proposals import plan, shortcomings
 from ..ai.providers import PROVIDERS, AIError, Connection, Message, Trouble, connect
 from ..core.checks import Issue, Severity
 from ..core.drc_rules import RULES as BOARD_RULES
 from ..core.erc import RULES as SHEET_RULES
 from ..core.model import Component
 from ..core.report import values
-from .ai_dialogs import DataDialog, ProposalDialog
+from .ai_dialogs import DataDialog
 from .ai_settings import AISettings, AISettingsDialog, Job
+from .fixing import SIDES, Outcome, describe
 from .widgets import ChoiceCombo, plural
 
 if TYPE_CHECKING:
@@ -43,9 +48,19 @@ SCOPES: dict[str, object] = {
     "PCB": Scope.BOARD,
     "Everything": Scope.ALL,
 }
+WAITING = "Waiting for an answer…"
+MOST_LEFT = 8  # problems shown, and sent to the service, at a time
+ALREADY_TRIED = "The program's own repairs do not solve these problems, so do not use fix_problem for them."
+_VERBS = r"solve|fix|repair|resolve|correct|route|auto-?route"
+_THINGS = r"issues?|problems?|errors?|warnings?|violations?|mistakes?|connections?|nets|traces|board|pcb|schematic|drc|erc|everything|all|them|it"
 WELCOME = (
     "Ask about your design, or use a button below. Examples:",
-    ("Review the selected circuit.", "Which traces may need wider copper?", "Why is this net still unrouted?"),
+    (
+        "Solve my issues in the PCB.",
+        "Review the selected circuit.",
+        "Which traces may need wider copper?",
+        "Why is this net still unrouted?",
+    ),
 )
 
 
@@ -55,6 +70,7 @@ class _Request:
 
     task: Task
     question: str
+    said: str  # the question as it is sent
     context: Context
     connection: Connection
     messages: list[Message] = field(default_factory=list)
@@ -88,6 +104,8 @@ class AssistantPanel(QWidget):
         self._proposals: list[list[Change]] = []
         self._allowed: set[tuple[str, str]] = set()  # (provider, address) that may get this project
         self._job: Job | None = None
+        self._stop = threading.Event()
+        self._waiting = WAITING
         self._design: object = self.state.sheet.design
 
         self.service = QLabel()
@@ -106,8 +124,14 @@ class AssistantPanel(QWidget):
         self.view.setOpenExternalLinks(False)
         self.view.anchorClicked.connect(self._link)
         self.quick: dict[str, QPushButton] = {}
-        quick = QHBoxLayout()
+        quick = QGridLayout()
         for key, text, tip, slot in (
+            (
+                "fix",
+                "Fix problems",
+                "Solve what the rule checks report. You see everything before it changes",
+                self.fix_problems,
+            ),
             ("explain", "Explain problem", "Explain the problem selected in the Messages panel", self.explain_selected),
             ("schematic", "Review schematic", "Look for likely mistakes in the circuit", self.review_schematic),
             ("layout", "Review PCB", "Suggest improvements to placement and traces", self.review_layout),
@@ -115,7 +139,7 @@ class AssistantPanel(QWidget):
             button = QPushButton(text)
             button.setToolTip(tip)
             button.clicked.connect(lambda _c=False, s=slot: s())
-            quick.addWidget(button)
+            quick.addWidget(button, len(self.quick) // 2, len(self.quick) % 2)
             self.quick[key] = button
         self.scope = ChoiceCombo(SCOPES, Scope.AUTO)
         self.scope.setToolTip(
@@ -153,8 +177,38 @@ class AssistantPanel(QWidget):
 
     def send_typed(self) -> None:
         text = self.input.toPlainText().strip()
-        if text and not self._job and self._ask(Task.CHAT, text, self._scope()):
+        if text and not self._job and not self.window_.fixer.busy and (sides := wants_repairs(text)):
             self.input.clear()
+            self.fix_problems(text, sides, typed=True)
+        elif text and not self._job and self._ask(Task.CHAT, text, self._scope()):
+            self.input.clear()
+
+    def fix_problems(
+        self, question: str = "Fix the reported problems.", sides: tuple[str, ...] = SIDES, typed: bool = False
+    ) -> None:
+        """Repair what the program can repair by itself, and ask the AI service about the rest."""
+        if self._job or self.window_.fixer.busy:
+            return
+        self._add(_user(question))
+        self._note("Trying the program's own repairs first. They need no AI service.")
+        self.window_.fixer.fix_all(sides, lambda outcome: self._repaired(question, sides, outcome, typed))
+
+    def _repaired(self, question: str, sides: tuple[str, ...], outcome: Outcome, typed: bool) -> None:
+        self._done(outcome)
+        scope = {("schematic",): Scope.SCHEMATIC, ("pcb",): Scope.BOARD}.get(sides, Scope.ALL)
+        if typed and self.ai.provider and not (outcome.found or outcome.left or outcome.problem):
+            # The rule checks are content, so the user may mean something that only the service can judge.
+            self._ask(Task.CHAT, question, scope)
+        if outcome.applied is None or outcome.unfinished or not outcome.left:
+            return
+        rows = [self._target(Target("problem", i.text, i, i.code in BOARD_RULES)) for i in outcome.left[:MOST_LEFT]]
+        if len(outcome.left) > MOST_LEFT:
+            rows.append(f"and {len(outcome.left) - MOST_LEFT} more")
+        self._add(f"<ul>{''.join(f'<li>{r}</li>' for r in rows)}</ul>")
+        if self.ai.provider:
+            self._ask(Task.FIX, question, scope, outcome.left[:MOST_LEFT])
+        else:
+            self._note("Connect an AI service in the AI settings for proposals about these.")
 
     def explain_selected(self) -> None:
         row = self.window_.active.messages.current()
@@ -165,7 +219,7 @@ class AssistantPanel(QWidget):
 
     def explain(self, issue: Issue) -> None:
         if not self._job:
-            self._ask(Task.EXPLAIN, f"Explain this problem: {issue.text}", Scope.AUTO, issue)
+            self._ask(Task.EXPLAIN, f"Explain this problem: {issue.text}", Scope.AUTO, [issue])
 
     def review_schematic(self) -> None:
         if self.state.sheet.design.empty:
@@ -201,21 +255,24 @@ class AssistantPanel(QWidget):
             nets = {n.name for n in found if n and n.name}
         return Design(state.board, sheet.design, refs, nets, state.conn, state.drc, sheet.erc, sheet.netlist)
 
-    def _request(self, task: Task, question: str, scope: Scope, focus: Issue | None = None) -> _Request:
+    def _request(self, task: Task, question: str, scope: Scope, focus: Sequence[Issue] = ()) -> _Request:
         provider = self.ai.provider
-        context = build_context(self.design(), scope, self.ai.data_limit(provider), focus)
-        request = _Request(task, question, context, self.ai.connection(provider))
-        request.messages = messages(task, question, context, self.history)
+        limit = self.ai.data_limit(provider)
+        context = build_context(self.design(), scope, limit, focus, adding=task is not Task.EXPLAIN)
+        said = f"{question}\n{ALREADY_TRIED}" if task is Task.FIX else question
+        request = _Request(task, question, said, context, self.ai.connection(provider))
+        request.messages = messages(task, said, context, self.history)
         return request
 
-    def _ask(self, task: Task, question: str, scope: Scope, focus: Issue | None = None) -> bool:
+    def _ask(self, task: Task, question: str, scope: Scope, focus: Sequence[Issue] = ()) -> bool:
         """Returns False when nothing was sent for a reason that keeps the question in place."""
         provider = self.ai.provider
-        if focus:
+        asked = task in (Task.EXPLAIN, Task.FIX)  # then the question is already in the conversation
+        if task is Task.EXPLAIN:
             self._add(_user(question))
-            self._add(self._facts(focus))
+            self._add(self._facts(focus[0]))
         if not provider:
-            if focus:
+            if asked:
                 self._note("Connect an AI service in the AI settings for a longer explanation.")
             else:
                 self._note("No AI service is connected. Choose one in the AI settings. Everything else works without.")
@@ -240,10 +297,28 @@ class AssistantPanel(QWidget):
                 return False
             if dialog.remember.isChecked():
                 self._allowed.add(receiver)
-        if not focus:
+        if not asked:
             self._add(_user(question))
         service = connect(connection, self.ai.transport)
-        self._job = job = Job(lambda: ask(service, request.messages, request.context), self)
+        history, stop = list(self.history), threading.Event()
+        board, sheet = self.window_.fixer.copies()
+        follow, linked = self.state.follow, self.window_.link.automatic
+
+        def review(answer: Answer) -> str:
+            return shortcomings(
+                plan(answer.changes, board, sheet, follow, linked=linked, wanted=lambda: not stop.is_set())
+            )
+
+        def pause(seconds: float) -> bool:
+            if not stop.is_set():
+                job.said.emit(f"The service allows no more for the moment. Asking again in {seconds:.0f} seconds…")
+            return not stop.wait(seconds)
+
+        self._stop, self._waiting = stop, WAITING
+        self._job = job = Job(
+            lambda: converse(service, task, request.said, request.context, history, review, pause), self
+        )
+        job.said.connect(lambda text: self._wait_text(job, text))
         job.done.connect(lambda result: self._answered(job, request, result))
         job.failed.connect(lambda error: self._failed(job, error))
         self._busy(True)
@@ -257,8 +332,14 @@ class AssistantPanel(QWidget):
         else:
             self.send_typed()
 
+    def _wait_text(self, job: Job, text: str) -> None:
+        if job is self._job:
+            self._waiting = text
+            self.rebuild()
+
     def _drop_job(self) -> None:
         if self._job:
+            self._stop.set()
             self._job.abandon()
             self._job = None
         self._busy(False)
@@ -284,6 +365,8 @@ class AssistantPanel(QWidget):
         self.ai.count(request.connection.provider, result.usage)
         self.history.append(Exchange(request.question, _short(result.answer)))
         self._add(self._answer(result, request))
+        if request.task is Task.FIX and result.answer.changes:
+            self.preview(result.answer.changes)
 
     # -- the conversation -------------------------------------------------
 
@@ -304,7 +387,7 @@ class AssistantPanel(QWidget):
             head, examples = WELCOME
             items = "".join(f"<li>{escape(e)}</li>" for e in examples)
             blocks = [f'<p style="color:{self._theme.muted}">{escape(head)}</p><ul>{items}</ul>']
-        waiting = f'<p style="color:{self._theme.muted}">Waiting for an answer…</p>' if self._job else ""
+        waiting = f'<p style="color:{self._theme.muted}">{escape(self._waiting)}</p>' if self._job else ""
         style = f"<style>a {{ color: {self._theme.accent}; }} li {{ margin-bottom: 3px; }}</style>"
         if self._blocks:
             blocks = [*blocks[:-1], '<a name="latest"></a>', blocks[-1]]
@@ -353,10 +436,10 @@ class AssistantPanel(QWidget):
         notes = [f"Written by {request.connection.model}. AI can be wrong, so check before you rely on it."]
         if not answer.checked:
             notes.append("This answer came as plain text, so its form and the names in it were not checked.")
-        if request.task in (Task.SCHEMATIC, Task.LAYOUT, Task.EXPLAIN):
+        if request.task is not Task.CHAT:
             notes.append(self._still_reported())
-        if request.context.left_out:
-            notes.append(f"It did not see: {', '.join(request.context.left_out)}.")
+        if result.context.left_out:
+            notes.append(f"It did not see: {', '.join(result.context.left_out)}.")
         usage = result.usage
         if usage.sent is not None or usage.received is not None:
             notes.append(f"{(usage.sent or 0) + (usage.received or 0):,} tokens used.")
@@ -367,10 +450,12 @@ class AssistantPanel(QWidget):
 
     def _still_reported(self) -> str:
         """The rule checks have the last word, whatever the answer says."""
-        issues = [*self.state.issues, *self.state.sheet.erc.issues]
-        errors = sum(i.severity is Severity.ERROR for i in issues)
-        warnings = sum(i.severity is Severity.WARNING for i in issues)
-        return f"The rule checks report {plural(errors, 'error')} and {plural(warnings, 'warning')}."
+        rows = []
+        for where, issues in (("schematic", self.state.sheet.erc.issues), ("PCB", self.state.issues)):
+            errors = sum(i.severity is Severity.ERROR for i in issues)
+            warnings = sum(i.severity is Severity.WARNING for i in issues)
+            rows.append(f"{plural(errors, 'error')} and {plural(warnings, 'warning')} on the {where}")
+        return f"The rule checks report {rows[0]}, and {rows[1]}."
 
     def _finding(self, finding: Finding) -> str:
         muted = self._theme.muted
@@ -454,20 +539,21 @@ class AssistantPanel(QWidget):
         return bool(ids)
 
     def preview(self, changes: list[Change]) -> None:
-        dialog = ProposalDialog(self.state, self.window_.colors, changes, self.window_)
-        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.plan.empty:
-            return
-        plan, state = dialog.plan, self.state
-        done = bool(plan.sheet) and state.sheet.run("Apply AI proposal", plan.sheet)
-        if plan.board:
-            done = state.run("Apply AI proposal", plan.board) or done
-        if not done:
-            return
-        state.check_now()
-        if plan.board and not plan.sheet:
-            self.window_.show_workspace("pcb", carry_selection=False)
-        both = " on the Schematic and the PCB tab" if plan.board and plan.sheet else ""
-        self._note(f"The changes were applied and checked. Ctrl+Z{both} takes them back. {self._still_reported()}")
+        if not self.window_.fixer.busy:
+            self.window_.fixer.preview(changes, self._previewed)
+
+    def _done(self, outcome: Outcome) -> None:
+        steps = "".join(f"<li>{escape(s)}</li>" for s in outcome.steps)
+        if steps:
+            self._add(f"<ul>{steps}</ul>")
+        more = f" {self._still_reported()}" if outcome.applied else ""
+        self._note(describe(outcome)[0] + more)
+
+    def _previewed(self, outcome: Outcome) -> None:
+        if outcome.applied:
+            self._done(outcome)
+        elif outcome.problem:
+            self._note(outcome.problem)
 
     # -- settings and data ------------------------------------------------
 
@@ -495,6 +581,18 @@ class AssistantPanel(QWidget):
         request = self._request(Task.CHAT, self.input.toPlainText().strip() or "(your question)", self._scope())
         info = PROVIDERS[self.ai.provider].info
         DataDialog(request.context, request.messages, info.name, False, self.window_).exec()
+
+
+def wants_repairs(text: str) -> tuple[str, ...]:
+    """The sides to repair when a message plainly asks for that, such as "solve my issues in the pcb"."""
+    low = text.casefold()
+    polite = r"(?:please|can you|could you|i want you to|i need you to|you should|now|just|and|ok|hi|hello)"
+    asked = re.match(rf"^\W*(?:{polite}\W+)*(?:{_VERBS})\b(.*)$", low, re.S)
+    if not asked or len(low.split()) > 14 or not re.search(rf"\b(?:{_THINGS})\b", asked[1]):
+        return ()
+    board = re.search(r"\b(?:pcb|board|layout|traces?|drc)\b", low) or re.search(r"\broute", low)
+    sheet = re.search(r"\b(?:schematic|circuit|erc)\b", low)
+    return ("pcb",) if board and not sheet else ("schematic",) if sheet and not board else SIDES
 
 
 def _user(text: str) -> str:

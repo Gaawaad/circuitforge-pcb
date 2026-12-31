@@ -474,6 +474,7 @@ def test_every_schematic_action_runs(sh, monkeypatch):
     monkeypatch.setattr("circuitforge.ui.sheet_workspace.UpdateDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr(RulesDialog, "exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.fixing.ProposalDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.assistant.AISettingsDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
 
     class Menu(QMenu):
@@ -492,6 +493,8 @@ def test_every_schematic_action_runs(sh, monkeypatch):
             sh.sheet.select({sh.design.parts[0].id} if sh.design.parts else ())
             action.trigger()
             sh.settle()
+            while sh.w.fixer.busy:  # its preview has to open here, not during a later action
+                sh.settle()
             sh.canvas.grab()
             sh.w.show_workspace("schematic")
     for position in ((5, 5), (110, 80)):

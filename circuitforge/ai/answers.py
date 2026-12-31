@@ -7,10 +7,26 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..core.checks import Issue
 from .context import Context, Target
 
 CONFIDENCE = ("low", "medium", "high")
-ACTIONS = ("move_part", "rotate_part", "set_value", "set_trace_width")
+ACTIONS = (
+    "fix_problem",
+    "route_net",
+    "connect_pin",
+    "disconnect_pin",
+    "mark_unused",
+    "add_part",
+    "remove_part",
+    "move_part",
+    "rotate_part",
+    "flip_part",
+    "set_value",
+    "set_footprint",
+    "set_trace_width",
+    "add_zone",
+)
 MOST = 25  # findings or changes in one answer
 
 _TEXT = {"type": "string"}
@@ -57,6 +73,9 @@ SCHEMA = _object(
                     "rotation": _NUMBER,
                     "width": _NUMBER,
                     "value": {"type": ["string", "null"]},
+                    "net": {"type": ["string", "null"]},
+                    "symbol": {"type": ["string", "null"]},
+                    "connections": {"type": ["array", "null"], "items": _TEXT},
                     "reason": _TEXT,
                 }
             ),
@@ -91,6 +110,10 @@ class Change:
     rotation: float | None = None
     width: float | None = None  # millimetres
     value: str | None = None
+    net: str | None = None
+    symbol: str | None = None
+    connections: tuple[str, ...] = ()  # "1=VCC"
+    issue: Issue | None = None  # what the target means, for fix_problem
 
 
 @dataclass(slots=True)
@@ -141,25 +164,47 @@ def parse(text: str, context: Context) -> Answer:
         if "{" in text and '"reply"' in text:
             raise BadAnswer("it is not valid JSON")
         return Answer(text.strip(), checked=False)
+    _complete(value, SCHEMA)
     if found := problems(value, SCHEMA):
         raise BadAnswer("; ".join(found[:5]))
     findings = [_finding(raw, context) for raw in value["findings"][:MOST]]
-    changes = [
-        Change(
-            raw["action"],
-            raw["target"].strip(),
-            raw["reason"].strip(),
-            raw["x"],
-            raw["y"],
-            raw["rotation"],
-            raw["width"],
-            raw["value"],
-        )
-        for raw in value["changes"][:MOST]
-    ]
+    changes = [_change(raw, context) for raw in value["changes"][:MOST]]
     if not value["reply"].strip() and not findings and not changes:
         raise BadAnswer("it is empty")
     return Answer(value["reply"].strip(), findings, changes)
+
+
+def _complete(value: Any, schema: dict[str, Any]) -> None:
+    """Fill in fields that may be empty. Models without a strict mode leave them out."""
+    if isinstance(value, dict) and "properties" in schema:
+        for key, inner in schema["properties"].items():
+            if key not in value and "null" in inner["type"]:
+                value[key] = None
+            elif key not in value and inner["type"] == "array":
+                value[key] = []
+            _complete(value.get(key), inner)
+    elif isinstance(value, list) and "items" in schema:
+        for item in value:
+            _complete(item, schema["items"])
+
+
+def _change(raw: dict[str, Any], context: Context) -> Change:
+    target = raw["target"].strip()
+    meant = context.find(target) if raw["action"] == "fix_problem" else None
+    return Change(
+        raw["action"],
+        target,
+        raw["reason"].strip(),
+        raw["x"],
+        raw["y"],
+        raw["rotation"],
+        raw["width"],
+        raw["value"],
+        raw["net"],
+        raw["symbol"],
+        tuple(c.strip() for c in raw["connections"] or () if c.strip()),
+        meant.issue if meant else None,
+    )
 
 
 def _json(text: str) -> Any:

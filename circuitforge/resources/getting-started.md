@@ -84,7 +84,7 @@ For a zone of any other shape, press **N**, click the corners and press **Enter*
 
 ## 8. Check and save
 
-The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters.
+The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters. **Fix** looks for a repair of the chosen line and **Fix all** for repairs of everything, such as routes for missing connections. You see the result before anything changes.
 
 - **Rules** sets the limits. Start from your manufacturer's preset, and give supplies wider traces with a net class.
 - **Accept** keeps a violation and notes your reason.
@@ -117,9 +117,11 @@ Press **Ctrl+4**. The assistant uses an AI service with your own account, or a m
 
 1. Choose **AI settings** and pick a service. **Get a key** opens the page where you make one. For Ollama, install it and get a model first; it needs no key.
 2. Choose **Load list**, pick a model, and try **Test connection**.
-3. Ask a question, or choose **Review schematic** or **Review PCB**. To ask about a few parts, select them first.
+3. Ask a question or for a change ("add a 100n capacitor at U1"), or choose **Review schematic** or **Review PCB**. To ask about a few parts, select them first.
 
 Before design data goes to a service on the internet, a window shows exactly what will be sent. When the assistant proposes changes, open the preview: it shows the board before and after, and what the rules check says. Nothing changes until you choose **Apply**, and **Ctrl+Z** takes it back.
+
+To solve reported problems, choose **Fix problems**, or type something like "solve my issues in the PCB". The program first tries its own repairs, which need no AI service, and shows them. Only what is left goes to the service.
 
 **Explain** in the Messages panel tells you what a problem means, also without a service.
 

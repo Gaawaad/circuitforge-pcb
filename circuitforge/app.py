@@ -16,7 +16,9 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from . import APP_NAME, __version__
 from .ai.keys import KeyStore
 from .core.meshes import can_read_step
+from .core.model import Board, Trace
 from .core.package import Choice, make_files
+from .core.repairs import repair_all
 from .ui.documents import DOCUMENTS
 from .ui.main_window import MainWindow
 from .ui.theme import app_icon
@@ -96,6 +98,10 @@ def _smoke_test(app: QApplication, window: MainWindow, picture: Path | None) -> 
     settle()
     sheet = window.state.sheet
     results["schematic"] = not window.sheet.canvas.grab().isNull() and bool(sheet.design.wires) and not sheet.erc.issues
+    repaired = repair_all(
+        Board({k: o for k, o in board.objects.items() if not isinstance(o, Trace)}), window.state.sheet.design
+    )
+    results["repairs"] = bool(repaired.done) and not repaired.left
     window.show_assistant()
     window.assistant.explain_selected()
     settle()

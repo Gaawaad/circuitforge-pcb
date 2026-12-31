@@ -1,27 +1,31 @@
 """Works out what proposed changes would do, on a copy of the design.
 
-The assistant can only ask for the few edits listed here. The numbers it gives
-are checked, the design rules check judges the result, and nothing is applied
-until the user has seen both.
+The assistant can only ask for the edits listed here. What it gives is checked,
+the rule checks judge the result, and nothing is applied until the user has
+seen both.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field, replace
 
-from ..core import ops, sheet_ops
-from ..core.checks import Issue
-from ..core.connectivity import analyse
-from ..core.drc import reach_for, run_drc
-from ..core.model import Board, Changes, Component, IntegrityError, natural_key
+from ..core import ops, sheet_edits, sheet_ops
+from ..core.autoroute import route_missing
+from ..core.checks import Issue, Severity
+from ..core.effects import Effect, check_board, compare_boards, compare_sheets
+from ..core.library import builtin_library
+from ..core.model import Board, Changes, Component, IntegrityError, Layer, natural_key
 from ..core.ops import OperationError
+from ..core.repairs import Repair, repair, repair_all, route_nets, update_board
 from ..core.schematic import Schematic, Symbol
 from ..core.sheet_ops import SheetChanges
 from ..core.units import mm
 from .answers import Change
 
 NARROWEST, WIDEST = mm(0.05), mm(20)
+EVERYTHING = ("", "*", "all", "everything", "all nets", "all problems")
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,18 +36,41 @@ class Step:
 
 
 @dataclass(slots=True)
+class Edit:
+    board: Changes = field(default_factory=dict)
+    sheet: SheetChanges = field(default_factory=dict)
+    text: str = ""  # better than what is known before trying
+
+
+#: What each step does, by its number and the numbers of the steps made before it.
+Cache = dict[tuple[int, frozenset[int]], tuple[Edit | None, Step]]
+
+
+@dataclass(slots=True)
 class Plan:
     steps: list[Step]
     after: Board  # the board as it would be
+    sheet_after: Schematic
     board: Changes = field(default_factory=dict)
     sheet: SheetChanges = field(default_factory=dict)
-    solved: list[Issue] = field(default_factory=list)
-    new: list[Issue] = field(default_factory=list)
-    missing: tuple[int, int] = (0, 0)  # connections still to route, before and after
+    effect: Effect = field(default_factory=Effect)
+    routed: int = 0  # new connections of the schematic that were also routed
 
     @property
     def empty(self) -> bool:
         return not self.board and not self.sheet
+
+    @property
+    def solved(self) -> list[Issue]:
+        return self.effect.solved
+
+    @property
+    def new(self) -> list[Issue]:
+        return self.effect.new
+
+    @property
+    def missing(self) -> tuple[int, int]:
+        return self.effect.missing
 
 
 def plan(
@@ -52,37 +79,151 @@ def plan(
     schematic: Schematic,
     follow: bool = True,
     chosen: Collection[int] | None = None,
+    linked: bool = False,
+    cache: Cache | None = None,
+    seconds: float = 40.0,
+    wanted: Callable[[], bool] = lambda: True,
 ) -> Plan:
-    """Try the changes one after another. ``chosen`` holds the numbers of those to try; the others are only described."""
+    """Try the changes one after another.
+
+    ``chosen`` holds the numbers of those to try; the others are only described.
+    With ``linked``, changes of the schematic also reach the board. A ``cache``
+    saves the work of steps that were tried before in the same situation.
+    """
     copy, sheet = Board(dict(board.objects)), Schematic(dict(schematic.objects))
-    steps = []
+    cache = {} if cache is None else cache
+    steps: list[Step] = []
+    made: set[int] = set()
     for number, change in enumerate(changes):
-        text, problem = _describe(change, copy, sheet), ""
-        try:
-            on_board, on_sheet = _edit(change, copy, sheet, follow)
-            if chosen is None or number in chosen:
-                copy.apply(on_board)
-                sheet.apply(on_sheet)
-        except (OperationError, IntegrityError) as exc:
-            problem = str(exc)
-        steps.append(Step(change, text, problem))
-    result = Plan(steps, copy, _difference(board.objects, copy.objects), _difference(schematic.objects, sheet.objects))
-    before, after = analyse(board, reach_for(board)), analyse(copy, reach_for(copy))
-    was, now = run_drc(board, before).issues, run_drc(copy, after).issues
-    old, new = {i.key: i for i in was}, {i.key: i for i in now}
-    result.solved = [i for k, i in old.items() if k not in new]
-    result.new = [i for k, i in new.items() if k not in old or _worse(i, old[k])]
-    result.missing = len(before.rats), len(after.rats)
+        use = chosen is None or number in chosen
+        found = cache.get((number, frozenset(made)))
+        if found is None and not use:
+            found = next((v for (n, _), v in cache.items() if n == number), None)
+        if found is None:
+            found = _try(change, copy, sheet, follow, linked, seconds, wanted)
+            cache[number, frozenset(made)] = found
+        edit, step = found
+        steps.append(step)
+        if use and edit is not None:
+            copy.apply(edit.board)
+            sheet.apply(edit.sheet)
+            made.add(number)
+    result = Plan(steps, copy, sheet)
+    before, after = check_board(board), check_board(copy)
+    result.sheet = _difference(schematic.objects, sheet.objects)
+    if result.sheet and linked:  # what is new in the schematic should not be left for the user to route
+        was, now = (Counter(r.net for r in c.conn.rats) for c in (before, after))
+        if nets := {n for n, count in now.items() if count > was[n]}:
+            found_ways = route_missing(copy, nets, seconds / 2)
+            copy.apply(found_ways.changes)
+            result.routed, after = found_ways.done, check_board(copy)
+    result.board = _difference(board.objects, copy.objects)
+    result.effect = compare_boards(before, after)
+    if result.sheet:
+        result.effect = compare_sheets(schematic, sheet, board).plus(result.effect)
     return result
 
 
-def _worse(now: Issue, then: Issue) -> bool:
-    return now.measured is not None and then.measured is not None and now.measured < then.measured
+def _try(
+    change: Change,
+    board: Board,
+    sheet: Schematic,
+    follow: bool,
+    linked: bool,
+    seconds: float,
+    wanted: Callable[[], bool],
+) -> tuple[Edit | None, Step]:
+    text = _describe(change, board, sheet)
+    try:
+        if change.action == "fix_problem":
+            edit = _repaired(change, board, sheet, linked, seconds, wanted)
+        elif change.action == "route_net":
+            edit = _routed(change, board, seconds)
+        elif change.action in _ON_SHEET:
+            edit = _ON_SHEET[change.action](change, sheet)
+        elif change.action in _ON_BOARD:
+            edit = _ON_BOARD[change.action](change, board, follow)
+        elif change.action == "set_value":
+            edit = _value(change, board, sheet)
+        else:
+            raise OperationError(f"“{change.action}” is not something the assistant can do")
+        after = Schematic(dict(sheet.objects))
+        after.apply(edit.sheet)
+        trial = Board(dict(board.objects))
+        trial.apply(edit.board)
+        if edit.sheet and linked and board.components:
+            edit.board = edit.board | update_board(trial, after)
+    except (OperationError, IntegrityError) as exc:
+        return None, Step(change, text, str(exc))
+    return edit, Step(change, edit.text or text)
+
+
+def shortcomings(result: Plan) -> str:
+    """What is wrong with a plan, in words for the model. Empty when there is nothing to improve."""
+    rows = [f"- {s.change.action} {s.change.target}: {s.problem}" for s in result.steps if s.problem]
+    errors = [i for i in result.new if i.severity is Severity.ERROR]
+    rows += [f"- causes a new error: {i.text}" for i in errors[:6]]
+    return "\n".join(rows)
+
+
+def from_repairs(done: Iterable[Repair]) -> tuple[list[Change], Cache]:
+    """Repairs that were already worked out, in the form that the preview takes."""
+    changes: list[Change] = []
+    cache: Cache = {}
+    for number, step in enumerate(done):
+        action = "fix_problem" if step.issue else "route_net"
+        reason = f"Solves: {step.issue.text}" if step.issue else ""
+        change = Change(action, "" if step.issue else "all", reason, issue=step.issue)
+        changes.append(change)
+        cache[number, frozenset(range(number))] = Edit(step.board, step.sheet), Step(change, step.text)
+    return changes, cache
 
 
 def _difference(old: dict, new: dict) -> dict:
     found = {k: v for k, v in new.items() if old.get(k) != v}
     return found | {k: None for k in old if k not in new}
+
+
+# -- repairs and routing -------------------------------------------------------
+
+
+def _repaired(
+    change: Change, board: Board, sheet: Schematic, linked: bool, seconds: float, wanted: Callable[[], bool]
+) -> Edit:
+    if change.issue is None:
+        if change.target.casefold() not in EVERYTHING:
+            raise OperationError(f"There is no reported problem {change.target}")
+        every = repair_all(board, sheet, seconds, wanted, linked=linked)
+        if not every.done:
+            raise OperationError("The program has no repair for the reported problems")
+        text = "; ".join(r.text for r in every.done)
+        return Edit(
+            _difference(board.objects, every.board.objects), _difference(sheet.objects, every.sheet.objects), text
+        )
+    found = repair(change.issue, board, sheet, min(seconds, 15.0))
+    if found is None:
+        raise OperationError("It is solved by an earlier change, or the program has no safe repair for it")
+    return Edit(found.board, found.sheet, found.text)
+
+
+def _routed(change: Change, board: Board, seconds: float) -> Edit:
+    name = change.target or change.net or ""
+    if name.casefold() in EVERYTHING:
+        nets = {n.id for n in board.nets}
+    elif net := _net(board, name):
+        nets = {net}
+    else:
+        raise OperationError(f"There is no net {name} on the board")
+    found = route_nets(board, nets, seconds)
+    return Edit(found.board, {}, found.text)
+
+
+def _net(board: Board, name: str) -> str | None:
+    folded = name.strip().casefold()
+    return next((n.id for n in board.nets if n.name.casefold() == folded), None)
+
+
+# -- edits of the board --------------------------------------------------------
 
 
 def _part(board: Board, ref: str) -> Component:
@@ -93,43 +234,28 @@ def _part(board: Board, ref: str) -> Component:
     return found
 
 
-def _edit(change: Change, board: Board, sheet: Schematic, follow: bool) -> tuple[Changes, SheetChanges]:
-    if change.action == "move_part":
-        comp = _part(board, change.target)
-        if change.x is None or change.y is None:
-            raise OperationError("The new position is missing")
-        if max(abs(change.x), abs(change.y)) > 2000:
-            raise OperationError("The new position is far outside the board")
-        at = (round(change.x * 100) * 10_000, round(change.y * 100) * 10_000)
-        box = board.bbox(["outline"]) if board.outline else None
-        if box and not (box[0] <= at[0] <= box[2] and box[1] <= at[1] <= box[3]):
-            raise OperationError("The new position is outside the board")
-        moved = ops.move(board, [comp.id], at[0] - comp.position[0], at[1] - comp.position[1], follow)
-        if change.rotation is None:
-            return moved, {}
-        copy = Board(dict(board.objects))
-        copy.apply(moved)
-        return moved | _turned(copy, comp.id, change.rotation, follow), {}
-    if change.action == "rotate_part":
-        if change.rotation is None:
-            raise OperationError("The new angle is missing")
-        return _turned(board, _part(board, change.target).id, change.rotation, follow), {}
-    if change.action == "set_trace_width":
-        net = board.net_by_name(change.target)
-        if net is None:
-            raise OperationError(f"There is no net {change.target} on the board")
-        if change.width is None:
-            raise OperationError("The new width is missing")
-        width = mm(change.width)
-        if not NARROWEST <= width <= WIDEST:
-            raise OperationError("The new width is not usable")
-        traces = [t for t in board.traces if t.net == net.id]
-        if not traces:
-            raise OperationError(f"{net.name} has no traces yet")
-        return {t.id: replace(t, width=width) for t in traces}, {}
-    if change.action == "set_value":
-        return _value(change, board, sheet)
-    raise OperationError(f"“{change.action}” is not something the assistant can do")
+def _move(change: Change, board: Board, follow: bool) -> Edit:
+    comp = _part(board, change.target)
+    if change.x is None or change.y is None:
+        raise OperationError("The new position is missing")
+    if max(abs(change.x), abs(change.y)) > 2000:
+        raise OperationError("The new position is far outside the board")
+    at = (round(change.x * 100) * 10_000, round(change.y * 100) * 10_000)
+    box = board.bbox(["outline"]) if board.outline else None
+    if box and not (box[0] <= at[0] <= box[2] and box[1] <= at[1] <= box[3]):
+        raise OperationError("The new position is outside the board")
+    moved = ops.move(board, [comp.id], at[0] - comp.position[0], at[1] - comp.position[1], follow)
+    if change.rotation is None:
+        return Edit(moved)
+    copy = Board(dict(board.objects))
+    copy.apply(moved)
+    return Edit(moved | _turned(copy, comp.id, change.rotation, follow))
+
+
+def _rotate(change: Change, board: Board, follow: bool) -> Edit:
+    if change.rotation is None:
+        raise OperationError("The new angle is missing")
+    return Edit(_turned(board, _part(board, change.target).id, change.rotation, follow))
 
 
 def _turned(board: Board, key: str, angle: float, follow: bool) -> Changes:
@@ -139,7 +265,87 @@ def _turned(board: Board, key: str, angle: float, follow: bool) -> Changes:
     return ops.rotate(board, [key], turn, follow) if turn else {}
 
 
-def _value(change: Change, board: Board, sheet: Schematic) -> tuple[Changes, SheetChanges]:
+def _flip(change: Change, board: Board, _follow: bool) -> Edit:
+    return Edit(ops.flip(board, [_part(board, change.target).id]))
+
+
+def _widen(change: Change, board: Board, _follow: bool) -> Edit:
+    net = _net(board, change.target)
+    if net is None:
+        raise OperationError(f"There is no net {change.target} on the board")
+    if change.width is None:
+        raise OperationError("The new width is missing")
+    width = mm(change.width)
+    if not NARROWEST <= width <= WIDEST:
+        raise OperationError("The new width is not usable")
+    traces = [t for t in board.traces if t.net == net]
+    if not traces:
+        raise OperationError(f"{board.net_name(net)} has no traces yet")
+    return Edit({t.id: replace(t, width=width) for t in traces})
+
+
+def _zone(change: Change, board: Board, _follow: bool) -> Edit:
+    net = _net(board, change.target)
+    if net is None:
+        raise OperationError(f"There is no net {change.target} on the board")
+    layer = Layer.TOP if (change.value or "").strip().casefold() == "top" else Layer.BOTTOM
+    if any(z.net == net and z.layer is layer for z in board.zones):
+        raise OperationError(f"{board.net_name(net)} already has a zone on that layer")
+    return Edit(ops.board_zone(board, layer, net)[1])
+
+
+_ON_BOARD: dict[str, Callable[[Change, Board, bool], Edit]] = {
+    "move_part": _move,
+    "rotate_part": _rotate,
+    "flip_part": _flip,
+    "set_trace_width": _widen,
+    "add_zone": _zone,
+}
+
+
+# -- edits of the schematic ----------------------------------------------------
+
+
+def _add(change: Change, sheet: Schematic) -> Edit:
+    pairs = []
+    for text in change.connections:
+        pin, sep, net = text.partition("=")
+        if not sep or not net.strip():
+            raise OperationError(f"“{text}” does not say which pin goes to which net")
+        pairs.append((pin.strip().rpartition(".")[2], net.strip()))
+    near = change.target if change.target.casefold() not in ("", "new") else None
+    part, changes = sheet_edits.add_part(sheet, change.symbol or "", change.value or "", pairs, near)
+    joined = ", ".join(f"{pin} to {net}" for pin, net in pairs)
+    value = f" {part.value}" if part.value else ""
+    text = f"Add {part.ref}, a {part.symbol.name}{value}" + (f", with pin {joined}" if joined else "")
+    return Edit({}, changes, text)
+
+
+def _connect(change: Change, sheet: Schematic) -> Edit:
+    if not change.net:
+        raise OperationError("The net is missing")
+    return Edit({}, sheet_edits.connect_pin(sheet, change.target, change.net))
+
+
+def _footprint(change: Change, sheet: Schematic) -> Edit:
+    folded = (change.value or "").strip().casefold()
+    name = next((n for n in builtin_library() if n.casefold() == folded), None)
+    if name is None:
+        raise OperationError(f"Footprint {change.value or '(missing)'} is not in the library")
+    return Edit({}, sheet_ops.set_footprint(sheet, [sheet_edits.find_part(sheet, change.target).id], name))
+
+
+_ON_SHEET: dict[str, Callable[[Change, Schematic], Edit]] = {
+    "add_part": _add,
+    "connect_pin": _connect,
+    "disconnect_pin": lambda c, s: Edit({}, sheet_edits.disconnect_pin(s, c.target)),
+    "mark_unused": lambda c, s: Edit({}, sheet_edits.mark_unused(s, c.target)),
+    "remove_part": lambda c, s: Edit({}, sheet_edits.remove_part(s, c.target)),
+    "set_footprint": _footprint,
+}
+
+
+def _value(change: Change, board: Board, sheet: Schematic) -> Edit:
     value = " ".join((change.value or "").split())
     if not value or len(value) > 60:
         raise OperationError("The new value is missing or not usable")
@@ -151,26 +357,52 @@ def _value(change: Change, board: Board, sheet: Schematic) -> tuple[Changes, She
     on_sheet: SheetChanges = {}
     for symbol in symbols:
         on_sheet |= sheet_ops.set_value(sheet, symbol.id, value)
-    return {c.id: replace(c, value=value) for c in parts}, on_sheet
+    return Edit({c.id: replace(c, value=value) for c in parts}, on_sheet)
+
+
+# -- words ---------------------------------------------------------------------
 
 
 def _describe(change: Change, board: Board, sheet: Schematic) -> str:
     target = change.target
     comp = next((c for c in board.components if c.ref.casefold() == target.casefold()), None)
-    if change.action == "move_part" and change.x is not None and change.y is not None:
-        start = f" from {comp.position[0] / 1e6:.2f}, {comp.position[1] / 1e6:.2f}" if comp else ""
-        turn = f", turned to {change.rotation:g}°" if change.rotation is not None else ""
-        return f"Move {target}{start} to {change.x:.2f}, {change.y:.2f} mm{turn}"
-    if change.action == "rotate_part" and change.rotation is not None:
-        return f"Turn {target}{f' from {comp.rotation:g}°' if comp else ''} to {change.rotation:g}°"
-    if change.action == "set_trace_width" and change.width is not None:
-        net = board.net_by_name(target)
-        widths = sorted({t.width for t in board.traces if net and t.net == net.id})
-        start = f" from {' and '.join(f'{w / 1e6:g}' for w in widths[:3])}" if widths else ""
-        return f"Make the traces of {target}{start} to {change.width:g} mm wide"
-    if change.action == "set_value":
-        old = next((s.value for s in sheet.parts if s.ref.casefold() == target.casefold()), comp.value if comp else "")
-        return f"Change the value of {target} from {old or 'nothing'} to {change.value or 'nothing'}"
+    match change.action:
+        case "move_part" if change.x is not None and change.y is not None:
+            start = f" from {comp.position[0] / 1e6:.2f}, {comp.position[1] / 1e6:.2f}" if comp else ""
+            turn = f", turned to {change.rotation:g}°" if change.rotation is not None else ""
+            return f"Move {target}{start} to {change.x:.2f}, {change.y:.2f} mm{turn}"
+        case "rotate_part" if change.rotation is not None:
+            return f"Turn {target}{f' from {comp.rotation:g}°' if comp else ''} to {change.rotation:g}°"
+        case "flip_part":
+            return f"Put {target} on the other side of the board"
+        case "set_trace_width" if change.width is not None:
+            net = board.net_by_name(target)
+            widths = sorted({t.width for t in board.traces if net and t.net == net.id})
+            start = f" from {' and '.join(f'{w / 1e6:g}' for w in widths[:3])}" if widths else ""
+            return f"Make the traces of {target}{start} to {change.width:g} mm wide"
+        case "add_zone":
+            return f"Fill the {(change.value or 'bottom').strip().lower()} layer with a zone of {target}"
+        case "set_value" | "set_footprint":
+            symbol = next((s for s in sheet.parts if s.ref.casefold() == target.casefold()), None)
+            if change.action == "set_footprint":
+                old = symbol.footprint if symbol else None
+                return f"Change the footprint of {target} from {old or 'none'} to {change.value or 'none'}"
+            old = symbol.value if symbol else comp.value if comp else ""
+            return f"Change the value of {target} from {old or 'nothing'} to {change.value or 'nothing'}"
+        case "connect_pin":
+            return f"Connect {target} to {change.net or 'nothing'}"
+        case "disconnect_pin":
+            return f"Disconnect {target}"
+        case "mark_unused":
+            return f"Mark {target} as unused"
+        case "remove_part":
+            return f"Remove {target}"
+        case "add_part":
+            return f"Add a {change.symbol or 'part'} {change.value or ''}".rstrip()
+        case "route_net":
+            return f"Route {target or 'the missing connections'}"
+        case "fix_problem":
+            return f"Repair: {change.issue.text}" if change.issue else "Repair the reported problems"
     return f"{change.action} {target}"
 
 
