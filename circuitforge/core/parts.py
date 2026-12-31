@@ -7,7 +7,7 @@ import io
 from dataclasses import dataclass, field
 
 from .fabrication import origin
-from .geometry import Point, bbox_of
+from .geometry import Point, bbox_union
 from .model import Board, Component, Layer, PadKind, natural_key
 from .schematic import Schematic, Symbol
 
@@ -85,9 +85,8 @@ def bom_csv(board: Board, schematic: Schematic | None = None) -> str:
 def part_centre(comp: Component) -> Point:
     """Where a machine picks the part up: the middle of its pads."""
     pads = [p for p in comp.footprint.pads if p.kind is not PadKind.HOLE]
-    x0, y0, x1, y1 = bbox_of(
-        [(p.x + sx * p.width // 2, p.y + sy * p.height // 2) for p in pads for sx in (-1, 1) for sy in (-1, 1)]
-    )
+    boxes = [p.local_shape().bbox for p in pads]
+    x0, y0, x1, y1 = bbox_union(boxes) or (0, 0, 0, 0)
     return comp.to_board(((x0 + x1) // 2, (y0 + y1) // 2))
 
 

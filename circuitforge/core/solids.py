@@ -82,6 +82,8 @@ def _leads(fp: FootprintDef, half_x: float, half_y: float, height: float) -> lis
     result: list[Solid] = []
     for p in fp.pads:
         x, y, w, h = p.x / 1e6, p.y / 1e6, p.width / 1e6, p.height / 1e6
+        if 45 < p.rotation % 180 < 135:
+            w, h = h, w
         if w >= h:
             lead, outer = h * 0.65, abs(x) + w * 0.25
             a, b = sorted((math.copysign(half_x, x), math.copysign(outer, x)))

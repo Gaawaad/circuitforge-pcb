@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import proteus, proteus_import
+from . import kicad_import, proteus, proteus_import
 from .imported import Imported
 
 
@@ -31,7 +31,10 @@ class Importer:
         return " ".join(f"*{s}" for s in self.suffixes)
 
 
-IMPORTERS: tuple[Importer, ...] = (Importer("Proteus 8", (proteus.SUFFIX,), proteus.is_proteus, proteus_import.load),)
+IMPORTERS: tuple[Importer, ...] = (
+    Importer("KiCad", kicad_import.SUFFIXES, kicad_import.recognises, kicad_import.load),
+    Importer("Proteus 8", (proteus.SUFFIX,), proteus.is_proteus, proteus_import.load),
+)
 
 _OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
