@@ -169,7 +169,15 @@ class SheetWorkspace(Workspace):
         # These work from the PCB as well.
         shared = {self.window.actions_[key] for key in ("update_pcb", "update_sheet", "link")}
         self.actions = [a for a in self.actions if a not in shared]
-        menu.addAction(add("show_on_pcb", "Show selection on the P&CB", self.show_on_board, "Ctrl+Shift+P"))
+        menu.addAction(
+            add(
+                "show_on_pcb",
+                "Show in P&CB",
+                lambda: self.window.link.show_parts("pcb"),
+                "Ctrl+Shift+P",
+                tip="Go to the selected parts on the PCB and highlight them",
+            )
+        )
 
     def _fill_power_menu(self) -> None:
         self.power_menu.clear()
@@ -204,7 +212,10 @@ class SheetWorkspace(Workspace):
         self.bars.append(bar)
 
     def refresh(self) -> None:
-        self.window.actions_["show_on_pcb"].setEnabled(bool(self.sheet.selected_symbols()))
+        self.window.actions_["show_on_pcb"].setEnabled(self._has_parts())
+
+    def _has_parts(self) -> bool:
+        return any(s.id in self.sheet.selection for s in self.sheet.design.real_parts)
 
     def _tool_changed(self, name: str) -> None:
         self.window.check_tool(self.tool_group, self.window.actions_.get(f"sheet_{name}"))
@@ -406,17 +417,6 @@ class SheetWorkspace(Workspace):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.sheet.run("Update from PCB", dialog.plan.changes)  # type: ignore[arg-type]
 
-    def show_on_board(self) -> None:
-        ids = {s.id for s in self.sheet.selected_symbols()}
-        self.window.link.show_board()
-        found = [c.id for c in self.state.board.components if c.symbol in ids]
-        if not found:
-            self.window.show_message("This part is not on the PCB yet. Update the PCB first", True)
-            return
-        self.window.show_workspace("pcb")
-        self.state.select(found)
-        self.window.pcb.canvas.show_objects(tuple(found))
-
     # -- navigation and menu ----------------------------------------------
 
     def _show_from_explorer(self, key: str) -> None:
@@ -436,13 +436,14 @@ class SheetWorkspace(Workspace):
             sheet.select({hits[0].id})
         menu = QMenu(window)
         if sheet.selection:
+            if self._has_parts():
+                menu.addAction(window.actions_["show_on_pcb"])
+                menu.addSeparator()
             for key in ("rotate", "flip", "duplicate", "delete"):
                 menu.addAction(window.actions_[key])
             menu.addSeparator()
             menu.addAction(window.actions_["highlight"])
             menu.addAction(window.actions_["select_net"])
-            if sheet.selected_symbols():
-                menu.addAction(window.actions_["show_on_pcb"])
             if len(sheet.selection) == 1 and sheet.selected_symbols():
                 menu.addAction("Edit symbol…", window.own_parts.edit_selected)
             parts: list[Symbol] = [s for s in sheet.selected_symbols() if not s.symbol.power]
