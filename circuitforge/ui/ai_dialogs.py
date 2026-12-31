@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt
@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from ..ai.answers import Change
 from ..ai.context import Context
-from ..ai.proposals import Cache, Plan, Step, moved_parts, plan
+from ..ai.proposals import Cache, Plan, Step, changed_zones, moved_parts, plan
 from ..ai.providers import Message
 from ..core.checks import Severity
 from ..core.model import Board, Layer
@@ -148,8 +148,8 @@ class BoardPicture(QWidget):
         self.setMinimumSize(260, 200)
         self.set_board(board, marked)
 
-    def set_board(self, board: Board, marked: Sequence[str]) -> None:
-        self.board, self.marked = board, set(marked)
+    def set_board(self, board: Board, marked: Sequence[str], zones: Collection[str] = ()) -> None:
+        self.board, self.marked, self.zones = board, set(marked), set(zones)
         self.fills = fill_board(board)
         self.update()
 
@@ -176,6 +176,9 @@ class BoardPicture(QWidget):
                 if comp.ref in self.marked and (at := self.board.object_bbox(comp)):
                     a, b = view.to_screen((at[0], at[3])), view.to_screen((at[2], at[1]))
                     p.drawRoundedRect(QRectF(a - QPointF(3, 3), b + QPointF(3, 3)), 4, 4)
+            for zone in self.board.zones:
+                if zone.id in self.zones:
+                    p.drawPolygon([view.to_screen(at) for at in zone.points])
         p.setPen(QColor(theme.muted))
         p.drawText(QRectF(8, 4, self.width() - 16, 18), Qt.AlignmentFlag.AlignLeft, self.title)
         p.end()
@@ -331,8 +334,9 @@ class ProposalDialog(QDialog):
             for number, step in enumerate(result.steps):
                 self.list.item(number).setText(_row_text(step))
         marked = moved_parts(self.state.board, result.after)
-        self.before.set_board(self.state.board, marked)
-        self.after.set_board(result.after, marked)
+        zones = changed_zones(self.state.board, result.after)
+        self.before.set_board(self.state.board, marked, zones)
+        self.after.set_board(result.after, marked, zones)
         sheet = self.state.sheet.design
         self.sheet_before.set_sheet(sheet, [k for k in result.sheet if k in sheet.objects])
         self.sheet_after.set_sheet(result.sheet_after, [k for k, v in result.sheet.items() if v is not None])

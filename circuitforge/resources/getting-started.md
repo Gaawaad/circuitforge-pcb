@@ -142,11 +142,11 @@ Press **Ctrl+4**. The assistant uses an AI service with your own account, or a m
 
 1. Choose **AI settings** and paste a key for one or more services. **Get a key** opens the page where you make one. For Ollama, install it, get a model and switch it on; it needs no key.
 2. Try **Test**. The models are chosen for you; **Load list** shows what else you can use.
-3. Ask a question or for a change ("add a 100n capacitor at U1"), or choose **Review schematic** or **Review PCB**. To ask about a few parts, select them first.
+3. Ask a question or for a change ("add a 100n capacitor at U1", "delete the zones without a net", "make the board 80 by 50 mm"), or choose **Review schematic** or **Review PCB**. To ask about a few parts, select them first.
 
 With several services, the assistant goes on with the next one when one reaches its limit. The **Routing** tab sets the order. Above the buttons, **Limits** shows what each service still allows.
 
-Before design data goes to a service on the internet, a window shows exactly what will be sent and to whom. Untick the services that must not get it. When the assistant proposes changes, open the preview: it shows the board before and after, and what the rules check says. Nothing changes until you choose **Apply**, and **Ctrl+Z** takes it back.
+Before design data goes to a service on the internet, a window shows exactly what will be sent and to whom. Untick the services that must not get it. When you ask for a change, a preview opens. Changes that come with other answers have a link to it. It shows the board before and after, and what the rules check says. Nothing changes until you choose **Apply**, and **Ctrl+Z** takes it back.
 
 To solve reported problems, choose **Fix problems**, or type something like "solve my issues in the PCB". The program first tries its own repairs, which need no AI service, and shows them. Only what is left goes to the service.
 

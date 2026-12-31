@@ -24,8 +24,10 @@ from PySide6.QtWidgets import (
 )
 
 from ..ai.answers import Answer, Change, Finding
+from ..ai.commands import asks_for_edit, read_order
 from ..ai.context import Context, Design, Scope, Target, build_context
-from ..ai.prompts import Exchange, Task, messages
+from ..ai.edits import EDITS
+from ..ai.prompts import NOTHING_DONE, Exchange, Task, messages
 from ..ai.proposals import plan, shortcomings
 from ..ai.providers import AIError, Message, Trouble
 from ..ai.router import KIND_OF, KINDS, Candidate, Kind, Measured, Routed, Router, line_up
@@ -33,6 +35,7 @@ from ..core.checks import Issue, Severity
 from ..core.drc_rules import RULES as BOARD_RULES
 from ..core.erc import RULES as SHEET_RULES
 from ..core.model import Component
+from ..core.ops import OperationError
 from ..core.report import values
 from .ai_dialogs import DataDialog, Receiver
 from .ai_meter import LimitsPanel
@@ -60,6 +63,7 @@ WELCOME = (
     "Ask about your design, or use a button below. Examples:",
     (
         "Solve my issues in the PCB.",
+        "Remove the copper zones without a net.",
         "Review the selected circuit.",
         "Which traces may need wider copper?",
         "Why is this net still unrouted?",
@@ -187,8 +191,23 @@ class AssistantPanel(QWidget):
         if text and not self._job and not self.window_.fixer.busy and (sides := wants_repairs(text)):
             self.input.clear()
             self.fix_problems(text, sides, typed=True)
+        elif text and not self._job and not self.window_.fixer.busy and (order := read_order(text, self.state.board)):
+            self.input.clear()
+            self._carry_out(text, order)
         elif text and not self._job and self._ask(Task.CHAT, text, self._scope()):
             self.input.clear()
+
+    def _carry_out(self, text: str, order: Change) -> None:
+        """An order that needs no AI service, because it leaves nothing to guess."""
+        self._add(_user(text))
+        try:
+            edit = EDITS[order.action](order, *self.window_.fixer.copies(), self.state.follow)
+        except OperationError as exc:
+            self.history.append(Exchange(text, str(exc)))
+            self._note(f"{exc}.")
+            return
+        self.history.append(Exchange(text, f"The program itself proposed: {edit.text}"))
+        self.preview([order], ordered=True)
 
     def fix_problems(
         self, question: str = "Fix the reported problems.", sides: tuple[str, ...] = SIDES, typed: bool = False
@@ -265,11 +284,13 @@ class AssistantPanel(QWidget):
         if board_active:
             refs = {c.ref for c in state.selected(Component)}
             nets = {state.board.net_name(o.net) for o in state.selected_copper() if o.net}
+            chosen = set(state.selection)
         else:
+            chosen = set(sheet.selection)
             refs = {s.ref for s in sheet.selected_symbols() if s.ref and not s.symbol.power}
             found = (sheet.netlist.by_object.get(k) for k in sheet.selection)
             nets = {n.name for n in found if n and n.name}
-        return Design(state.board, sheet.design, refs, nets, state.conn, state.drc, sheet.erc, sheet.netlist)
+        return Design(state.board, sheet.design, refs, nets, chosen, state.conn, state.drc, sheet.erc, sheet.netlist)
 
     def _request(
         self, task: Task, question: str, scope: Scope, focus: Sequence[Issue], candidates: list[Candidate]
@@ -315,7 +336,11 @@ class AssistantPanel(QWidget):
         board, sheet = self.window_.fixer.copies()
         follow, linked = self.state.follow, self.window_.link.automatic
 
+        ordered = task is Task.CHAT and _is_order(question)
+
         def review(answer: Answer) -> str:
+            if not answer.changes:
+                return NOTHING_DONE if ordered else ""
             return shortcomings(
                 plan(answer.changes, board, sheet, follow, linked=linked, wanted=lambda: not stop.is_set())
             )
@@ -434,8 +459,9 @@ class AssistantPanel(QWidget):
         self._look_up_limits(routed.candidate)
         self.history.append(Exchange(request.question, _short(result.answer)))
         self._add(self._answer(routed, request))
-        if request.task is Task.FIX and result.answer.changes:
-            self.preview(result.answer.changes)
+        ordered = request.task is Task.CHAT and _is_order(request.question)
+        if (request.task is Task.FIX or ordered) and result.answer.changes:
+            self.preview(result.answer.changes, ordered)
 
     # -- the conversation -------------------------------------------------
 
@@ -580,11 +606,13 @@ class AssistantPanel(QWidget):
             workspace.show_issue(target.issue)
             return
         # Prefer the side the user is looking at.
-        if window.active is window.sheet and self._show_on_sheet(target):
+        if target.kind != "zone" and window.active is window.sheet and self._show_on_sheet(target):
             return
         if target.on_board:
             window.show_workspace("pcb", carry_selection=False)
-            if target.kind == "part":
+            if target.kind == "zone":
+                ids = [target.object] if target.object in state.board.objects else []
+            elif target.kind == "part":
                 ids = [c.id for c in state.board.components if c.ref == target.name]
             else:
                 net = state.board.net_by_name(target.name)
@@ -593,7 +621,7 @@ class AssistantPanel(QWidget):
             state.select(ids)
             if ids:
                 window.pcb.zoom_selection()
-            elif target.kind == "part":
+            elif target.kind in ("part", "zone"):
                 state.message.emit(f"{target.name} is no longer on the board", True)
             return
         window.show_workspace("schematic", carry_selection=False)
@@ -611,9 +639,10 @@ class AssistantPanel(QWidget):
             self.window_.sheet.zoom_selection()
         return bool(ids)
 
-    def preview(self, changes: list[Change]) -> None:
+    def preview(self, changes: list[Change], ordered: bool = False) -> None:
+        """Show what changes would do. ``ordered`` also says so when the user then does not want them."""
         if not self.window_.fixer.busy:
-            self.window_.fixer.preview(changes, self._previewed)
+            self.window_.fixer.preview(changes, lambda outcome: self._previewed(outcome, ordered))
 
     def _done(self, outcome: Outcome) -> None:
         steps = "".join(f"<li>{escape(s)}</li>" for s in outcome.steps)
@@ -622,11 +651,11 @@ class AssistantPanel(QWidget):
         more = f" {self._still_reported()}" if outcome.applied else ""
         self._note(describe(outcome)[0] + more)
 
-    def _previewed(self, outcome: Outcome) -> None:
+    def _previewed(self, outcome: Outcome, ordered: bool = False) -> None:
         if outcome.applied:
             self._done(outcome)
-        elif outcome.problem:
-            self._note(outcome.problem)
+        elif outcome.problem or ordered:
+            self._note(outcome.problem or "Nothing was changed.")
 
     # -- settings and data ------------------------------------------------
 
@@ -675,6 +704,11 @@ def wants_repairs(text: str) -> tuple[str, ...]:
     board = re.search(r"\b(?:pcb|board|layout|traces?|drc)\b", low) or re.search(r"\broute", low)
     sheet = re.search(r"\b(?:schematic|circuit|erc)\b", low)
     return ("pcb",) if board and not sheet else ("schematic",) if sheet and not board else SIDES
+
+
+def _is_order(question: str) -> bool:
+    """Whether the user wants a change, and not a repair, for which the program has its own way."""
+    return asks_for_edit(question) and not wants_repairs(question)
 
 
 def _place(candidate: Candidate) -> tuple[str, str]:
