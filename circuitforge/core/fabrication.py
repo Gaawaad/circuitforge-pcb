@@ -149,7 +149,9 @@ def _mask(board: Board, side: Layer, art: LayerArt) -> None:
 
 def _paste(board: Board, side: Layer, art: LayerArt) -> None:
     for comp, pad, _ in _pads(board, side):
-        if pad.kind is PadKind.SMD and (shape := pad_shape(comp, pad, -board.output.export.paste_margin)):
+        if pad.kind in (PadKind.SMD, PadKind.BACK) and (
+            shape := pad_shape(comp, pad, -board.output.export.paste_margin)
+        ):
             art.items.append(Item(shape, flash=True, ref=comp.ref))
 
 

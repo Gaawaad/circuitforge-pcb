@@ -1,11 +1,25 @@
 # Changelog
 
-## Unreleased
+## 2.4.0
 
+Opens KiCad projects, and Gerber and drill files of any program.
+
+- **KiCad projects** open with **File > Import a project**: schematic with all its sheets, symbols, connections, board, footprints, pads, traces, vias, copper areas, silkscreen, net classes and limits. KiCad 6 to 10 are supported. The KiCad files are only read, never changed, and a report lists what was changed, simplified or left out
+- **Gerber and drill files** open in their own tab with **File > Open Gerber and drill files** (Ctrl+7), as single files, folders or ZIP and TAR archives. The program recognises which layer each file is, and you can correct it. Click a place to see what is there
+- **Compare with my board** shows on every layer where the files differ from the open board, for example before you order from an older package
+- **The 3D view is a tab** beside the schematic and the PCB instead of a window of its own. It can be closed and opened again with Ctrl+3
+- Files of about 40 other programs are recognised, by their content where possible. The message says what the file is and which way there is to open it
+- The solder mask and paste margins can differ from the presets, because KiCad projects bring their own
+- The design rules check allows clearances to be half a micrometre short, because curves are drawn as short lines and rounded
+- Projects use format 6. Projects of older versions open as before; version 2.3 cannot open projects saved by 2.4
 - **Large boards are quick to work on.** Moving around, zooming, pointing, dragging and routing no longer redraw the whole board for every movement of the mouse
 - Zooming out fast on a large board shows the whole board at once, without an empty area around the old picture
 - The rule check of a large board runs in the background, so the window does not freeze after an edit or while a project opens. The Messages panel says when a check is still running
 - Copper zones on large boards are filled several times faster, with the same result
+- **Fixing no longer blocks the window.** A bar above the list of problems shows what is being worked on, and the list shows for every problem whether it is waiting, being worked on, repaired or not repairable, and why. You can go on editing meanwhile. Repairs that no longer fit your edits are left out
+- **Fix all works through every problem in one go**, without a time limit. **Stop** keeps what was found so far. Vias, traces and part names with the same problem are repaired together instead of one by one
+- When most vias of a board are smaller than its rules allow, the bar offers to take their sizes as the rules
+- Leaving out a repair in the preview no longer works the others out again
 - The Nets panel no longer takes seconds to fill on boards with hundreds of nets
 
 ## 2.3.0

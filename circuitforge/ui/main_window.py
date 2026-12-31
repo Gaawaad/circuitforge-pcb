@@ -18,16 +18,21 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QStackedWidget,
+    QTabBar,
     QTabWidget,
     QToolBar,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .. import APP_NAME, __version__
 from ..core import importers, ops, project
 from ..core.example import build_example
+from ..core.gerber_set import looks_like_fabrication
 from ..core.imported import REPORT
 from ..core.model import BoardInfo
 from ..core.project import SUFFIX, Project, ProjectError
+from ..core.recognise import explain
 from ..core.units import Unit
 from .ai_settings import AISettings
 from .assistant import AssistantPanel
@@ -36,6 +41,7 @@ from .board_workspace import BoardWorkspace
 from .calculators_window import CalculatorsWindow
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
 from .export_dialog import ExportDialog
+from .fab_view import FabPage
 from .fixing import Fixer
 from .import_report import ImportReportDialog, has_report
 from .recovery import RecoveryStore
@@ -58,6 +64,16 @@ OPEN_FILTER = ";;".join(
 LAYOUT_KEY = "window/state-2.3"  # changes when panels or toolbars are rearranged
 
 
+Page = View3DWindow | FabPage
+#: What works on the design and rests while a tab is shown that is not part of it.
+_DESIGN_ACTIONS = (
+    *("undo", "redo", "duplicate", "delete", "rotate", "rotate_cw", "flip", "select_all", "select_net"),
+    *("zoom_selection", "highlight"),
+    *(f"nudge{many}_{name}" for many in ("", "10") for name in ("Left", "Right", "Up", "Down")),
+)
+_DESIGN_DOCKS = ("explorer", "library", "properties", "messages")
+
+
 class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings, recovery_folder: Path) -> None:
         super().__init__()
@@ -71,15 +87,22 @@ class MainWindow(QMainWindow):
 
         self.link = BoardLink(self)
         self.fixer = Fixer(self)
-        self._view3d: View3DWindow | None = None  # made when it is first asked for
+        # Tabs beside the workspaces, made when they are first asked for.
+        self._view3d: View3DWindow | None = None
+        self._fab: FabPage | None = None
+        self.page: Page | None = None  # the one that is shown, if any
+        self._hidden_docks: list[QDockWidget] = []
         self.sheet = SheetWorkspace(self)
         self.pcb = BoardWorkspace(self)
         self.workspaces: dict[str, Workspace] = {w.key: w for w in (self.sheet, self.pcb)}
         self.active: Workspace = self.pcb
-        self.tabs = QTabWidget(documentMode=True)
+        self.tabs = QTabWidget(documentMode=True, tabsClosable=True)
+        self.tabs.tabCloseRequested.connect(self._close_tab)
         self.tabs.tabBar().setDrawBase(False)
         for workspace in self.workspaces.values():
-            self.tabs.addTab(workspace.canvas, workspace.title)
+            index = self.tabs.addTab(workspace.canvas, workspace.title)
+            for side in (QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide):
+                self.tabs.tabBar().setTabButton(index, side, None)  # these two stay
         self.tabs.setCurrentWidget(self.pcb.canvas)
         self.setCentralWidget(self.tabs)
 
@@ -109,7 +132,11 @@ class MainWindow(QMainWindow):
     def show_workspace(self, key: str, carry_selection: bool = True) -> None:
         """Switch between the schematic and the PCB, keeping the same parts selected."""
         new = self.workspaces[key]
+        page = self.page
+        self._leave_page()
         if new is self.active:
+            if page:
+                self._activate(new)
             return
         if carry_selection:
             self._carry_selection(new)
@@ -121,6 +148,7 @@ class MainWindow(QMainWindow):
             self.show_message(*news)
 
     def _activate(self, new: Workspace) -> None:
+        self._leave_page()
         self.active = new
         self.tabs.setCurrentWidget(new.canvas)
         for stack, name in self._stacks:
@@ -137,6 +165,56 @@ class MainWindow(QMainWindow):
         self.show_message(new.canvas.tool.hint, False)
         new.canvas.setFocus()
 
+    def _show_tab(self, index: int) -> None:
+        widget = self.tabs.widget(index)
+        for key, workspace in self.workspaces.items():
+            if workspace.canvas is widget:
+                self.show_workspace(key)
+                return
+        if isinstance(widget, View3DWindow | FabPage):
+            self.show_page(widget)
+
+    def show_page(self, page: Page) -> None:
+        """Show a tab that is not a workspace. Commands that change the design rest meanwhile."""
+        if self.page is page:
+            return
+        if self.page is None:
+            self.active.remember_bars()
+            self.active.canvas.tool.cancel()
+        self._leave_page()
+        self.active.set_active(False)
+        self._hidden_docks = [d for k, d in self.docks.items() if k in _DESIGN_DOCKS and not d.isHidden()]
+        for dock in self._hidden_docks:
+            dock.hide()
+        self.page = page
+        if self.tabs.indexOf(page) < 0:
+            # Always in the same order, wherever the user opened them first.
+            last = self.tabs.count()
+            self.tabs.insertTab(last if isinstance(page, FabPage) else len(self.workspaces), page, page.title)
+        self.tabs.setCurrentWidget(page)
+        self._refresh()
+        self.counts.clear()
+        self._show_position(None, None)
+        self.show_message(page.hint, False)
+        page.setFocus()
+
+    def _leave_page(self) -> None:
+        if self.page is None:
+            return
+        self.page = None
+        for dock in self._hidden_docks:
+            dock.show()
+        self._hidden_docks = []
+        for key in _DESIGN_ACTIONS:
+            self.actions_[key].setEnabled(True)
+        self.active.set_active(True)
+
+    def _close_tab(self, index: int) -> None:
+        page = self.tabs.widget(index)
+        if page is self.page:
+            self.show_workspace(self.active.key)
+        self.tabs.removeTab(self.tabs.indexOf(page))
+
     def _carry_selection(self, new: Workspace) -> None:
         pairs = [(c.symbol, c.id) for c in self.state.board.components if c.symbol]
         if new is self.sheet:
@@ -148,6 +226,7 @@ class MainWindow(QMainWindow):
 
     def _restore_layout(self, layout) -> None:
         """Toolbars and panels of the inactive workspace are hidden, but not forgotten."""
+        self._leave_page()
         for workspace in self.workspaces.values():
             workspace.show_bars()
         if layout:
@@ -157,6 +236,7 @@ class MainWindow(QMainWindow):
         self._activate(self.active)
 
     def _layout(self):
+        self._leave_page()
         self.active.remember_bars()
         for workspace in self.workspaces.values():
             workspace.show_bars()
@@ -200,7 +280,7 @@ class MainWindow(QMainWindow):
                 for workspace in self.workspaces.values():
                     stack.addWidget(getattr(workspace, key))
                 self._stacks.append((stack, key))
-                dock.setWidget(stack)
+                dock.setWidget(self._below_fix_bar(stack) if key == "messages" else stack)
             self.addDockWidget(area, dock)
             self.docks[key] = dock
         self.tabifyDockWidget(self.docks["explorer"], self.docks["nets"])
@@ -215,6 +295,15 @@ class MainWindow(QMainWindow):
         self.resizeDocks([self.docks["explorer"], self.docks["properties"]], [270, 290], Qt.Orientation.Horizontal)
         self.resizeDocks([self.docks["properties"], self.docks["layers"]], [440, 320], Qt.Orientation.Vertical)
         self.resizeDocks([self.docks["messages"]], [130], Qt.Orientation.Vertical)
+
+    def _below_fix_bar(self, stack: QWidget) -> QWidget:
+        box = QWidget()
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.fixer.bar)
+        column.addWidget(stack, 1)
+        return box
 
     def add_action(
         self,
@@ -259,6 +348,14 @@ class MainWindow(QMainWindow):
                 tip="Open a project of another program as a new project",
             )
         )
+        file.addAction(
+            add(
+                "open_fab",
+                "Open &Gerber and drill files…",
+                self.open_fab_dialog,
+                tip="Look at production files of any program, and compare them with the board",
+            )
+        )
         file.addAction(add("import_report", "Import re&port…", self.show_import_report))
         file.aboutToShow.connect(
             lambda: self.actions_["import_report"].setEnabled(has_report(self.state.project.editor))
@@ -301,7 +398,7 @@ class MainWindow(QMainWindow):
                 tip="Select everything drawn on the net of the selection",
             )
         )
-        edit.addAction(add("cancel", "Cancel or deselect", lambda: self.active.canvas.escape(), "Esc"))
+        edit.addAction(add("cancel", "Cancel or deselect", self._escape, "Esc"))
         edit.addSeparator()
         follow = add(
             "follow", "Traces and wires follow moved parts", lambda on: self.state.set_option(follow=on), checkable=True
@@ -323,13 +420,9 @@ class MainWindow(QMainWindow):
             )
 
         view = bar.addMenu("&View")
-        view.addAction(add("fit", "&Fit to window", lambda: self.active.canvas.zoom_fit(), ["Home", "Ctrl+0"], "fit"))
-        view.addAction(
-            add("zoom_in", "Zoom &in", lambda: self.active.canvas.zoom(1.4), ["+", "=", "Ctrl++", "Ctrl+="], "zoom_in")
-        )
-        view.addAction(
-            add("zoom_out", "Zoom &out", lambda: self.active.canvas.zoom(1 / 1.4), ["-", "Ctrl+-"], "zoom_out")
-        )
+        view.addAction(add("fit", "&Fit to window", self._fit, ["Home", "Ctrl+0"], "fit"))
+        view.addAction(add("zoom_in", "Zoom &in", lambda: self._zoom(1.4), ["+", "=", "Ctrl++", "Ctrl+="], "zoom_in"))
+        view.addAction(add("zoom_out", "Zoom &out", lambda: self._zoom(1 / 1.4), ["-", "Ctrl+-"], "zoom_out"))
         view.addAction(add("zoom_selection", "Zoom to &selection", lambda: self.active.zoom_selection(), "Z"))
         view.addSeparator()
         for number, workspace in enumerate(self.workspaces.values(), 1):
@@ -342,6 +435,16 @@ class MainWindow(QMainWindow):
                 )
             )
         view.addAction(add("view3d", "&3D view", self.show_3d, "Ctrl+3", "view3d", "The finished board with its parts"))
+        view.addAction(
+            add(
+                "fab_view",
+                "Production &files",
+                self.show_fab,
+                "Ctrl+7",
+                "layers",
+                "Look at Gerber and drill files, also of other programs",
+            )
+        )
         view.addAction(
             add(
                 "assistant",
@@ -441,7 +544,7 @@ class MainWindow(QMainWindow):
             ("undo", "redo"),
             ("rotate", "flip", "delete"),
             ("fit", "zoom_in", "zoom_out"),
-            ("view3d", "export"),
+            ("view3d", "fab_view", "export"),
             ("simulation", "calculators", "assistant"),
         )
         for i, group in enumerate(groups):
@@ -477,8 +580,9 @@ class MainWindow(QMainWindow):
             sheet.selectionChanged,
         ):
             signal.connect(self._refresh)
+        self.fixer.connect_panels()
         for signal in (state.analysisChanged, sheet.checked):
-            signal.connect(lambda: self.counts.setText(self.active.counts()))
+            signal.connect(lambda: self.counts.setText("" if self.page else self.active.counts()))
         for workspace in self.workspaces.values():
             workspace.canvas.cursorMoved.connect(self._show_position)
             workspace.messages.fixRequested.connect(self.fixer.fix)
@@ -486,7 +590,7 @@ class MainWindow(QMainWindow):
             workspace.messages.explainRequested.connect(
                 lambda issue: self._ask_assistant(lambda: self.assistant.explain(issue))
             )
-        self.tabs.currentChanged.connect(lambda i: self.show_workspace(list(self.workspaces)[i]))
+        self.tabs.currentChanged.connect(self._show_tab)
 
     # -- keeping the window in step with the state ------------------------
 
@@ -504,6 +608,21 @@ class MainWindow(QMainWindow):
         self.actions_["grid"].setChecked(state.visible["grid"])
         self.actions_["snap"].setChecked(state.snap)
         self.active.refresh()
+        if self.page:
+            for key in _DESIGN_ACTIONS:
+                self.actions_[key].setEnabled(False)
+            for action in self.active.actions:
+                action.setEnabled(False)
+
+    def _escape(self) -> None:
+        if not self.page:
+            self.active.canvas.escape()
+
+    def _fit(self) -> None:
+        self.page.fit() if self.page else self.active.canvas.zoom_fit()
+
+    def _zoom(self, factor: float) -> None:
+        self.page.zoom(factor) if self.page else self.active.canvas.zoom(factor)
 
     def _show_position(self, point, reference) -> None:
         if point is None:
@@ -551,6 +670,9 @@ class MainWindow(QMainWindow):
         self.assistant.rebuild()
         self.simulation.rebuild()
         self.pcb.layers.sync()
+        for page in (self._view3d, self._fab):
+            if page is not None:
+                page.restyle()
 
     def log_error(self, text: str) -> None:
         """Keep an application error visible in the Messages panel."""
@@ -647,14 +769,15 @@ class MainWindow(QMainWindow):
     def import_path(self, path: Path) -> bool:
         """Open a project of another program as a new project that has not been saved yet. The file itself is only read."""
         importer = importers.find_importer(path)
+        if importer is None and looks_like_fabrication(path):
+            self.show_fab().open([path])
+            return True
         if importer is None:
-            program = importers.known_program(path)
             able = " and ".join(i.program for i in importers.IMPORTERS)
             self._error(
                 "Import a project",
-                f"{path.name} was made by {program}. {APP_NAME} cannot open those files yet."
-                if program
-                else f"{path.name} is damaged, or not a project that {APP_NAME} can open. It opens projects of {able}.",
+                explain(path)
+                or f"{path.name} is damaged, or not a project that {APP_NAME} can open. It opens projects of {able}, and Gerber and drill files.",
             )
             return False
         if not self.confirm_discard():
@@ -692,7 +815,9 @@ class MainWindow(QMainWindow):
             ImportReportDialog(self.state.project.editor, self).show()
 
     def open_path(self, path: Path) -> bool:
-        if importers.find_importer(path) or importers.known_program(path):
+        if path.suffix.lower() != SUFFIX and (
+            importers.find_importer(path) or looks_like_fabrication(path) or explain(path)
+        ):
             return self.import_path(path)
         if not self.confirm_discard():
             return False
@@ -767,10 +892,18 @@ class MainWindow(QMainWindow):
     def show_3d(self) -> None:
         self.link.show_board()
         if self._view3d is None:
-            self._view3d = View3DWindow(self.state, self.colors, self.settings, self)
-        self._view3d.show()
-        self._view3d.raise_()
-        self._view3d.activateWindow()
+            self._view3d = View3DWindow(self.state, self.colors, self.settings)
+        self.show_page(self._view3d)
+
+    def show_fab(self) -> FabPage:
+        if self._fab is None:
+            self._fab = FabPage(self.state, self.colors, self.settings)
+            self._fab.canvas.cursorMoved.connect(self._show_position)
+        self.show_page(self._fab)
+        return self._fab
+
+    def open_fab_dialog(self) -> None:
+        self.show_fab().open_dialog()
 
     def export_files(self) -> None:
         self.show_workspace("pcb")  # also brings the latest schematic changes
@@ -933,5 +1066,6 @@ class MainWindow(QMainWindow):
             self._calculators.close()
         if self._view3d is not None:
             self._view3d.view.closing()
-            self._view3d.close()
+        if self._fab is not None:
+            self._fab.closing()
         event.accept()

@@ -12,7 +12,7 @@ import heapq
 import math
 import time
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 
 from .connectivity import Area, Connectivity, CopperItem, analyse
@@ -29,6 +29,7 @@ from .geometry import (
     polygon_problem,
 )
 from .model import Board, Changes, Layer, PadKind, Trace, Via, new_id
+from .pacing import breathe
 from .routing import TOLERANCE, CornerMode, corner_path
 from .units import mm
 
@@ -38,9 +39,12 @@ USUAL_VIA = (mm(0.8), mm(0.4))
 VIA_COST = mm(4)  # a via is worth this much detour
 OTHER_ZONE = 1.4  # crossing the zone of another net cuts it up
 MOST_STEPS = 400_000
+MOST_SECONDS = 20.0  # for one connection, however much time there is
 CELL = mm(2)
 
 Node = tuple[int, int, int]  # column, row, layer number
+#: Called with the net that is worked on, and how many connections of each net are routed so far.
+Tell = Callable[[str, Mapping[str, int]], None]
 _LAYERS = (Layer.TOP, Layer.BOTTOM)
 
 
@@ -56,14 +60,18 @@ class _OutOfTime(Exception):
     pass
 
 
-def route_missing(board: Board, nets: Collection[str] | None = None, seconds: float = 20.0) -> Routed:
-    """Route what is missing on ``nets``, or on every net. ``board`` itself is left alone."""
+def route_missing(
+    board: Board, nets: Collection[str] | None = None, seconds: float = 20.0, tell: Tell | None = None
+) -> Routed:
+    """Route what is missing on ``nets``, or on every net. ``board`` itself is left alone.
+
+    ``tell`` hears about every connection before it is tried."""
     stop = time.monotonic() + seconds
-    first = _attempt(board, nets, (), stop)
+    first = _attempt(board, nets, (), stop, tell)
     if not first.failed or not first.done or time.monotonic() > stop:
         return first
     # Whatever found no way goes first in a second attempt, before the others take its room.
-    second = _attempt(board, nets, tuple(first.failed), stop)
+    second = _attempt(board, nets, tuple(first.failed), stop, tell)
     return second if sum(second.failed.values()) < sum(first.failed.values()) else first
 
 
@@ -86,9 +94,12 @@ def route_again(board: Board, old: Board, nets: Collection[str], seconds: float,
     return Routed(result.changes | more.changes, result.done + more.done, more.failed)
 
 
-def _attempt(board: Board, nets: Collection[str] | None, urgent: tuple[str, ...], stop: float) -> Routed:
-    copy = Board(dict(board.objects))
+def _attempt(
+    board: Board, nets: Collection[str] | None, urgent: tuple[str, ...], stop: float, tell: Tell | None
+) -> Routed:
+    copy = board.snapshot()
     result = Routed()
+    routed: Counter[str] = Counter()
     hopeless: set[tuple[str, frozenset[Point]]] = set()
     while True:
         conn = analyse(copy)
@@ -98,10 +109,13 @@ def _attempt(board: Board, nets: Collection[str] | None, urgent: tuple[str, ...]
             result.failed = dict(Counter(r.net for r in open_))
             return result
         rat = min(waiting, key=lambda r: (r.net not in urgent, dist(r.a, r.b), r.a, r.b))
+        if tell:
+            tell(rat.net, routed)
         try:
             # One hopeless connection must not use up the time of the others.
             now = time.monotonic()
-            found = _route(copy, conn, rat.net, rat.a_owner, rat.a, rat.b, min(stop, now + max(3.0, (stop - now) / 4)))
+            most = min(MOST_SECONDS, max(3.0, (stop - now) / 4))
+            found = _route(copy, conn, rat.net, rat.a_owner, rat.a, rat.b, min(stop, now + most))
         except _OutOfTime:
             found = None
         if found is None:
@@ -110,6 +124,7 @@ def _attempt(board: Board, nets: Collection[str] | None, urgent: tuple[str, ...]
         copy.apply(found)
         result.changes |= found
         result.done += 1
+        routed[rat.net] += 1
 
 
 def usual_width(board: Board, net: str) -> int:
@@ -435,6 +450,8 @@ class _Search:
                     path.append(came[path[-1]])
                 return path[::-1]
             steps += 1
+            if steps % 20 == 0:
+                breathe()
             if steps % 500 == 0 and time.monotonic() > self.stop:
                 raise _OutOfTime
             if steps > MOST_STEPS:
