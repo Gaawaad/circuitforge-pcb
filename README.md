@@ -70,7 +70,7 @@ The pictures show the example that comes with the program, sample files made for
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-2.10.0.exe`. The same program is also available as `CircuitForge-2.10.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-2.10.1.exe`. The same program is also available as `CircuitForge-2.10.1-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -103,14 +103,14 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Board | Rectangular and polygon outlines, with corners that can be dragged, typed, added and removed |
 | Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
-| Routing | 45°, 90° and free corners, two copper layers, vias while routing, width selection, prevention of short circuits, a warning where a trace comes too close |
+| Routing | 45°, 90° and free corners, two copper layers, vias while routing, width selection, prevention of short circuits, automatic routes with 45° corners and a width that suits the net, a warning where a trace comes too close |
 | Equal lengths | Groups of nets, such as a data bus, whose traces get the same length: the length of every net in view, waves with 45° corners for the shorter ones, a tolerance or a fixed length for each group |
 | Copper zones | Zones of any shape or over the whole board, own clearance, thermal spokes or solid joints, priorities, islands removed or kept; filled again after every edit |
 | Design rules | 31 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
 | Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on both layers, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made. The search runs beside your work, with live progress for every problem |
 | Simulation | Operating point, DC sweep, AC response and behaviour over time with ngspice; probes in the schematic, plots with markers, tables of voltages, currents and power; generic models for common parts or SPICE models of your own; explanations when a circuit cannot be calculated ([more](docs/simulation.md)) |
 | Calculators | Trace width, voltage drop, vias, heat, voltage divider, LED resistor, RC filter and decoupling, each with its formula, assumptions and limits; a look at the capacitors of every supply pin ([more](docs/calculators.md)) |
-| Placement and tidying | Suggested places for all or selected parts, and shorter ways for existing traces; shown with their effect on the rule checks before anything changes |
+| Placement and tidying | Suggested places for all or selected parts, and shorter ways with clean 45° corners for existing traces; shown with their effect on the rule checks before anything changes |
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
@@ -146,7 +146,7 @@ Press **F2** in the application for all shortcuts.
 - A draft holds 150 parts at most, and takes one circuit at a time. Old Word files (`.doc`) have to be saved as `.docx` or PDF first.
 - The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
-- Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals. One run stops after 45 seconds; run it again for the rest.
+- Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals: it makes supplies and ground 0.5 mm wide, going by their names, unless the design rules say otherwise. One run stops after 45 seconds; run it again for the rest.
 - **Match lengths** makes traces equally long, which is not always equally fast: signals travel at a slightly different speed on outer and inner layers. It adds waves but does not move other copper to make room for them. Differential pairs are not supported.
 - The assistant can only add parts from the built-in library. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.

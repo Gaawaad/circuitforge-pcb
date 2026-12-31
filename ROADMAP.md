@@ -229,7 +229,7 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | A window that shows each example before it is opened | Done | `test_an_example_is_chosen_in_the_window` |
 | The boards built and measured | Open | |
 
-## Version 2.10: traces of equal length (this version)
+## Version 2.10: traces of equal length
 
 Asked for by the user on 2026-12-31: "add an option to group the traces when connected on pcb the length of the group be the same".
 
@@ -242,6 +242,20 @@ Asked for by the user on 2026-12-31: "add an option to group the traces when con
 | Waves can be replaced and taken out | Done | `test_a_chosen_length_and_matching_once_more`, `test_ways_around_something_are_not_taken_for_waves` |
 | A design rule with a repair, and an action for the assistant | Done | `test_fix_all_matches_lengths`, `test_the_assistant_can_match_lengths` |
 | Differential pairs, and equal delay instead of equal length | Open | |
+
+## Version 2.10.1: widths and angles of traces (this version)
+
+Acceptance: what repairs, routing and the assistant draw has a width that suits its net and clean 45° angles, without leaving more connections open than before.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| The width follows the rules, then the traces of the net, then the kind of net | Done | `test_the_width_comes_from_the_rules_then_the_traces_then_the_kind_of_net`, `test_a_new_connection_has_a_suitable_width_and_clean_angles` |
+| Narrower at small pads, and supplies wider where there is room | Done | `test_traces_are_narrower_at_small_pads_and_wider_where_there_is_room`, `test_a_supply_reaches_a_fine_pitch_part` |
+| No odd angles and no sharp corners | Done | `test_a_whole_board_has_clean_angles`, `test_sharp_corners_are_cut_where_there_is_room` |
+| Repairs keep or improve the width | Done | `test_a_thin_supply_becomes_as_wide_as_suits_it`, `test_a_net_that_is_routed_again_keeps_its_width` |
+| Existing traces can be cleaned up | Done | `test_tidying_replaces_odd_angles` |
+| The assistant can leave both to the program | Done | `test_the_assistant_can_leave_width_and_corners_to_the_program` |
+| Widths from the current of each net | Open; needs currents from the user or the simulation | |
 
 ## Later versions
 
