@@ -16,6 +16,17 @@ Boards with 4 and more copper layers.
 - Vias go through the whole board. Blind and buried vias of an imported board become normal ones, and the report counts them
 - Projects are saved in a new format (8). Older projects open as before; older versions of CircuitForge cannot open new ones
 
+## 2.10.1
+
+Better widths and angles for the traces that the program draws.
+
+- **Fix**, **Fix all**, **Route missing connections** and the assistant choose a width that suits each net. A width that you set for a net or its class comes first, then the width that the net has already. Without either, supplies and ground such as GND, VCC or +5V get 0.5 mm, and signals 0.25 mm. The preview names the widths
+- A trace is narrower next to a pad that is smaller than itself. Where a wide supply trace does not fit all the way, it is wide wherever there is room
+- **Traces run at 45° steps.** Pieces at odd angles near pads are gone, and corners of 90° or sharper are cut off. Only where a connection would not fit otherwise does a piece keep another angle
+- Fixing a trace that is too thin first tries the width that suits the net, and then the least that the rules allow. A net that is routed again keeps its width
+- **Tidy traces** also replaces odd angles and sharp corners of existing traces
+- The assistant can widen thin supply traces without being told a width, and traces that it draws turn at 45°
+
 ## 2.10.0
 
 Traces that belong together get the same length.
@@ -26,17 +37,6 @@ Traces that belong together get the same length.
 - A new design rule reports traces of a group that are not equally long, and **Fix all** repairs them
 - The length runs along the middle of the traces from pad to pad and includes the way through vias. On a net with more than two pads, the two that are farthest from each other count
 - Projects are saved in file format 7. Older projects still open
-
-## 2.9.0
-
-Better widths and angles for the traces that the program draws.
-
-- **Fix**, **Fix all**, **Route missing connections** and the assistant choose a width that suits each net. A width that you set for a net or its class comes first, then the width that the net has already. Without either, supplies and ground such as GND, VCC or +5V get 0.5 mm, and signals 0.25 mm. The preview names the widths
-- A trace is narrower next to a pad that is smaller than itself. Where a wide supply trace does not fit all the way, it is wide wherever there is room
-- **Traces run at 45° steps.** Pieces at odd angles near pads are gone, and corners of 90° or sharper are cut off. Only where a connection would not fit otherwise does a piece keep another angle
-- Fixing a trace that is too thin first tries the width that suits the net, and then the least that the rules allow. A net that is routed again keeps its width
-- **Tidy traces** also replaces odd angles and sharp corners of existing traces
-- The assistant can widen thin supply traces without being told a width, and traces that it draws turn at 45°
 
 ## 2.8.0
 
