@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..core.checks import Severity
+from ..core.model import Component
 from ..core.package import Finding
 from ..core.sync import Kind, SyncPlan, plan_board_update, plan_schematic_update
 from .widgets import plural
@@ -89,6 +90,41 @@ class BoardLink:
             more = f" (and {len(plan.problems) - 1} more)" if len(plan.problems) > 1 else ""
             parts.append(f"Not on the PCB yet: {plan.problems[0]}{more}.")
         return (" ".join(parts), bool(plan.problems)) if parts else None
+
+    def show_parts(self, key: str) -> None:
+        """Go to the selected parts in the other workspace, and let them stand out there."""
+        window, state = self.window, self.state
+        news = None
+        if key == "pcb":
+            chosen = {s.id: s.ref for s in state.sheet.design.real_parts if s.id in state.sheet.selection}
+            news = self.show_board()
+            pairs = {c.symbol: c.id for c in state.board.components if c.symbol}
+            place, advice = "on the PCB", "Press F8 to compare the PCB with the schematic."
+        else:
+            parts = state.selected(Component)
+            chosen = {c.id: c.ref for c in parts}
+            news = self.show_schematic()
+            symbols = {s.id for s in state.sheet.design.symbols}
+            pairs = {c.id: c.symbol for c in parts if c.symbol in symbols}
+            place, advice = "in the schematic", "It was added on the PCB only."
+        if not chosen:
+            return
+        found = [pairs[k] for k in chosen if k in pairs]
+        missing = sorted(ref for k, ref in chosen.items() if k not in pairs)
+        names = ", ".join(missing[:3]) + (f" and {len(missing) - 3} more" if len(missing) > 3 else "")
+        verb = "is" if len(missing) == 1 else "are"
+        if not found:
+            text = f"{names} {verb} not {place}."
+            window.show_message(f"{text} {advice}" if len(missing) == 1 else text, True)
+            return
+        window.show_workspace(key, carry_selection=False)
+        window.workspaces[key].canvas.spotlight(found)
+        if missing:
+            window.show_message(f"{names} {verb} not {place}.", True)
+        elif news:
+            window.show_message(*news)
+        else:
+            window.show_message("Click anywhere or press Esc to end the highlighting.", False)
 
     def show_schematic(self) -> tuple[str, bool] | None:
         """Take over names and values that were changed on the PCB since the two were in step."""

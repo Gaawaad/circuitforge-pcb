@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,12 +58,16 @@ class BaseCanvas(QWidget):
         self._fit_pending = True
         self._fitted: object = None  # the view as zoom_fit left it
         self._last_screen = QPointF(0, 0)
+        self.lit: frozenset[str] = frozenset()  # objects that stand out while all others are dimmed
         self.tool: Tool = self.select_tool(self)
         self.setCursor(self.tool.cursor)
 
     # -- for subclasses ---------------------------------------------------
 
     def content_box(self) -> BBox:
+        raise NotImplementedError
+
+    def show_objects(self, ids: tuple[str, ...]) -> None:
         raise NotImplementedError
 
     def snap_point(self, p: Point) -> Point:
@@ -108,6 +112,7 @@ class BaseCanvas(QWidget):
     # -- tools ------------------------------------------------------------
 
     def set_tool(self, tool: Tool) -> None:
+        self.end_spotlight()
         self.tool.cancel()
         self.tool = tool
         self.setCursor(tool.cursor)
@@ -149,7 +154,27 @@ class BaseCanvas(QWidget):
         """Bring an area into view, zooming only as far as is useful."""
         x0, y0, x1, y1 = box
         self.view.fit((x0 - margin, y0 - margin, x1 + margin, y1 + margin), self.width(), self.height())
+        self.end_spotlight()
         self.update()
+
+    def spotlight(self, ids: Iterable[str]) -> None:
+        """Select objects, bring them into view and dim everything else until the next click, edit or Esc."""
+        if not isinstance(self.tool, self.select_tool):
+            self.set_tool(self.select_tool(self))
+        self.model.select(ids)
+        self.show_objects(tuple(self.model.selection))
+        self.lit = frozenset(self.model.selection)
+        self.update()
+
+    def end_spotlight(self) -> None:
+        if self.lit:
+            self.lit = frozenset()
+            self.update()
+
+    def dim(self, p: QPainter, color: str) -> None:
+        veil = QColor(color)
+        veil.setAlphaF(0.65)
+        p.fillRect(self.rect(), veil)
 
     def issue_marker(self, p: QPainter, issue: Issue, current: bool, size: float = 6.0) -> None:
         """A ring where a rule is broken; larger for the one being looked at."""
@@ -198,6 +223,7 @@ class BaseCanvas(QWidget):
         if pan or (button == Qt.MouseButton.LeftButton and self._space):
             self._pan_from, self._pan_moved = event.position(), False
         elif button == Qt.MouseButton.LeftButton:
+            self.end_spotlight()
             self.tool.press(self._event(event))
             self.update()
 
