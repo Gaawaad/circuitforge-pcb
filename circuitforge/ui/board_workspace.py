@@ -201,6 +201,15 @@ class BoardWorkspace(Workspace):
         board.addSeparator()
         for key in ("update_pcb", "update_sheet", "link"):
             board.addAction(self.window.actions_[key])
+        board.addAction(
+            add(
+                "show_in_schematic",
+                "Show in s&chematic",
+                lambda: self.window.link.show_parts("schematic"),
+                "Ctrl+Shift+P",
+                tip="Go to the selected parts in the schematic and highlight them",
+            )
+        )
 
     def _filter_menu(self) -> QMenu:
         """What can be selected: ready-made choices, then every kind and side by itself."""
@@ -326,6 +335,7 @@ class BoardWorkspace(Workspace):
 
     def refresh(self) -> None:
         state = self.state
+        self.window.actions_["show_in_schematic"].setEnabled(bool(state.selected(Component)))
         layers = {state.board.layer_name(layer): layer for layer in state.board.layers}
         if list(layers) != [self.layer_combo.itemText(i) for i in range(self.layer_combo.count())]:
             self.layer_combo.set_options(layers)
@@ -620,6 +630,9 @@ class BoardWorkspace(Workspace):
             self._corner_menu(menu, shape, e)
         if state.selection:
             if menu.actions():
+                menu.addSeparator()
+            if state.selected(Component):
+                menu.addAction(self.window.actions_["show_in_schematic"])
                 menu.addSeparator()
             for key_ in ("rotate", "flip", "duplicate", "delete"):
                 menu.addAction(self.window.actions_[key_])
