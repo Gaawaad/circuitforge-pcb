@@ -25,16 +25,19 @@ from PySide6.QtWidgets import (
 
 from ..ai.answers import Answer, Change, Finding
 from ..ai.context import Context, Design, Scope, Target, build_context
-from ..ai.prompts import Exchange, Result, Task, converse, messages
+from ..ai.prompts import Exchange, Task, messages
 from ..ai.proposals import plan, shortcomings
-from ..ai.providers import PROVIDERS, AIError, Connection, Message, Trouble, connect
+from ..ai.providers import AIError, Message, Trouble
+from ..ai.router import KIND_OF, KINDS, Candidate, Kind, Measured, Routed, Router, line_up
 from ..core.checks import Issue, Severity
 from ..core.drc_rules import RULES as BOARD_RULES
 from ..core.erc import RULES as SHEET_RULES
 from ..core.model import Component
 from ..core.report import values
-from .ai_dialogs import DataDialog
-from .ai_settings import AISettings, AISettingsDialog, Job
+from .ai_dialogs import DataDialog, Receiver
+from .ai_meter import LimitsPanel
+from .ai_settings import AISettings, Job
+from .ai_settings_dialog import AISettingsDialog
 from .fixing import SIDES, Outcome, describe
 from .widgets import ChoiceCombo, plural
 
@@ -72,7 +75,7 @@ class _Request:
     question: str
     said: str  # the question as it is sent
     context: Context
-    connection: Connection
+    candidates: list[Candidate]
     messages: list[Message] = field(default_factory=list)
 
 
@@ -102,7 +105,8 @@ class AssistantPanel(QWidget):
         self._blocks: list[str] = []
         self._targets: list[Target] = []  # what the links in the conversation lead to
         self._proposals: list[list[Change]] = []
-        self._allowed: set[tuple[str, str]] = set()  # (provider, address) that may get this project
+        #: (provider, address) -> whether it may get this project
+        self._decided: dict[tuple[str, str], bool] = {}
         self._job: Job | None = None
         self._stop = threading.Event()
         self._waiting = WAITING
@@ -119,6 +123,8 @@ class AssistantPanel(QWidget):
         top.addWidget(self.service, 1)
         top.addWidget(self.clear_button)
         top.addWidget(settings)
+        self.meter = LimitsPanel(ai, window.colors)
+        self.meter.chip.clicked.connect(window.show_assistant)
         self.view = QTextBrowser()
         self.view.setOpenLinks(False)
         self.view.setOpenExternalLinks(False)
@@ -164,11 +170,12 @@ class AssistantPanel(QWidget):
         layout.setContentsMargins(8, 6, 8, 8)
         layout.addLayout(top)
         layout.addWidget(self.view, 1)
+        layout.addWidget(self.meter)
         layout.addLayout(quick)
         layout.addLayout(data)
         layout.addLayout(entry)
         self.setMinimumWidth(300)
-        self.ai.changed.connect(self._show_service)
+        self.ai.changed.connect(self._settings_changed)
         self.state.projectChanged.connect(self._project_changed)
         self._show_service()
         self.rebuild()
@@ -196,7 +203,7 @@ class AssistantPanel(QWidget):
     def _repaired(self, question: str, sides: tuple[str, ...], outcome: Outcome, typed: bool) -> None:
         self._done(outcome)
         scope = {("schematic",): Scope.SCHEMATIC, ("pcb",): Scope.BOARD}.get(sides, Scope.ALL)
-        if typed and self.ai.provider and not (outcome.found or outcome.left or outcome.problem):
+        if typed and self.ai.connected and not (outcome.found or outcome.left or outcome.problem):
             # The rule checks are content, so the user may mean something that only the service can judge.
             self._ask(Task.CHAT, question, scope)
         if outcome.applied is None or outcome.unfinished or not outcome.left:
@@ -205,7 +212,7 @@ class AssistantPanel(QWidget):
         if len(outcome.left) > MOST_LEFT:
             rows.append(f"and {len(outcome.left) - MOST_LEFT} more")
         self._add(f"<ul>{''.join(f'<li>{r}</li>' for r in rows)}</ul>")
-        if self.ai.provider:
+        if self.ai.connected:
             self._ask(Task.FIX, question, scope, outcome.left[:MOST_LEFT])
         else:
             self._note("Connect an AI service in the AI settings for proposals about these.")
@@ -264,23 +271,23 @@ class AssistantPanel(QWidget):
             nets = {n.name for n in found if n and n.name}
         return Design(state.board, sheet.design, refs, nets, state.conn, state.drc, sheet.erc, sheet.netlist)
 
-    def _request(self, task: Task, question: str, scope: Scope, focus: Sequence[Issue] = ()) -> _Request:
-        provider = self.ai.provider
-        limit = self.ai.data_limit(provider)
+    def _request(
+        self, task: Task, question: str, scope: Scope, focus: Sequence[Issue], candidates: list[Candidate]
+    ) -> _Request:
+        limit = max(c.data_limit for c in candidates)  # what goes to the others is a part of this
         context = build_context(self.design(), scope, limit, focus, adding=task is not Task.EXPLAIN)
         said = f"{question}\n{ALREADY_TRIED}" if task is Task.FIX else question
-        request = _Request(task, question, said, context, self.ai.connection(provider))
+        request = _Request(task, question, said, context, candidates)
         request.messages = messages(task, said, context, self.history)
         return request
 
     def _ask(self, task: Task, question: str, scope: Scope, focus: Sequence[Issue] = ()) -> bool:
         """Returns False when nothing was sent for a reason that keeps the question in place."""
-        provider = self.ai.provider
         asked = task in (Task.EXPLAIN, Task.FIX)  # then the question is already in the conversation
         if task is Task.EXPLAIN:
             self._add(_user(question))
             self._add(self._facts(focus[0]))
-        if not provider:
+        if not self.ai.connected:
             if asked:
                 self._note("Connect an AI service in the AI settings for a longer explanation.")
             else:
@@ -291,24 +298,19 @@ class AssistantPanel(QWidget):
             if not now.selected_parts and not now.selected_nets:
                 self._note("Select parts, wires or traces first, or choose other data.")
                 return False
-        request = self._request(task, question, scope, focus)
-        connection = request.connection
-        if self.ai.local_only and not connection.local:
-            self._note("The AI settings do not allow sending design data to other computers.")
+        kind = KIND_OF[task]
+        candidates = self.ai.candidates(kind)
+        if not candidates:
+            if self.ai.local_only:
+                self._note("The AI settings do not allow sending design data to other computers.")
+            else:
+                self._note(f"No service that is switched on is in the list “{KINDS[kind][0]}” of the AI settings.")
             return False
-        info = PROVIDERS[provider].info
-        receiver = (provider, connection.address)
-        if not connection.local and receiver not in self._allowed:
-            name = info.name if connection.address == info.url else f"{info.name} at {connection.address}"
-            dialog = DataDialog(request.context, request.messages, name, True, self.window_)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
-                self._note("Nothing was sent.")
-                return False
-            if dialog.remember.isChecked():
-                self._allowed.add(receiver)
+        request = self._permitted(task, question, scope, focus, candidates)
+        if request is None:
+            return False
         if not asked:
             self._add(_user(question))
-        service = connect(connection, self.ai.transport)
         history, stop = list(self.history), threading.Event()
         board, sheet = self.window_.fixer.copies()
         follow, linked = self.state.follow, self.window_.link.automatic
@@ -324,15 +326,69 @@ class AssistantPanel(QWidget):
             return not stop.wait(seconds)
 
         self._stop, self._waiting = stop, WAITING
-        self._job = job = Job(
-            lambda: converse(service, task, request.said, request.context, history, review, pause), self
+        router = Router(
+            request.candidates,
+            self.ai.records,
+            self.ai.transport,
+            self.ai.healthiest,
+            say=lambda text: job.said.emit(text),
+            pause=pause,
+            wanted=lambda: not stop.is_set(),
         )
+        self._job = job = Job(lambda: router.ask(task, request.said, request.context, history, review), self)
+        self.meter.work_on(request.candidates)
         job.said.connect(lambda text: self._wait_text(job, text))
         job.done.connect(lambda result: self._answered(job, request, result))
         job.failed.connect(lambda error: self._failed(job, error))
         self._busy(True)
         job.start()
         return True
+
+    def _permitted(
+        self, task: Task, question: str, scope: Scope, focus: Sequence[Issue], candidates: list[Candidate]
+    ) -> _Request | None:
+        """The request with the services that may have the data, or None when it is not to be sent."""
+        candidates = [c for c in candidates if c.connection.local or self._decided.get(_place(c), True)]
+        if not candidates:
+            self._note(
+                "You allowed none of the services for this project. They are offered again after you choose OK in the "
+                "AI settings."
+            )
+            return None
+        request = self._request(task, question, scope, focus, candidates)
+        receivers = self._receivers(candidates)
+        if all(r.key in self._decided for r in receivers):
+            return request
+        order = line_up(candidates, self.ai.records, self.ai.healthiest)
+        dialog = DataDialog(
+            request.context, request.messages, receivers, True, self.window_, local_first=order[0].connection.local
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            self._note("Nothing was sent.")
+            return None
+        if dialog.remember.isChecked():
+            self._decided |= {r.key: r.key in dialog.chosen for r in receivers}
+        allowed = [c for c in candidates if c.connection.local or _place(c) in dialog.chosen]
+        if len(allowed) == len(candidates):
+            return request
+        return self._request(task, question, scope, focus, allowed)
+
+    def _receivers(self, candidates: Sequence[Candidate]) -> list[Receiver]:
+        """The services on other computers, in the order in which they would be asked now."""
+        found: dict[tuple[str, str], Receiver] = {}
+        for c in line_up(candidates, self.ai.records, self.ai.healthiest):
+            if not c.connection.local:
+                name = f"{c.name} at {c.connection.url}" if c.connection.url else c.name
+                found.setdefault(_place(c), Receiver(_place(c), name, self.ai.trains(c.provider)))
+        return list(found.values())
+
+    def _look_up_limits(self, routed: Candidate) -> None:
+        """Beside the window, for a service that does not mention limits in its answers."""
+        measured = Measured(routed, self.ai.records, self.ai.transport)
+        if measured.service.reports_limits:
+            job = Job(measured.look_up_limits, self, "asking for limits")
+            job.done.connect(lambda _none: self.meter.renew())
+            job.start()
 
     def _send_or_stop(self) -> None:
         if self._job:
@@ -351,6 +407,8 @@ class AssistantPanel(QWidget):
             self._stop.set()
             self._job.abandon()
             self._job = None
+            self.meter.work_on(None)
+            self.ai.save_records()
         self._busy(False)
 
     def _busy(self, on: bool) -> None:
@@ -367,13 +425,15 @@ class AssistantPanel(QWidget):
         more = ' <a href="cf:settings">AI settings</a>' if links else ""
         self._add(f'<p style="color:{self._theme.error}">{escape(str(error))}{more}</p>')
 
-    def _answered(self, job: Job, request: _Request, result: Result) -> None:
+    def _answered(self, job: Job, request: _Request, routed: Routed) -> None:
         if job is not self._job:
             return
         self._drop_job()
-        self.ai.count(request.connection.provider, result.usage)
+        result = routed.result
+        self.ai.count(routed.candidate.provider, result.usage)
+        self._look_up_limits(routed.candidate)
         self.history.append(Exchange(request.question, _short(result.answer)))
-        self._add(self._answer(result, request))
+        self._add(self._answer(routed, request))
         if request.task is Task.FIX and result.answer.changes:
             self.preview(result.answer.changes)
 
@@ -416,7 +476,7 @@ class AssistantPanel(QWidget):
         # Also sent when the open project is saved under another name.
         if self._design is not self.state.sheet.design:
             self._design = self.state.sheet.design
-            self._allowed.clear()
+            self._decided.clear()
             self.clear()
 
     def _facts(self, issue: Issue) -> str:
@@ -434,7 +494,8 @@ class AssistantPanel(QWidget):
         where = self._target(Target("problem", "Show it", issue, issue.code in BOARD_RULES))
         return f"<table>{table}</table><p>{escape(rule.explanation)} {where}</p>"
 
-    def _answer(self, result: Result, request: _Request) -> str:
+    def _answer(self, routed: Routed, request: _Request) -> str:
+        result = routed.result
         answer, muted = result.answer, self._theme.muted
         parts = [f"<p>{_rich(answer.reply)}</p>"] if answer.reply else []
         parts += [self._finding(f) for f in answer.findings]
@@ -442,7 +503,10 @@ class AssistantPanel(QWidget):
             self._proposals.append(answer.changes)
             link = f'<a href="cf:changes:{len(self._proposals) - 1}">Preview {plural(len(answer.changes), "proposed change")}…</a>'
             parts.append(f"<p><b>{link}</b></p>")
-        notes = [f"Written by {request.connection.model}. AI can be wrong, so check before you rely on it."]
+        model, name = routed.candidate.model, routed.candidate.name
+        notes = [f"Written by {model} on {name}. AI can be wrong, so check before you rely on it."]
+        if routed.skipped:
+            notes.append(f"Not used: {'; '.join(f'{s.name}, because {s.why}' for s in routed.skipped)}.")
         if not answer.checked:
             notes.append("This answer came as plain text, so its form and the names in it were not checked.")
         if request.task is not Task.CHAT:
@@ -567,15 +631,21 @@ class AssistantPanel(QWidget):
     # -- settings and data ------------------------------------------------
 
     def _show_service(self) -> None:
-        provider = self.ai.provider
-        if provider:
-            connection = self.ai.connection(provider, with_key=False)
-            text = f"{PROVIDERS[provider].info.name}: {connection.model or 'no model chosen'}"
+        found = self.ai.candidates(Kind.CHAT, with_key=False)
+        names = list(dict.fromkeys(c.name for c in found))
+        if len(names) == 1:
+            text = f"{names[0]}: {found[0].model or 'no model chosen'}"
+        elif names:
+            text = f"{names[0]} and {plural(len(names) - 1, 'more service')}"
         else:
-            text = "Not connected"
+            text = "No service allowed" if self.ai.connected else "Not connected"
         self.service.setText(text)
-        self.service.setToolTip(text)
-        self.show_data.setEnabled(bool(provider))
+        self.service.setToolTip(", ".join(names) or text)
+        self.show_data.setEnabled(bool(names))
+
+    def _settings_changed(self) -> None:
+        self._decided = {k: yes for k, yes in self._decided.items() if yes}  # refusals are asked about again
+        self._show_service()
 
     def edit_settings(self) -> None:
         dialog = AISettingsDialog(self.ai, self.window_)
@@ -585,11 +655,14 @@ class AssistantPanel(QWidget):
             )
 
     def view_data(self) -> None:
-        if not self.ai.provider:
+        candidates = self.ai.candidates(Kind.CHAT)
+        if not candidates:
             return
-        request = self._request(Task.CHAT, self.input.toPlainText().strip() or "(your question)", self._scope())
-        info = PROVIDERS[self.ai.provider].info
-        DataDialog(request.context, request.messages, info.name, False, self.window_).exec()
+        question = self.input.toPlainText().strip() or "(your question)"
+        request = self._request(Task.CHAT, question, self._scope(), (), candidates)
+        names = dict.fromkeys(c.name for c in line_up(candidates, self.ai.records, self.ai.healthiest))
+        receiver = Receiver(("", ""), " or ".join(names))
+        DataDialog(request.context, request.messages, [receiver], False, self.window_).exec()
 
 
 def wants_repairs(text: str) -> tuple[str, ...]:
@@ -602,6 +675,10 @@ def wants_repairs(text: str) -> tuple[str, ...]:
     board = re.search(r"\b(?:pcb|board|layout|traces?|drc)\b", low) or re.search(r"\broute", low)
     sheet = re.search(r"\b(?:schematic|circuit|erc)\b", low)
     return ("pcb",) if board and not sheet else ("schematic",) if sheet and not board else SIDES
+
+
+def _place(candidate: Candidate) -> tuple[str, str]:
+    return candidate.provider, candidate.connection.address
 
 
 def _user(text: str) -> str:

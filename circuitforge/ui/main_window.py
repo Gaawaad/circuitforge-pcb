@@ -564,7 +564,7 @@ class MainWindow(QMainWindow):
         self.distance = QLabel()
         self.counts = QLabel()
         bar.addWidget(self.hint, 1)
-        for widget in (self.distance, self.position, self.counts):
+        for widget in (self.assistant.meter.chip, self.distance, self.position, self.counts):
             bar.addPermanentWidget(widget)
 
     def _connect(self) -> None:
