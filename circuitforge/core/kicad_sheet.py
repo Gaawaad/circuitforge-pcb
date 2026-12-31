@@ -105,6 +105,15 @@ def _property(node: Node, name: str) -> str:
     return next((p.text(1) for p in node.all("property") if p.text().casefold() == name.casefold()), "")
 
 
+def _name_and_file(sheet: Node) -> tuple[str, str]:
+    """KiCad 6 wrote the names of these two properties in the language of the user, so their form decides."""
+    title = _property(sheet, "Sheetname") or _property(sheet, "Sheet name")
+    file = _property(sheet, "Sheetfile") or _property(sheet, "Sheet file")
+    rest = [p.text(1) for p in sheet.all("property")]
+    file = file or next((t for t in rest if t.endswith(kicad.SHEET)), "")
+    return title or next((t for t in rest if t != file), ""), file
+
+
 def _library_point(node: Node | None) -> Point:
     """Symbols in the library are the one place where KiCad counts Y upwards."""
     return (node.length(0), node.length(1)) if node else (0, 0)
@@ -165,8 +174,8 @@ class SheetReader:
         page = Page(len(self.pages), path, name, root, file.parent, len(above), self._aliases)
         self.pages.append(page)
         for sheet in root.all("sheet"):
-            title = _property(sheet, "Sheetname") or _property(sheet, "Sheet name")
-            below = file.parent / (_property(sheet, "Sheetfile") or _property(sheet, "Sheet file"))
+            title, inside = _name_and_file(sheet)
+            below = file.parent / inside
             inner = "/".join(p for p in (name, readable(title)) if p)
             real = below.resolve()
             if real in (*above, file.resolve()):
@@ -619,16 +628,15 @@ class SheetReader:
                     names.setdefault(names_of, text)
         for member, at, raw, angle in self._labels:
             root, text = groups.find(member), readable(raw)
-            if owner.get(text.casefold()) != root:
-                if root not in names:
-                    assert isinstance(member, tuple)
-                    page = self.pages[member[1]]
-                    base = f"{page.name}/{text}" if page.name else text or "NET"
-                    name, n = base, 2
-                    while name.casefold() in owner:
-                        name, n = f"{base}_{n}", n + 1
-                    owner[name.casefold()] = root
-                    names[root] = name
+            if owner.get(text.casefold()) != root and root not in names:
+                assert isinstance(member, tuple)
+                page = self.pages[member[1]]
+                base = f"{page.name}/{text}" if page.name else text or "NET"
+                name, n = base, 2
+                while name.casefold() in owner:
+                    name, n = f"{base}_{n}", n + 1
+                owner[name.casefold()] = root
+                names[root] = name
             if names.get(root, text) != text:
                 self._other_names.add(f"{text}: {names[root]}")
                 text = names[root]

@@ -121,6 +121,19 @@ def test_a_missing_sheet_is_reported(tmp_path):
     assert "filter.kicad_sch" in notes(found)
 
 
+def test_sheets_of_kicad_6_in_another_language(tmp_path):
+    folder = kf.project(tmp_path / "demo").parent
+    root = folder / "demo.kicad_sch"
+    text = root.read_text(encoding="utf-8")
+    root.write_text(
+        text.replace('"Sheetname"', '"Nom feuille"').replace('"Sheetfile"', '"Fichier de feuille"'), encoding="utf-8"
+    )
+    for name in ("demo.kicad_pro", "filter.kicad_sch"):
+        found = kicad_import.load(folder / name)
+        assert "were not found" not in notes(found)
+        assert {"R1", "R2", "R3", "U1"} <= {s.ref for s in found.project.schematic.symbols}
+
+
 def test_what_cannot_be_kept_is_reported(tmp_path):
     slot = kf.footprint(
         "JACK", "J1", 130, 125, 0,

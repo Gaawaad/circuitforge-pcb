@@ -18,6 +18,7 @@ from .gerber_read import INCH, MM, FileProblem
 
 _FAR = 10_000_000_000
 _MOST_HOLES = 500_000
+_LEAST, _MOST = 50_000, 12_000_000  # sizes of real drills
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,8 +164,11 @@ class _Reader:
     def _tool(self, number: int, rest: str) -> None:
         if size := re.search(r"C([\d.]+)", rest):
             value = size[1]
-            # Sizes nearly always have a decimal point. Without one they follow the numbers of the file.
-            nm = float(value) * self.format().unit if "." in value else float(self._length(value))
+            nm = float(value) * self.format().unit
+            # Sizes nearly always have a decimal point. Without one they follow the numbers of the file,
+            # unless only the plain number is the size of a drill.
+            if "." not in value and _LEAST <= (scaled := self._length(value)) <= _MOST:
+                nm = scaled
             self.tools[number] = (nm, self.plated)
             self.unknown.discard(number)
         self.end_rout()

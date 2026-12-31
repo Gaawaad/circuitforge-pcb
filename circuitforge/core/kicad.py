@@ -229,7 +229,7 @@ def _all_sheets(root: Path) -> set[Path]:
         except OSError:
             continue
         found.add(real)
-        for name in re.findall(r'\(property\s+"Sheet ?file"\s+"([^"]+)"', text):
+        for name in re.findall(r'\(property\s+"[^"]+"\s+"([^"]+\.kicad_sch)"', text):
             todo.append(path.parent / name)
     return found
 

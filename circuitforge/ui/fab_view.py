@@ -238,7 +238,7 @@ class FabPage(QWidget):
         self.comparison: Comparison | None = None
         self._job: Job | None = None
         self._stop = [False]
-        self._turn = 0
+        self._turn = -1  # the difference that was looked at last
         self.canvas = FabCanvas(colors)
         self.canvas.clicked.connect(self._ask)
 
@@ -247,9 +247,9 @@ class FabPage(QWidget):
         for key, text, tip, slot in (
             ("open", "Open files…", "Gerber and drill files, or a ZIP file with them", self.open_dialog),
             ("folder", "Open folder…", "All production files of a folder", self.open_folder),
-            ("top", "Top", "Show only the layers of the top side", lambda: self.show_side("top")),
-            ("bottom", "Bottom", "Show only the layers of the bottom side", lambda: self.show_side("bottom")),
-            ("all", "All", "Show all layers of the board", lambda: self.show_side("")),
+            ("top", "Top", "Copper and silkscreen of the top side", lambda: self.show_side("top")),
+            ("bottom", "Bottom", "Copper and silkscreen of the bottom side", lambda: self.show_side("bottom")),
+            ("all", "All", "Copper and silkscreen of both sides", lambda: self.show_side("")),
             ("compare", "Compare with my board", "Show what differs from the board in the PCB tab", self.compare),
         ):
             button = QPushButton(text)
@@ -503,8 +503,8 @@ class FabPage(QWidget):
     def show_side(self, side: str) -> None:
         for shown in self.canvas.layers:
             role = shown.layer.role
-            always = role.kind in ("outline", "drill")
-            shown.on = always or (role.side == side if side else role.kind in ("copper", "silk"))
+            chosen = role.kind in ("copper", "silk") and role.side in ((side,) if side else ("top", "bottom", "inner"))
+            shown.on = chosen or role.kind in ("outline", "drill")
         self._clear_marks()
         self._show_files()
         self.canvas.changed()
@@ -512,11 +512,11 @@ class FabPage(QWidget):
     # -- questions
 
     def _ask(self, point: Point) -> None:
-        for shown in self.canvas.layers:
+        found = []
+        for shown in sorted(self.canvas.layers, key=lambda x: x.layer.role.kind not in ("drill", "copper")):
             if shown.on and (mark := shown.layer.mark_at(point)):
-                self.found.setText(f"{shown.layer.role.title}: {self._describe(mark)}")
-                return
-        self.found.setText("Nothing is drawn here on the layers that are shown.")
+                found.append(f"{shown.layer.role.title}: {self._describe(mark)}")
+        self.found.setText(". ".join(found[:4]) or "Nothing is drawn here on the layers that are shown.")
 
     def _describe(self, mark: Mark | Hit) -> str:
         f = self.state.fmt
@@ -563,7 +563,6 @@ class FabPage(QWidget):
 
     def _show_comparison(self, result: Comparison) -> None:
         self.comparison = result
-        self._turn = 0
         self.results.clear()
         for index, one in enumerate(result.layers):
             count = len(one.missing) + len(one.extra)
@@ -604,7 +603,7 @@ class FabPage(QWidget):
                 found.append((missing, path, (x0 - dx, y0 - dy, x1 - dx, y1 - dy)))
         found.sort(key=lambda f: -(f[2][2] - f[2][0]) * (f[2][3] - f[2][1]))
         same = self.canvas.differences and [f[2] for f in self.canvas.differences] == [f[2] for f in found]
-        self._turn = (self._turn + 1) % len(found) if same and found and jump else 0
+        self._turn = ((self._turn + 1) % len(found) if same else 0) if found and jump else -1
         self.canvas.differences = found
         kind = one.layer.role
         for shown in self.canvas.layers:

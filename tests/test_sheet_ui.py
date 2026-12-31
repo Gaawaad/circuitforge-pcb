@@ -474,6 +474,7 @@ def test_every_schematic_action_runs(sh, monkeypatch):
     monkeypatch.setattr("circuitforge.ui.sheet_workspace.UpdateDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr(RulesDialog, "exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.fab_view.QFileDialog.getOpenFileNames", lambda *_a: ([], ""))
     monkeypatch.setattr("circuitforge.ui.fixing.ProposalDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.assistant.AISettingsDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
 
@@ -489,6 +490,7 @@ def test_every_schematic_action_runs(sh, monkeypatch):
     skip = {"new", "open", "save", "save_as", "quit", "guide", "shortcuts", "about", "example"}
     skip.add("import")
     for name, action in sh.w.actions_.items():
+        sh.w.show_workspace("schematic")  # some actions show another tab
         if name not in skip and action.isEnabled():
             sh.sheet.select({sh.design.parts[0].id} if sh.design.parts else ())
             action.trigger()

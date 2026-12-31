@@ -70,6 +70,15 @@ circuitforge/
     example.py        the example project
     importers.py      the list of programs whose projects can be opened
     imported.py       result and report of an import
+    kicad.py          reads KiCad's text files
+    kicad_sheet.py, kicad_board.py, kicad_import.py
+                      turn schematic, board and project settings into a project
+    converting.py     what the importers share
+    recognise.py      tells the files of about 40 programs apart by their content
+    areas.py          joining, cutting and growing of areas
+    gerber_read.py, drill_read.py
+                      read Gerber and drill files of any program
+    gerber_set.py     which layer each file is, and the comparison with a board
     proteus.py        reads Proteus 8 files (docs/proteus-format.md)
     proteus_import.py turns them into a project
   ai/                 no Qt imports, and core does not import it (enforced by a test)
@@ -105,7 +114,8 @@ circuitforge/
     export_dialog.py  the export dialog
     board_image.py    pictures of the finished board
     view3d.py, view3d_window.py
-                      the OpenGL view and its window
+                      the OpenGL view and its tab
+    fab_view.py       the tab for Gerber and drill files
     assistant.py      the conversation
     ai_settings.py    settings and background requests
     ai_dialogs.py     data view and preview of changes
@@ -145,13 +155,17 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **The board is updated from a plan.** `plan_board_update` returns the differences in words and the matching changes, and the dialog shows them before anything happens. Parts are matched by the symbol id stored on the board part, then by reference. Nets are matched by name, then by the pads they share, so traces survive a renamed net.
 
-**The design rules check is deterministic and never edits.** `run_drc` takes a board and returns issues. The limits are an object on the board like any other, so changing a rule can be undone and is saved with the project. The most specific limit wins: the net's own, then its class, then the board. Between two nets the larger clearance counts. Distances may be 10 nm short, because coordinates of turned parts are rounded.
+**The design rules check is deterministic and never edits.** `run_drc` takes a board and returns issues. The limits are an object on the board like any other, so changing a rule can be undone and is saved with the project. The most specific limit wins: the net's own, then its class, then the board. Between two nets the larger clearance counts. Distances may be 500 nm short, because curves and coordinates of turned parts are rounded.
 
 **Accepted violations have stable keys.** A key is built from the objects involved, so an exception stays valid when a part is moved or renamed. A design rule violation also keeps the value that was accepted, and is reported again when it gets worse. Exceptions whose violation is gone are listed.
 
 **Zone fills are derived.** The project stores the outline and settings of a zone. The filling is computed by `fill_board` with the Clipper library at every analysis, so it can never be out of date. Curves are approximated from outside and 10 nm are added, so a rounded coordinate cannot break a clearance.
 
 **One description per manufacturing layer.** `layer_art` says what a layer contains. The Gerber writer, the PDF drawings, the 3D view and the silkscreen checks all read it, so they cannot disagree.
+
+**Production files are read, not trusted.** A layer is recognised by what the file says about itself, then by its name. Archives are read in memory with limits on size and count. What a file leaves open, such as the number format of an old drill file, is chosen to fit the board and said in the notes. The comparison cuts the areas of file and board out of each other and ignores slivers thinner than 0.03 mm.
+
+**Nets of KiCad.** The connections of a KiCad schematic are worked out from positions and names, over all its sheets. The sheets are placed on one page, and labels keep the nets that crossed between them.
 
 **3D models are optional.** Every built-in package has a typical body made of blocks and cylinders. A STEP file is converted by cascadio (Open CASCADE); only its compiled part is loaded, which keeps numpy out of the program. The size of a model is stored in the project, so the collision check gives the same result when the file is missing.
 
@@ -183,7 +197,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 5. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, and version 5 the simulation settings. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 6. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, and version 6 the solder mask and paste margins. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

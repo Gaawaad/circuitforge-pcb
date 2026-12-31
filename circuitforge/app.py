@@ -10,15 +10,17 @@ import traceback
 from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths, Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import APP_NAME, __version__
 from .ai.keys import KeyStore
+from .core.gerber_set import compare, read_set
 from .core.meshes import can_read_step
 from .core.model import Board, Trace
-from .core.package import Choice, make_files
+from .core.package import Choice, board_files, make_files
 from .core.repairs import repair_all
 from .ui.documents import DOCUMENTS
 from .ui.main_window import MainWindow
@@ -87,6 +89,12 @@ def _smoke_test(app: QApplication, window: MainWindow, picture: Path | None) -> 
     documents = {name: make(window.state.project, "check", now) for name, make in DOCUMENTS.items()}
     files = make_files(window.state.project, "check", now, Choice(separate=True, documents=documents))
     results["export"] = len(files) > 10 and all(files.values())
+    with TemporaryDirectory() as folder:
+        for name, text in board_files(window.state.project, "check", now).items():
+            (Path(folder) / name).write_text(text, encoding="utf-8")
+        read = read_set([Path(folder)])
+    results["production files read back"] = all(d.same for d in compare(read, board).layers) and len(read.layers) > 7
+    results["production files tab"] = not window.show_fab().grab().isNull()
     window.show_3d()
     settle()
     view = window._view3d.view if window._view3d else None
