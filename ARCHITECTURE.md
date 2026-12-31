@@ -74,6 +74,11 @@ circuitforge/
     kicad.py          reads KiCad's text files
     kicad_sheet.py, kicad_board.py, kicad_import.py
                       turn schematic, board and project settings into a project
+    ole.py            reads compound files, the containers that Altium uses
+    altium.py         finds the files of an Altium project and reads their records
+    altium_sheet.py, altium_board.py, altium_import.py
+                      turn schematic, board and project settings into a project
+    strokes.py        arcs and curves as short lines
     converting.py     what the importers share
     recognise.py      tells the files of about 40 programs apart by their content
     areas.py          joining, cutting and growing of areas
@@ -186,6 +191,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **Production files are read, not trusted.** A layer is recognised by what the file says about itself, then by its name. Archives are read in memory with limits on size and count. What a file leaves open, such as the number format of an old drill file, is chosen to fit the board and said in the notes. The comparison cuts the areas of file and board out of each other and ignores slivers thinner than 0.03 mm.
 
 **Nets of KiCad.** The connections of a KiCad schematic are worked out from positions and names, over all its sheets. The sheets are placed on one page, and labels keep the nets that crossed between them.
+
+**Nets of Altium.** How far a name reaches depends on a setting of the project, and buses, harnesses and repeated sheets carry nets between sheets. The importer first joins everything into groups, and then gives the labels names that differ wherever the nets do. When a board comes along, its nets are the check: the report lists every pad where board and schematic disagree. [docs/altium-format.md](docs/altium-format.md) describes the files.
 
 **3D models are optional.** Every built-in package has a typical body made of blocks and cylinders. A STEP file is converted by cascadio (Open CASCADE); only its compiled part is loaded, which keeps numpy out of the program. The size of a model is stored in the project, so the collision check gives the same result when the file is missing.
 
