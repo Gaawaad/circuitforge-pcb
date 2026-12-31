@@ -13,6 +13,16 @@ Thousands of parts to search, each with its symbol, footprint and 3D model.
 - KiCad projects use the collection for footprints and 3D models that are not on this computer
 - The parts come from the [KiCad libraries](https://www.kicad.org/libraries/license/) 10.0.9 under CC BY-SA 4.0. Your own designs are free of that licence
 
+## 3.3.1
+
+Quicker filtering and selecting on the PCB, in the bar below the board.
+
+- **All on** and **All off** switch every kind of the selection filter at once. After **All off**, click the kinds that you want
+- **Ctrl+click** a kind or a side to choose only this one, and once more for all of them
+- On boards with inner copper, a list chooses a single layer, such as Inner copper 2
+- New buttons in the bar: **Select all**, **Unselect all** (**Ctrl+Shift+A**), **Invert**, **Similar** and **Whole net**. **Similar** adds parts of the same value and footprint, traces of the same width and layer, vias of the same size, and zones of the same net and layer
+- **Unselect all** and **Invert selection** are in the **Edit** menu too, and also work in the schematic
+
 ## 3.3.0
 
 A new look for the chat with the assistant.

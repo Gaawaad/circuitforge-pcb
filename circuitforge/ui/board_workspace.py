@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QActionGroup
+from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QActionGroup, QMouseEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -23,7 +23,7 @@ from ..core import ops, rule_ops
 from ..core.checks import Issue, Severity
 from ..core.document import Document
 from ..core.geometry import Point
-from ..core.model import OUTLINE_ID, BoardInfo, Component, Cutout, FootprintDef, Layer, Net, Outline, Zone
+from ..core.model import OUTLINE_ID, BoardInfo, Component, Cutout, FootprintDef, Layer, Net, Outline, Trace, Via, Zone
 from ..core.model import SIDES as OUTER
 from ..core.project import write_atomic
 from ..core.report import to_csv, to_html
@@ -39,7 +39,7 @@ from .lengths_panel import LengthsPanel, selected_nets
 from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
 from .render import Renderer
 from .rules_dialog import DesignRulesDialog
-from .selection_filter import EVERYTHING, INNER_ONLY, KINDS, PRESETS, SIDES
+from .selection_filter import EVERYTHING, INNER_ONLY, KINDS, NOTHING, PRESETS, SIDES
 from .state import GRIDS_MIL, GRIDS_MM, TRACE_WIDTHS, TRACE_WIDTHS_MIL, VIA_SIZES
 from .tools import (
     ConnectTool,
@@ -164,6 +164,14 @@ class BoardWorkspace(Workspace):
                 board.addAction(action)
         self._fill_edge_menu()
         board.addMenu(self._filter_menu())
+        board.addAction(
+            add(
+                "select_similar",
+                "Select si&milar",
+                self.select_similar,
+                tip="Add parts of the same value and footprint, traces of the same width and layer, vias of the same size",
+            )
+        )
         board.addSeparator()
         board.addAction(add("top", "Work on &top copper", lambda: self.set_layer(Layer.TOP), "PgUp"))
         board.addAction(add("bottom", "Work on &bottom copper", lambda: self.set_layer(Layer.BOTTOM), "PgDown"))
@@ -276,6 +284,12 @@ class BoardWorkspace(Workspace):
             self.filter_menu.addAction(
                 self.action(f"filter_{name}", name, lambda f=preset: state.set_filter(f), tip=tip)
             )
+        self.filter_menu.addSeparator()
+        for key, name, preset, tip in (
+            ("filter_on", "All on", EVERYTHING, "Let every kind and side be selected"),
+            ("filter_off", "All off", NOTHING, "Switch every kind off, then click those that you want"),
+        ):
+            self.filter_menu.addAction(self.action(key, name, lambda f=preset: state.set_filter(f), tip=tip))
         for group in (KINDS, SIDES):
             self.filter_menu.addSeparator()
             for key, label in group.items():
@@ -289,7 +303,7 @@ class BoardWorkspace(Workspace):
                         f"select_{key}",
                         label,
                         lambda on, k=key: state.set_filter(state.filter.switched(k, on)),
-                        tip=tip,
+                        tip=f"{tip}. Ctrl+click for only this",
                         checkable=True,
                     )
                 )
@@ -312,7 +326,7 @@ class BoardWorkspace(Workspace):
         self.window.addToolBar(tools)
 
         chooser = QToolBar("Selection filter", objectName="toolbar_filter")
-        text = QLabel(" Select ")
+        text = QLabel(" Filter ")
         text.setProperty("role", "muted")
         chooser.addWidget(text)
         self.filter_combo = ChoiceCombo(PRESETS)
@@ -321,10 +335,28 @@ class BoardWorkspace(Workspace):
         self.filter_combo.setAccessibleName("Selection filter")
         self.filter_combo.picked.connect(state.set_filter)
         chooser.addWidget(self.filter_combo)
+        for key in ("filter_on", "filter_off"):
+            chooser.addAction(self.window.actions_[key])
+        self._solo: dict[QObject, str] = {}  # buttons that a click with Ctrl switches on alone
         for group in (KINDS, SIDES):
             chooser.addSeparator()
             for key in group:
-                chooser.addAction(self.window.actions_[f"select_{key}"])
+                action = self.window.actions_[f"select_{key}"]
+                chooser.addAction(action)
+                button = chooser.widgetForAction(action)
+                button.installEventFilter(self)
+                self._solo[button] = key
+        self.filter_layer = ChoiceCombo({})  # filled in refresh
+        self.filter_layer.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.filter_layer.setToolTip("Select only on this copper layer. Vias belong to all layers and are left out")
+        self.filter_layer.setAccessibleName("Selection filter layer")
+        self.filter_layer.picked.connect(lambda layer: state.set_filter(state.filter.on_layer(layer)))
+        self._filter_layer_action = chooser.addWidget(self.filter_layer)
+        chooser.addSeparator()
+        for key, short in (("invert", "Invert"), ("select_similar", "Similar"), ("select_net", "Whole net")):
+            self.window.actions_[key].setIconText(short)  # the bar has to fit on a small screen
+        for key in ("select_all", "select_none", "invert", "select_similar", "select_net"):
+            chooser.addAction(self.window.actions_[key])
         self.window.addToolBar(Qt.ToolBarArea.BottomToolBarArea, chooser)  # below the board, as wide as it needs
         self.window.addToolBarBreak()
 
@@ -414,9 +446,12 @@ class BoardWorkspace(Workspace):
         if list(layers) != [self.layer_combo.itemText(i) for i in range(self.layer_combo.count())]:
             self.layer_combo.set_options(layers)
         self.layer_combo.show_value(state.active_layer)
-        self._offer_inner(len(layers) > len(OUTER))
+        self._offer_inner(layers)
         self.corner_combo.show_value(state.corner_mode)
         self.filter_combo.show_value(state.filter)
+        self.filter_combo.setPlaceholderText("Nothing" if state.filter.name == "Nothing" else "Custom")
+        self.filter_layer.show_value(state.filter.layer)
+        self.window.actions_["select_similar"].setEnabled(bool(state.selection))
         for key in (*KINDS, *SIDES):
             self.window.actions_[f"select_{key}"].setChecked(getattr(state.filter, key))
         self.unit_combo.show_value(state.units)
@@ -430,8 +465,27 @@ class BoardWorkspace(Workspace):
         self.via_combo.fill(state.via_size)
         self.grid_combo.fill(state.grid, self._grids())
 
-    def _offer_inner(self, on: bool) -> None:
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (
+            watched in self._solo
+            and isinstance(event, QMouseEvent)
+            and event.type() == QEvent.Type.MouseButtonPress
+            and event.button() == Qt.MouseButton.LeftButton
+            and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+        ):
+            self.state.set_filter(self.state.filter.alone(self._solo[watched]))
+            return True
+        return super().eventFilter(watched, event)
+
+    def _offer_inner(self, layers: dict[str, Layer]) -> None:
         """Offer to filter by inner layers where there are some."""
+        on = len(layers) > len(OUTER)
+        choices = {"All layers": None, **layers}
+        if list(choices) != [self.filter_layer.itemText(i) for i in range(self.filter_layer.count())]:
+            self.filter_layer.set_options(choices)
+            self._filter_layer_action.setVisible(on)
+        if (chosen := self.state.filter.layer) and not (on and chosen in layers.values()):
+            self.state.set_filter(self.state.filter.on_layer(None))
         presets = {name: preset for name, preset in PRESETS.items() if on or name != INNER_ONLY}
         if len(presets) != self.filter_combo.count():
             self.filter_combo.set_options(presets)
@@ -644,6 +698,30 @@ class BoardWorkspace(Workspace):
                 if not isinstance(o, (BoardInfo, DesignRules)) and k != "outline"
             )
 
+    def invert_selection(self) -> None:
+        self.state.invert_selection()
+
+    def select_similar(self) -> None:
+        """Add everything that is like something selected."""
+
+        def look(o: object) -> tuple | None:
+            if isinstance(o, Component):
+                return Component, o.footprint.name, o.value
+            if isinstance(o, Trace):
+                return Trace, o.layer, o.width
+            if isinstance(o, Via):
+                return Via, o.diameter, o.drill
+            if isinstance(o, Zone):
+                return Zone, o.layer, o.net
+            return Cutout if isinstance(o, Cutout) else None
+
+        state, objects = self.state, self.state.board.objects
+        wanted = {look(objects[k]) for k in state.selection} - {None}
+        if not wanted:
+            self.window.show_message("Select a part, trace, via, zone or cut-out first", True)
+            return
+        state.pick({k for k, o in objects.items() if look(o) in wanted}, add=True)
+
     def _selected_net(self) -> str | None:
         state = self.state
         if state.focus_pad:
@@ -711,6 +789,7 @@ class BoardWorkspace(Workspace):
                 menu.addSeparator()
             for key_ in ("rotate", "flip", "duplicate", "delete"):
                 menu.addAction(self.window.actions_[key_])
+            menu.addAction(self.window.actions_["select_similar"])
             if self._selected_net():
                 menu.addSeparator()
                 menu.addAction(self.window.actions_["highlight"])
