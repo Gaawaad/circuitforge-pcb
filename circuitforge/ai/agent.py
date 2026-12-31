@@ -261,6 +261,7 @@ class Agent:
     stop: threading.Event = field(default_factory=threading.Event)
     tell: Callable[[Progress], None] = lambda _progress: None
     progress: Progress = field(default_factory=Progress)
+    failed: list[Step] = field(default_factory=list)  # changes that were not possible, to learn from them
     _start: tuple[Board, Schematic] = field(init=False)
     _undo: list[tuple[Board, Schematic, int]] = field(default_factory=list)
     _log: list[str] = field(default_factory=list)  # what happened, for the model
@@ -399,6 +400,7 @@ class Agent:
             cache=cache,
             wanted=lambda: not self.stop.is_set(),
         )
+        self.failed += [s for s in result.steps if s.problem]
         kept = _kept(turn.changes, result, cache, board, sheet)
         rows = [f"Not possible: {s.text}. {s.problem}" if s.problem else f"Done: {s.text}" for s in result.steps]
         if kept:

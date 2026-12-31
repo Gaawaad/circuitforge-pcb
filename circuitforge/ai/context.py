@@ -13,7 +13,6 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from functools import cache
 from typing import Any
 
 from ..core.checks import CheckResult, Issue, Rule
@@ -23,7 +22,7 @@ from ..core.drc_rules import RULES as BOARD_RULES
 from ..core.erc import RULES as SHEET_RULES
 from ..core.erc import run_erc
 from ..core.geometry import Point, bbox_of, dist
-from ..core.library import builtin_library
+from ..core.library import footprint_library
 from ..core.model import Board, Component, Net, Trace, Via, Zone, natural_key
 from ..core.netlist import Netlist, build_netlist
 from ..core.rules import LIMIT_LABELS, NET_LIMITS
@@ -71,7 +70,7 @@ class Design:
         if self.netlist is None:
             self.netlist = build_netlist(self.schematic)
         if self.erc is None:
-            self.erc = run_erc(self.schematic, self.netlist, self.board.footprints | builtin_library())
+            self.erc = run_erc(self.schematic, self.netlist, self.board.footprints | footprint_library())
         return self
 
 
@@ -192,7 +191,7 @@ def build_context(
     data["problems"] = view.problems(refs, nets, whole, scope, {p.key for p in problems})
     if adding and scope is not Scope.BOARD:
         data["symbols_to_add"] = _symbols()
-        data["footprints"] = ", ".join(builtin_library())
+        data["footprints"] = ", ".join(footprint_library())
     left_out = _shorten(data, limit)
     if left_out:
         data["left_out"] = left_out
@@ -200,7 +199,6 @@ def build_context(
     return Context(data, view.targets(), left_out, parts, frozenset(design.selected_objects))
 
 
-@cache
 def _symbols() -> str:
     """What add_part can use, for example "Capacitor(1,2)"."""
     rows = []

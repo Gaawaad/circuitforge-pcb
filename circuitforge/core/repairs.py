@@ -23,7 +23,7 @@ from .drc_rules import RULES as BOARD_RULES
 from .edge import problem_of
 from .effects import Checked, Effect, check_board, check_sheet, compare_boards, compare_sheets
 from .geometry import Point, Shape, bbox_of, dist
-from .library import builtin_library
+from .library import footprint_library
 from .matching import match_net
 from .model import (
     Board,
@@ -1171,7 +1171,7 @@ def _sheet_ways(issue: Issue, sheet: Schematic) -> Iterator[Way]:
                 if part.pin_map:
                     yield f"Reset the pin assignment of {part.ref}", lambda: ({}, {part.id: replace(part, pin_map=())})
                 for name in part.symbol.footprints[:1]:
-                    if name in builtin_library():
+                    if name in footprint_library():
                         yield (
                             f"Give {part.ref} the footprint {name}",
                             lambda: (

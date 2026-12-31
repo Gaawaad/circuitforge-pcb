@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
+from typing import Any
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal, SignalInstance
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
@@ -32,7 +33,7 @@ from ..core import ops
 from ..core.checks import CheckResult, Issue, Severity
 from ..core.drc_rules import RULES
 from ..core.geometry import bbox_of, dist, normalize_angle
-from ..core.library import builtin_library, search
+from ..core.library import footprint_library, own_footprints, search
 from ..core.model import (
     BoardInfo,
     Component,
@@ -58,6 +59,7 @@ from .tools import size_text
 from .widgets import ChoiceCombo, CommitEdit, LengthEdit, NetCombo, ask_new_net, plural
 
 ID_ROLE = Qt.ItemDataRole.UserRole
+GROUP_ROLE = Qt.ItemDataRole.UserRole + 1  # name of a group in a library
 
 
 def _swatch(color: QColor) -> QIcon:
@@ -213,8 +215,53 @@ class FootprintPreview(QWidget):
             )
 
 
+class OwnPartsRow(QHBoxLayout):
+    """Buttons for the user's own parts, below the library."""
+
+    def __init__(self, panel: Any, noun: str) -> None:
+        super().__init__()
+        self.new, self.edit, self.delete = QPushButton("New…"), QPushButton("Edit"), QPushButton("Delete")
+        self.new.setToolTip(f"Draw a {noun} of your own")
+        self.new.clicked.connect(lambda: panel.newRequested.emit())
+        self.edit.clicked.connect(lambda: panel.editRequested.emit(panel.current()))
+        self.delete.clicked.connect(lambda: panel.deleteRequested.emit(panel.current()))
+        for button in (self.new, self.edit, self.delete):
+            button.setMinimumWidth(40)
+            self.addWidget(button)
+        self.show_part(None, False)
+
+    def show_part(self, part: object | None, own: bool) -> None:
+        self.edit.setEnabled(part is not None)
+        self.edit.setText("Edit" if own or part is None else "Edit a copy")
+        self.delete.setEnabled(own)
+        self.delete.setToolTip("Delete from my library" if own or part is None else "Built-in parts stay")
+
+
+def refill(panel: Any) -> None:
+    """Show the library as it is now, with the same part picked."""
+    part = panel.current()
+    name, panel.wanted = panel.wanted or (part.name if part else ""), ""
+    opened = {panel.tree.topLevelItem(i).data(0, GROUP_ROLE) for i in range(panel.tree.topLevelItemCount()) if panel.tree.topLevelItem(i).isExpanded()}  # fmt: skip
+    panel.fill(panel.search.text())
+    for i in range(panel.tree.topLevelItemCount()):
+        group = panel.tree.topLevelItem(i)
+        if group.data(0, GROUP_ROLE) in opened:
+            group.setExpanded(True)
+        for k in range(group.childCount()):
+            if name and group.child(k).data(0, ID_ROLE) == name:
+                panel.tree.setCurrentItem(group.child(k))
+
+
 class LibraryPanel(QWidget):
     placeRequested = Signal(object)
+    newRequested = Signal()
+    editRequested = Signal(object)
+    deleteRequested = Signal(object)
+    kind = FootprintDef
+    wanted = ""  # the part to pick after the next refill
+
+    def refill(self) -> None:
+        refill(self)
 
     def __init__(self, renderer: Renderer) -> None:
         super().__init__()
@@ -233,6 +280,8 @@ class LibraryPanel(QWidget):
         layout.addWidget(self.preview)
         layout.addWidget(self.details)
         layout.addWidget(self.button)
+        self.own = OwnPartsRow(self, "footprint")
+        layout.addLayout(self.own)
         self.search.textChanged.connect(self.fill)
         self.tree.currentItemChanged.connect(self._changed)
         self.tree.itemActivated.connect(lambda _i: self._place())
@@ -246,6 +295,7 @@ class LibraryPanel(QWidget):
             group = groups.get(fp.category)
             if group is None:
                 group = groups[fp.category] = QTreeWidgetItem(self.tree, [fp.category])
+                group.setData(0, GROUP_ROLE, fp.category)
             item = QTreeWidgetItem(group, [fp.name])
             item.setData(0, ID_ROLE, fp.name)
             item.setToolTip(0, fp.description)
@@ -258,15 +308,20 @@ class LibraryPanel(QWidget):
     def current(self) -> FootprintDef | None:
         item = self.tree.currentItem()
         name = item.data(0, ID_ROLE) if item else None
-        return builtin_library().get(name) if name else None
+        return footprint_library().get(name) if name else None
 
     def _changed(self) -> None:
         fp = self.current()
         self.button.setEnabled(fp is not None)
         self.preview.show_footprint(fp)
-        self.details.setText(
-            f"{fp.description}. Generic land pattern; check it against the part's datasheet." if fp else ""
-        )
+        own = fp is not None and fp.name in own_footprints()
+        self.own.show_part(fp, own)
+        if fp is None:
+            self.details.clear()
+        elif own:
+            self.details.setText(". ".join(t for t in (fp.description, "Your own footprint") if t) + ".")
+        else:
+            self.details.setText(f"{fp.description}. Generic land pattern; check it against the part's datasheet.")
 
     def _place(self) -> None:
         if fp := self.current():

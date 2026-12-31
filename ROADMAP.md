@@ -231,20 +231,6 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | A window that shows each example before it is opened | Done | `test_an_example_is_chosen_in_the_window` |
 | The boards built and measured | Open | |
 
-## Version 2.9: widths and angles of traces
-
-Acceptance: what repairs, routing and the assistant draw has a width that suits its net and clean 45° angles, without leaving more connections open than before.
-
-| Requirement | State | Checked by |
-| --- | --- | --- |
-| The width follows the rules, then the traces of the net, then the kind of net | Done | `test_the_width_comes_from_the_rules_then_the_traces_then_the_kind_of_net`, `test_a_new_connection_has_a_suitable_width_and_clean_angles` |
-| Narrower at small pads, and supplies wider where there is room | Done | `test_traces_are_narrower_at_small_pads_and_wider_where_there_is_room`, `test_a_supply_reaches_a_fine_pitch_part` |
-| No odd angles and no sharp corners | Done | `test_a_whole_board_has_clean_angles`, `test_sharp_corners_are_cut_where_there_is_room` |
-| Repairs keep or improve the width | Done | `test_a_thin_supply_becomes_as_wide_as_suits_it`, `test_a_net_that_is_routed_again_keeps_its_width` |
-| Existing traces can be cleaned up | Done | `test_tidying_replaces_odd_angles` |
-| The assistant can leave both to the program | Done | `test_the_assistant_can_leave_width_and_corners_to_the_program` |
-| Widths from the current of each net | Open; needs currents from the user or the simulation | |
-
 ## Version 2.10: traces of equal length
 
 Asked for by the user on 2026-12-31: "add an option to group the traces when connected on pcb the length of the group be the same".
@@ -258,6 +244,52 @@ Asked for by the user on 2026-12-31: "add an option to group the traces when con
 | Waves can be replaced and taken out | Done | `test_a_chosen_length_and_matching_once_more`, `test_ways_around_something_are_not_taken_for_waves` |
 | A design rule with a repair, and an action for the assistant | Done | `test_fix_all_matches_lengths`, `test_the_assistant_can_match_lengths` |
 | Differential pairs, and equal delay instead of equal length | Open | |
+
+## Version 2.10.1: widths and angles of traces
+
+Acceptance: what repairs, routing and the assistant draw has a width that suits its net and clean 45° angles, without leaving more connections open than before.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| The width follows the rules, then the traces of the net, then the kind of net | Done | `test_the_width_comes_from_the_rules_then_the_traces_then_the_kind_of_net`, `test_a_new_connection_has_a_suitable_width_and_clean_angles` |
+| Narrower at small pads, and supplies wider where there is room | Done | `test_traces_are_narrower_at_small_pads_and_wider_where_there_is_room`, `test_a_supply_reaches_a_fine_pitch_part` |
+| No odd angles and no sharp corners | Done | `test_a_whole_board_has_clean_angles`, `test_sharp_corners_are_cut_where_there_is_room` |
+| Repairs keep or improve the width | Done | `test_a_thin_supply_becomes_as_wide_as_suits_it`, `test_a_net_that_is_routed_again_keeps_its_width` |
+| Existing traces can be cleaned up | Done | `test_tidying_replaces_odd_angles` |
+| The assistant can leave both to the program | Done | `test_the_assistant_can_leave_width_and_corners_to_the_program` |
+| Widths from the current of each net | Open; needs currents from the user or the simulation | |
+
+## Version 2.11: the assistant that learns
+
+> i want the AI part works as an agent learn and improved
+
+Acceptance: what the user does with proposals changes later proposals without being told, and the user can see, switch off and delete everything that was learned.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Applied, left out, undone and corrected proposals are told apart | Done | `test_a_footprint_that_is_corrected`, `test_trace_widths_and_what_was_left_out`, `test_undone_and_refused_proposals_count` |
+| Repeated corrections become a habit that goes along with questions and tasks, also in other projects | Done | `test_it_learns_a_habit_and_uses_it`, `test_a_habit_needs_two_decisions_and_follows_changes` |
+| Unwanted kinds of changes and repeated mistakes are learned | Done | `test_kinds_of_changes_that_are_seldom_kept`, `test_mistakes_of_the_model_are_told` |
+| Nothing learned names a part, net or project, and only sentences of the program are sent | Done | `test_mistakes_name_nothing_of_the_design`, `test_nothing_unknown_is_told` |
+| Readable, can be switched off and deleted | Done | `test_it_learns_a_habit_and_uses_it`, `test_nothing_is_forgotten_by_cancel`, `test_without_learning` |
+| How much real models improve by it | Open; needs accounts | |
+
+## Version 3.0: symbol and footprint editors
+
+Acceptance: a user can draw a footprint and a symbol, keep them in a library of their own, use them in the schematic and on the board, change them later, and pass them on.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| From drawing a part to the board, and back to change it | Done | `test_from_drawing_a_part_to_the_board` |
+| Drawing with mouse, keys and typed values | Done | `test_editing_with_mouse_and_keys`, `test_pins_stay_on_the_grid_of_the_schematic`, `test_random_edits_undo_to_the_start` |
+| Common packages from the dimensions of a datasheet, symbols from a list of pins | Done | `test_common_packages`, `test_impossible_dimensions_are_explained`, `test_symbols_from_a_list_of_pins`, `test_new_part_dialogs` |
+| Every built-in part goes through the editor unchanged | Done | `test_every_footprint_survives_the_editor`, `test_every_symbol_survives_the_editor` |
+| Mistakes are named while drawing | Done | `test_problems_of_footprints`, `test_problems_of_symbols` |
+| The library is never lost or overwritten | Done | `test_a_damaged_library_is_reported_and_kept`, `test_two_windows_do_not_overwrite_each_other`, `test_unsaved_drawings_are_not_lost` |
+| Projects do not depend on the library | Done | `test_a_project_brings_its_own_footprints_along`, `test_projects_without_own_parts_are_saved_as_before` |
+| Changed parts reach the open design only after a question | Done | `test_changed_parts_are_brought_to_a_design`, `test_a_changed_symbol_says_which_wires_to_check` |
+| Parts can be passed on | Done | `test_exchanging_parts`, `test_importing_never_replaces_anything` |
+| Parts from KiCad and Altium libraries | Open | |
 
 ## Version 3.1: boards with 4 and more copper layers
 
@@ -303,11 +335,13 @@ Acceptance: a user can make a board of any size with rounded corners and cut-out
 | 2.6 | Done: circuits from documents, pictures and notes |
 | 2.7 | Done: the assistant as an agent, which works through a task in several steps and remembers corrections |
 | 2.8 | Done: ten more example circuits and a window to choose one |
-| 2.9 | Done: suitable widths and clean 45° angles for the traces that repairs and routing draw |
 | 2.10 | Done: groups of nets whose traces get the same length |
+| 2.10.1 | Done: suitable widths and clean 45° angles for the traces that repairs and routing draw |
+| 2.11 | Done: the assistant learns from what the user keeps, changes, undoes and leaves out |
+| 3.0 | Done: editors for symbols and footprints, with a library of the user's own parts |
 | 3.1 | Done: boards with 2 to 32 copper layers |
 | 3.2 | Done: rounded corners, cut-outs and an easier way to draw the board edge |
-| 3.x | Long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
+| 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.

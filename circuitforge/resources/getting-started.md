@@ -158,6 +158,8 @@ For a task that takes more than one answer, type the goal and choose **Work on i
 
 Write "Remember: use 0805 resistors" to have a rule followed from then on. When you correct the assistant, it may suggest such a rule itself. **Assistant > What the assistant remembers** shows all of them, to change or delete.
 
+The assistant also learns from what you do with its proposals. When you correct the same thing twice after applying a proposal, for example the footprint of resistors, it keeps to your choice from then on, in all projects. It also learns which kinds of changes you seldom keep. The same window shows what it learned and why. Remove a tick to stop using an entry, or choose **Forget selected** to delete it.
+
 **Explain** in the Messages panel tells you what a problem means, also without a service.
 
 The assistant can be wrong. The rule checks are exact; its opinions are not.
@@ -184,6 +186,20 @@ You can also build a board directly. On the **PCB** tab, place footprints from t
 - Right-click a side to add a corner, or a corner to round or remove it.
 
 A cut-out is a place without board, such as a window for a display or a slot. Press **Shift+B** for a rectangle, or choose a round cut-out, a slot or any shape from the menu. Copper zones and automatic traces keep away from it. Drag a cut-out by its inside to move it, and press **Delete** to remove it.
+
+## Draw your own parts
+
+When the library lacks a part, draw it yourself. Have its datasheet at hand.
+
+1. Choose **Library > New footprint**. Pick the kind of package, type its dimensions and compare the preview with the datasheet. To draw every pad yourself, start from an empty sheet.
+2. In the editor, click a pad to change it, or press **P** to place more. **Ctrl+D** repeats what is selected at equal distances. The list at the lower right names problems.
+3. Press **Ctrl+S** to save it to your library.
+4. Choose **Library > New symbol** and type the pins, one in each line, such as `1 VCC power`. Drag the pins where you want them.
+5. Click an empty place in the drawing and add your footprint under **Footprints for this symbol**. Press **Ctrl+S**.
+
+Your parts are under **My parts** in the Library panel, in every project. To change one, pick it and choose **Edit**. Built-in parts open as a copy. **Library > Export my parts** saves them in a file for others.
+
+Compare your footprint with the datasheet once more before you order a board.
 
 ## Open a Proteus project
 
@@ -236,4 +252,4 @@ The files are only shown. They hold shapes, not parts, so they cannot be edited 
 - **Select** below the board sets what can be selected on the PCB: everything, only components, traces, vias or zones, or only the copper of one side. The buttons beside it switch each kind and side by itself. It works on what is selected already, too: press **Ctrl+A**, then choose **Traces only**. Vias belong to both sides, so they are left out when only one side is on.
 - Click the same spot again to reach an object underneath.
 - **H** highlights a net, **G** and **U** change the PCB grid and units, **M** measures on the PCB, and **F2** lists all shortcuts.
-- The library footprints are generic. Compare them with the datasheet of the part you will buy.
+- The built-in footprints are generic. Compare them with the datasheet of the part you will buy.

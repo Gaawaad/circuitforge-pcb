@@ -703,6 +703,9 @@ class BoardWorkspace(Workspace):
                 menu.addAction(self.window.actions_["highlight"])
                 menu.addAction(self.window.actions_["select_net"])
                 self._length_menu(menu)
+            if len(state.selection) == 1 and state.selected(Component):
+                menu.addSeparator()
+                menu.addAction("Edit footprint…", self.window.own_parts.edit_selected)
         else:
             for key_ in ("tool_route", "tool_connect", "tool_via", "place", "fit"):
                 menu.addAction(self.window.actions_[key_])

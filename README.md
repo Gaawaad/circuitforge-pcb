@@ -22,6 +22,14 @@ The pictures show the example that comes with the program, sample files made for
 
 *The schematic, with the pins of the selected part and the nets they belong to.*
 
+![The footprint editor](docs/screenshot-footprint.png)
+
+*The footprint editor, with a package made from its dimensions.*
+
+![The symbol editor](docs/screenshot-symbol.png)
+
+*The symbol editor. This symbol was drawn from a list of pins.*
+
 ![The example board in 3D](docs/screenshot-3d.png)
 
 *The finished board in 3D.*
@@ -68,6 +76,10 @@ The pictures show the example that comes with the program, sample files made for
 
 *A task in steps: a plan, a simulation, a change on a copy, and the same simulation again. The numbers come from ngspice. The words are a made-up sample, not the output of a real model.*
 
+<img src="docs/screenshot-learned.png" alt="What the assistant remembers and learned" width="480">
+
+*What the assistant learned from corrections, beside the user's own rules. Every entry can be switched off or deleted.*
+
 ![The assistant beside the board](docs/screenshot-assistant.png)
 
 *The assistant. The answer in this picture is a made-up sample, not the output of a real model.*
@@ -101,6 +113,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Gerber and drill files | Files of any program, also in ZIP and TAR archives: each layer recognised, shown and explained by a click, and compared with the open board ([more](docs/file-formats.md)) |
 | Other files | About 40 programs are recognised by the content of a file, with a hint how to get its design into CircuitForge |
 | Schematic | 43 symbols with search and preview, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
+| Own parts | Editors for symbols and footprints, common packages from their dimensions, symbols from a list of pins, a list of problems while you draw, a library for all projects, import and export |
 | Electrical rules | 19 rules, checked while you draw. Each can be an error, a warning, information or off. Single violations can be accepted with a written reason |
 | Schematic to PCB | Parts and connections appear on the PCB when its tab opens. Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
 | PCB to schematic | References and values changed on the board can be taken back |
@@ -119,7 +132,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
 | Circuits from documents (optional, with an AI service) | A draft of the schematic from a PDF, a picture, a Word file or notes, checked by you beside its source before it is added |
-| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve; work in several steps with the calculators, the simulation and the rule checks; a list of your preferences and corrections that it keeps to |
+| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve; work in several steps with the calculators, the simulation and the rule checks; a list of your preferences and corrections that it keeps to; rules that it learns from the proposals you keep, change, undo or leave out |
 | Reports | The check results as a web page or a CSV table |
 | Editing | Undo and redo, multi-selection, a selection filter by kind of object and board side, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
 | View | Zoom, pan, fit, grid and snapping, mm and mil, measuring, layer visibility and colours, dark and light themes |
@@ -137,6 +150,7 @@ Press **F2** in the application for all shortcuts.
 - When a proposed change does not work, the result of trying it is sent back once so that the model can correct itself. A request that is too large is sent again with less data.
 - When the assistant works in steps, every step sends the design with the changes tried so far, and the results of checks, calculations and simulations. The window at the start says so, and the same services get it.
 - What the assistant remembers is stored in the settings of the program, not in the project, and goes along with every question.
+- What it learns from your decisions is kept in the same place, on your computer. It consists of fixed sentences of the program, such as "For the symbol Resistor, use the footprint R_0805". They name no part, net or project. You can read, switch off and delete each one, or switch learning off.
 - With Ollama on your own computer, nothing leaves it. **Never send design data to other computers** makes sure of that.
 - Services have their own terms, limits and prices. On Google Gemini's unpaid tier, Google may use what you send to improve its products and people may read it (terms read on 2026-12-30). The settings say for each service whether its terms allow training with your data, as read on 2026-12-31. Check them yourself before you send something confidential.
 - Limits come from the services where they report them (Groq, Mistral, OpenRouter, and Google once a limit is reached). For Cloudflare and for limits you enter yourself, the program counts, so use elsewhere is not included. Z.ai and NVIDIA do not publish theirs.
@@ -152,7 +166,7 @@ Press **F2** in the application for all shortcuts.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
 - Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals: it makes supplies and ground 0.5 mm wide, going by their names, unless the design rules say otherwise. One run stops after 45 seconds; run it again for the rest.
 - **Match lengths** makes traces equally long, which is not always equally fast: signals travel at a slightly different speed on outer and inner layers. It adds waves but does not move other copper to make room for them. Differential pairs are not supported.
-- The assistant can only add parts from the built-in library. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
+- The assistant can only add parts from the library, your own parts included. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 
 - **Vias go through the whole board.** Blind and buried vias, which end inside it, become normal vias when a board is imported, and the report counts them. Check such a board with the design rules.
@@ -169,7 +183,8 @@ Press **F2** in the application for all shortcuts.
 - Routing refuses traces and vias that would touch another net. It only warns about ones that come too close.
 - A schematic is one A4 sheet. There are no hierarchical sheets, buses, or parts split into several symbols (an LM358 is one symbol with both amplifiers).
 - The electrical rules look at pin types and drawing mistakes. They cannot tell whether a circuit works or whether ratings are sufficient.
-- Symbols cannot be edited or imported. Generic symbols carry no ratings.
+- The names of your own parts go to the assistant along with those of the built-in ones, so that it can use them.
+- Libraries of other programs cannot be imported. A symbol has one drawing; parts split into several symbols are not possible. Generic symbols carry no ratings.
 - Connections are only changed in the schematic. Nets edited on the board for parts that have a symbol are replaced at the next update.
 - The schematic cannot be printed or exported as PDF yet, and there is no free text on the board.
 - Holes of pads are round. Slots are cut-outs without copper on their wall; there are no plated slots, and no blind or buried vias.
@@ -178,7 +193,7 @@ Press **F2** in the application for all shortcuts.
 - Assembly services count part angles in different ways. The placement file offers two conventions and corrections per footprint, but compare it with the service's preview.
 - Built-in 3D bodies are typical sizes for a package. Collision checks are only as good as those sizes, and treat a model file as the box around it.
 - Paths of model files are relative to the project folder when the file lies inside it. After saving the project to another folder, move those files along.
-- Footprints cannot be edited or imported. The built-in ones are generic land patterns, so compare them with your part's datasheet.
+- Pads of your own footprints are round, oval, rectangular or rounded; there are no free shapes, long holes or separate settings for solder paste and mask. An own footprint is shown in 3D with a simple body until you choose a model for it. The built-in footprints are generic land patterns, so compare them with your part's datasheet.
 - Traces that follow a moved part stretch; they are not rerouted and may end up at odd angles.
 - Flipping a part does not move its traces to the other layer.
 - On Windows, the automated tests and a start-up check run on Windows Server in GitHub Actions. Nobody has yet worked with it by hand on a Windows desktop. macOS is untested.

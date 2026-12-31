@@ -30,6 +30,41 @@ Boards with 4 and more copper layers.
 - Vias go through the whole board. Blind and buried vias of an imported board become normal ones, and the report counts them
 - Projects are saved in a new format (8). Older projects open as before; older versions of CircuitForge cannot open new ones
 
+## 3.0.0
+
+Draw your own parts and keep them in your own library.
+
+- **Footprint editor**: place and move pads, draw the printed outline, and set size, shape, hole, number and position by typing. Start from an empty sheet, from a common package whose dimensions you copy from the datasheet, or from a copy of another footprint
+- **Symbol editor**: place pins, draw the body, and give each pin its number, name and type, also in a table. **New symbol** can draw one for you from a list of pins such as `1 VCC power`
+- **My parts** in the Library panel holds what you drew. It is there in every project, in the search, for the assistant, and in the list of footprints of a symbol
+- Built-in parts stay as they are. **Edit** opens a copy under a new name
+- Both editors list problems while you draw, such as pads that touch, two pins with one number, or a missing body. Undo, repeat, rotate and mirror work as in the design
+- When you change a part that the open design uses, the program asks whether to update it there. It names the wires whose connections changed, and **Ctrl+Z** takes the update back
+- A project keeps a copy of the parts it uses, so it opens on other computers and stays as it is when you change or delete a part in your library
+- **Library** menu: new symbol, new footprint, edit the selected part (**Ctrl+Shift+L**), import and export. Importing adds parts and never replaces yours
+
+## 2.11.0
+
+The assistant learns from what you do with its proposals.
+
+- **It notices what became of every proposal**: what you applied, left out, undid, or corrected by hand later. When you correct the same thing twice, such as the footprint of resistors, it keeps to your choice from then on. After the first time it offers to make it a rule at once
+- It learns footprints for each kind of part, widths of ground, supply and signal traces, sizes of vias, clearance and layer of zones, and where names are printed
+- Kinds of changes that you seldom keep are proposed less, and mistakes that a model made more than once are named to it before it answers. When you change your habits, it follows
+- **Assistant > What the assistant remembers** shows what was learned and why. Each entry can be switched off or deleted, and learning can be switched off as a whole. The chat says when something new was learned
+- What was learned holds for all projects and all AI services. It stays on your computer until you ask something, and names no part, net or project
+- Within a conversation, the assistant also hears when you undo or correct its last changes later
+
+## 2.10.1
+
+Better widths and angles for the traces that the program draws.
+
+- **Fix**, **Fix all**, **Route missing connections** and the assistant choose a width that suits each net. A width that you set for a net or its class comes first, then the width that the net has already. Without either, supplies and ground such as GND, VCC or +5V get 0.5 mm, and signals 0.25 mm. The preview names the widths
+- A trace is narrower next to a pad that is smaller than itself. Where a wide supply trace does not fit all the way, it is wide wherever there is room
+- **Traces run at 45° steps.** Pieces at odd angles near pads are gone, and corners of 90° or sharper are cut off. Only where a connection would not fit otherwise does a piece keep another angle
+- Fixing a trace that is too thin first tries the width that suits the net, and then the least that the rules allow. A net that is routed again keeps its width
+- **Tidy traces** also replaces odd angles and sharp corners of existing traces
+- The assistant can widen thin supply traces without being told a width, and traces that it draws turn at 45°
+
 ## 2.10.0
 
 Traces that belong together get the same length.
@@ -40,17 +75,6 @@ Traces that belong together get the same length.
 - A new design rule reports traces of a group that are not equally long, and **Fix all** repairs them
 - The length runs along the middle of the traces from pad to pad and includes the way through vias. On a net with more than two pads, the two that are farthest from each other count
 - Projects are saved in file format 7. Older projects still open
-
-## 2.9.0
-
-Better widths and angles for the traces that the program draws.
-
-- **Fix**, **Fix all**, **Route missing connections** and the assistant choose a width that suits each net. A width that you set for a net or its class comes first, then the width that the net has already. Without either, supplies and ground such as GND, VCC or +5V get 0.5 mm, and signals 0.25 mm. The preview names the widths
-- A trace is narrower next to a pad that is smaller than itself. Where a wide supply trace does not fit all the way, it is wide wherever there is room
-- **Traces run at 45° steps.** Pieces at odd angles near pads are gone, and corners of 90° or sharper are cut off. Only where a connection would not fit otherwise does a piece keep another angle
-- Fixing a trace that is too thin first tries the width that suits the net, and then the least that the rules allow. A net that is routed again keeps its width
-- **Tidy traces** also replaces odd angles and sharp corners of existing traces
-- The assistant can widen thin supply traces without being told a width, and traces that it draws turn at 45°
 
 ## 2.8.0
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
@@ -188,7 +188,7 @@ class SelectTool(Tool):
             changed = self._pulled(e)
             self.preview = {changed.id: changed}
 
-    def _pulled(self, e: ToolEvent) -> Outline | Cutout | Zone:
+    def _pulled(self, e: ToolEvent) -> Any:
         """The shape with its handle where the mouse is."""
         shape, handle, at = self.shape, self.handle, self.canvas.to_grid(e.raw)
         assert shape and handle and self.start

@@ -54,7 +54,7 @@ from .netlist import on_wire
 from .project import Project
 from .proteus import BoardPart, Device, DevicePin, Drawing, Line, Place, Sheet, SheetPart
 from .schematic import GRID, Label, NoConnect, PinDef, PinType, Symbol, SymbolDef, SymbolShape, Wire
-from .symbols import symbol_library
+from .symbols import builtin_symbols
 from .units import mm
 
 _PIN_TYPES = {
@@ -756,7 +756,7 @@ def _silk(drawing: Drawing) -> list[SilkShape]:
 
 
 def _supply(name: str, ground: bool) -> SymbolDef:
-    library = symbol_library()
+    library = builtin_symbols()
     base = library["GND" if ground else "VCC"]
     if name in library and library[name].power and library[name].shapes == base.shapes:
         return library[name]

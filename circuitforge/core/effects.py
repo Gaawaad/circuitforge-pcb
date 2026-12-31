@@ -10,7 +10,7 @@ from .checks import CheckResult, Issue, Severity
 from .connectivity import Connectivity, analyse
 from .drc import reach_for, run_drc
 from .erc import run_erc
-from .library import builtin_library
+from .library import footprint_library
 from .model import Board
 from .schematic import Schematic
 
@@ -57,7 +57,7 @@ def compare_boards(before: Checked, after: Checked) -> Effect:
 
 def check_sheet(sheet: Schematic, board: Board | None = None) -> CheckResult:
     """The electrical rules check. Footprints on the board count as known ones."""
-    return run_erc(sheet, footprints=builtin_library() | (board.footprints if board else {}))
+    return run_erc(sheet, footprints=footprint_library() | (board.footprints if board else {}))
 
 
 def compare_sheets(before: Schematic, after: Schematic, board: Board | None = None) -> Effect:
