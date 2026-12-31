@@ -41,6 +41,7 @@ ACTIONS = (
     "set_copper_net",
     "remove_selected",
     "set_board_outline",
+    "fit_board",
     "add_cutout",
     "remove_cutouts",
     "add_board_part",

@@ -84,6 +84,9 @@ drawn at 45°. Prefer route_net, which also chooses the width.
   - add_via: target is a net, with x and y. change_via: target as above. Both: settings diameter, drill.
   - remove_selected: target is "selected". Deletes everything the user has selected.
   - set_board_outline: settings width and height, or points. radius in settings rounds the corners, also alone.
+  - fit_board: target is "all". Makes the board as small as its parts and traces allow and cuts away empty areas along the sides. \
+value "rectangle" keeps it a rectangle. settings margin, radius, smallest_cut are optional. Use it instead of working \
+out corners.
   - add_cutout: a hole or slot through the board without copper: x and y of its middle, settings width, height and \
 radius, or diameter; or points. remove_cutouts: x and y in the cut-out, or target "all".
   - add_board_part: symbol is a footprint, with x and y, for parts that are not in the schematic, such as mounting holes.

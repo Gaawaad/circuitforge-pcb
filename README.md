@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection. An optional AI assistant can use a service of your choice.
 
-Version 3.2 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 3.4 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -17,6 +17,10 @@ The pictures show the example that comes with the program, sample files made for
 ![A board with rounded corners, a slot, a round and a rectangular cut-out](docs/screenshot-edge.png)
 
 *Rounded corners and cut-outs. The handles change size and radius.*
+
+![The board before and after empty areas were cut away](docs/screenshot-fit.png)
+
+*The board edge fitted to the parts, before anything changes.*
 
 ![The schematic of the example](docs/screenshot-schematic.png)
 
@@ -86,7 +90,7 @@ The pictures show the example that comes with the program, sample files made for
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-3.2.2.exe`. The same program is also available as `CircuitForge-3.2.2-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-3.4.0.exe`. The same program is also available as `CircuitForge-3.4.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -101,7 +105,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.2
+## What works in 3.4
 
 | Area | Features |
 | --- | --- |
@@ -118,7 +122,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Schematic to PCB | Parts and connections appear on the PCB when its tab opens. Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
 | PCB to schematic | References and values changed on the board can be taken back |
 | Finding parts | **Show in schematic** and **Show in PCB** go from the selected parts to the same parts on the other side and highlight them |
-| Board | 2 to 32 copper layers with names of your own; rectangular, round and free outlines with rounded corners; cut-outs as rectangles, circles, slots or any shape; sides, corners and radii that can be dragged or typed |
+| Board | 2 to 32 copper layers with names of your own; rectangular, round and free outlines with rounded corners; cut-outs as rectangles, circles, slots or any shape; sides, corners and radii that can be dragged or typed; an edge that follows the parts and leaves out empty areas |
 | Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
 | Routing | 45°, 90° and free corners, on every copper layer, vias while routing, width selection, prevention of short circuits, automatic routes with 45° corners and a width that suits the net, a warning where a trace comes too close |

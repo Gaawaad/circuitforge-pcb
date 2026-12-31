@@ -13,7 +13,7 @@ _DO = (
     r"remove|delete|erase|clear|get rid of|add|place|put|insert|create|make|draw|move|shift|rotate|turn|flip|mirror|"
     r"change|set|edit|increase|decrease|reduce|widen|narrow|enlarge|resize|rename|renumber|number|connect|disconnect|"
     r"wire|join|route|unroute|reroute|fill|pour|replace|swap|assign|arrange|tidy|clean|mark|accept|apply|solve|fix|"
-    r"repair|correct"
+    r"repair|correct|fit|shrink|trim"
 )
 _KINDS = {"zone": "zone", "pour": "zone", "plane": "zone", "trace": "traces", "track": "traces", "via": "vias"}
 _FILLERS = {

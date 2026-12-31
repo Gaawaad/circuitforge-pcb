@@ -186,6 +186,7 @@ You can also build a board directly. On the **PCB** tab, place footprints from t
 - To draw the edge, press **B** for a rectangle or **P** for any shape. There is a round board too.
 - To change it, click the edge. Drag a square handle to move a corner or a side. Drag a round handle to round all corners, or hold **Shift** for one corner. The Properties panel shows the same as numbers.
 - Right-click a side to add a corner, or a corner to round or remove it.
+- **Fit board to the parts** makes the board as small as possible when the layout is done. It cuts away empty areas along the sides and shows the result first. Traces and mounting holes far out keep board around them, so move them closer to save more.
 
 A cut-out is a place without board, such as a window for a display or a slot. Press **Shift+B** for a rectangle, or choose a round cut-out, a slot or any shape from the menu. Copper zones and automatic traces keep away from it. Drag a cut-out by its inside to move it, and press **Delete** to remove it.
 
