@@ -21,7 +21,8 @@ _free = threading.Event()
 _free.set()
 _holder: int | None = None
 _grace_until = 0.0
-_cancelled: set[int] = set()
+#: The threads themselves, because the system gives the number of a thread that ended to a new one.
+_cancelled: set[threading.Thread] = set()
 
 
 class Cancelled(Exception):
@@ -43,23 +44,25 @@ def release() -> None:
 
 def cancel(thread: threading.Thread) -> None:
     """Stop the calculation on a thread at its next :func:`breathe`."""
-    if thread.ident is not None and thread.is_alive():
-        _cancelled.add(thread.ident)
+    for ended in [t for t in tuple(_cancelled) if not t.is_alive()]:
+        _cancelled.discard(ended)
+    if thread.is_alive():
+        _cancelled.add(thread)
 
 
 def finished() -> None:
     """To be called at the end of a thread that can be cancelled."""
-    _cancelled.discard(threading.get_ident())
+    _cancelled.discard(threading.current_thread())
 
 
 def breathe() -> None:
     global _grace_until
     if _holder is None and not _cancelled:
         return
-    me = threading.get_ident()
+    me = threading.current_thread()
     if me in _cancelled:
         raise Cancelled
-    if _holder in (None, me) or time.perf_counter() < _grace_until:
+    if _holder in (None, me.ident) or time.perf_counter() < _grace_until:
         return
     if not _free.wait(PATIENCE):
         _grace_until = time.perf_counter() + GRACE

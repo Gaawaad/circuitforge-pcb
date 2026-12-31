@@ -9,6 +9,14 @@
 - The connections of a board without a schematic can be changed from the chat too
 - Words such as "zones" in an answer are no longer reported as things that are not in the design
 
+## 2.5.0
+
+Opens projects of Altium Designer.
+
+- **Altium projects** open with **File > Import a project**: schematic with all its sheets, symbols and connections, and the board with footprints, pads, traces, vias, copper areas, silkscreen, net classes and limits. Pick the project (`.PrjPcb`), a schematic (`.SchDoc`) or a board (`.PcbDoc`). The Altium files are only read, never changed, and a report lists what was changed, simplified or left out
+- Buses, signal harnesses, sheets that are used several times and parts with several drawings are followed, so the connections are the same as in Altium
+- **Update PCB** no longer fails when the net of a copper zone is gone from the schematic. The zone stays and follows its copper, like traces and vias do
+
 ## 2.4.0
 
 Opens KiCad projects, and Gerber and drill files of any program.
@@ -29,6 +37,7 @@ Opens KiCad projects, and Gerber and drill files of any program.
 - **Large boards are quick to work on.** Moving around, zooming, pointing, dragging and routing no longer redraw the whole board for every movement of the mouse
 - Zooming out fast on a large board shows the whole board at once, without an empty area around the old picture
 - The rule check of a large board runs in the background, so the window does not freeze after an edit or while a project opens. The Messages panel says when a check is still running
+- A rule check in the background can no longer stop halfway without an end, which happened rarely after another calculation was stopped
 - Copper zones on large boards are filled several times faster, with the same result
 - **Fixing no longer blocks the window.** A bar above the list of problems shows what is being worked on, and the list shows for every problem whether it is waiting, being worked on, repaired or not repairable, and why. You can go on editing meanwhile. Repairs that no longer fit your edits are left out
 - **Fix all works through every problem in one go**, without a time limit. **Stop** keeps what was found so far. Vias, traces and part names with the same problem are repaired together instead of one by one

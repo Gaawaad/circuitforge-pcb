@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection. An optional AI assistant can use a service of your choice.
 
-Version 2.4 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8 and KiCad projects can be opened, and Gerber and drill files of any program.
+Version 2.5 covers the path from a circuit to manufacturing files: draw the schematic, check it, simulate it with ngspice, place and route the board, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -24,7 +24,7 @@ Version 2.4 covers the path from a circuit to manufacturing files: draw the sche
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-2.4.0.exe`. The same program is also available as `CircuitForge-2.4.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-2.5.0.exe`. The same program is also available as `CircuitForge-2.5.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -46,6 +46,7 @@ On first start, choose **Open the example board**, or press **F1** for the [gett
 | Projects | New, open, save, Save As, recent files, autosave, crash recovery, a backup of the previous save |
 | Proteus projects | Import of Proteus 8 files (`.pdsprj`, tested with 8.6 and 8.13) as a new project, with a report of what was changed or left out; the original is never written to |
 | KiCad projects | Import of KiCad 6 to 10 projects (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`) with all sheets on one page, net classes and limits, and a report of what was changed or left out; the originals are never written to |
+| Altium projects | Import of Altium Designer projects (`.PrjPcb`, `.SchDoc`, `.PcbDoc`) with all sheets on one page, copper areas, net classes and limits, and a report of what was changed or left out; the originals are never written to |
 | Gerber and drill files | Files of any program, also in ZIP and TAR archives: each layer recognised, shown and explained by a click, and compared with the open board ([more](docs/file-formats.md)) |
 | Other files | About 40 programs are recognised by the content of a file, with a hint how to get its design into CircuitForge |
 | Schematic | 43 symbols with search and preview, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
@@ -95,6 +96,7 @@ Press **F2** in the application for all shortcuts.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 
 - KiCad import: boards with inner copper layers lose what is on them, long holes become round, and unusual pad shapes become rectangles. Keep-out areas, texts and pictures on the board are left out. The report names every part concerned. It was tested with sample projects that come with KiCad 6 to 10, compared with KiCad's own netlists and Gerber files.
+- Altium import: the same limits as for KiCad apply to inner copper layers, long holes and keep-out areas. Cut-outs in the board and in copper areas, 3D models and rules for special cases are left out too. Square holes become round. The report names what is concerned. It was tested with 14 boards and 7 schematics ([more](docs/altium-format.md)). Boards saved by CircuitMaker or CircuitStudio are untested.
 - Gerber and drill files are shown and compared, not turned into a board that can be edited. They hold shapes, not parts. Drill files that do not state their number format are read in the way that fits the board.
 - The simulation uses generic, simplified models unless you add a manufacturer's model. Results show how a circuit works in principle, not its exact limits. Traces, tolerances and noise are not part of it.
 - The calculators are first estimates with simple formulas. The trace width formula is IPC-2221, not the newer IPC-2152.

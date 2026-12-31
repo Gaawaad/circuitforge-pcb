@@ -8,7 +8,6 @@ result then get names that are different wherever the nets are.
 
 from __future__ import annotations
 
-import math
 import re
 from collections import defaultdict
 from collections.abc import Hashable
@@ -17,19 +16,17 @@ from pathlib import Path
 from typing import Any
 
 from . import kicad
-from .converting import Connection, Converter, sorted_names
+from .converting import Claim, Connection, Converter, Mark, side_by_side, sorted_names
 from .geometry import BBox, Point, bbox_of, local_to_board
 from .kicad import Node, Stroke, bus_members, pin_numbers, point_list, readable, stroke_of
 from .model import FootprintDef, new_id
 from .netlist import on_wire
 from .project import ProjectError
-from .schematic import GRID, Label, NoConnect, PinDef, PinType, Symbol, SymbolDef, SymbolShape, Wire
+from .schematic import NoConnect, PinDef, PinType, Symbol, SymbolDef, SymbolShape, Wire
 from .units import mm
 
 CATEGORY = "KiCad"
 _MOST_SHEETS = 500
-#: Middle of the page, which is A4 on its side.
-_MIDDLE = (mm(148.5), mm(105))
 _PIN_TYPES = {
     "input": PinType.INPUT,
     "output": PinType.OUTPUT,
@@ -139,10 +136,8 @@ class SheetReader:
         self.off_board: list[str] = []
         self._files: dict[Path, Node] = {}
         self._missing: list[str] = []
-        self._other_names: set[str] = set()
-        #: (strength, depth, text) of the names of a net, by a member of its group
-        self._claims: list[tuple[int, int, str, Hashable]] = []
-        self._labels: list[tuple[Hashable, Point, str, int]] = []
+        self._claims: list[Claim] = []
+        self._labels: list[Mark] = []
         self._buses: dict[int, list[Wire]] = {}
         self._through: dict[int, list[Wire]] = {}
         #: page -> pins on the edges of the sheets it contains, with the page behind each
@@ -221,29 +216,8 @@ class SheetReader:
                 if (a := n.get("at"))
             ]
             boxes.append(bbox_of(points or [(0, 0)], mm(15)))
-        columns = math.ceil(math.sqrt(len(self.pages)))
-        gap, top = mm(20), 0
-        for start in range(0, len(self.pages), columns):
-            left, lowest = 0, 0
-            for page, box in list(zip(self.pages, boxes, strict=True))[start : start + columns]:
-                if len(self.pages) > 1:
-                    page.offset = (
-                        math.ceil((left - box[0]) / GRID) * GRID,
-                        math.floor((top - box[3]) / GRID) * GRID,
-                    )
-                left += box[2] - box[0] + gap
-                lowest = max(lowest, box[3] - box[1])
-            top -= lowest + gap
-        # Around the middle of the page, like a drawing that was made here.
-        placed = [
-            (x + page.offset[0], y + page.offset[1])
-            for page, box in zip(self.pages, boxes, strict=True)
-            for x, y in (box[:2], box[2:])
-        ]
-        x0, y0, x1, y1 = bbox_of(placed)
-        dx, dy = ((c - (a + b) // 2) // GRID * GRID for a, b, c in ((x0, x1, _MIDDLE[0]), (y0, y1, _MIDDLE[1])))
-        for page in self.pages:
-            page.offset = (page.offset[0] + dx, page.offset[1] + dy)
+        for page, offset in zip(self.pages, side_by_side(boxes), strict=True):
+            page.offset = offset
 
     # -- everything ---------------------------------------------------------------------------
 
@@ -265,7 +239,7 @@ class SheetReader:
             self._part(group, footprints, by_ref)
         for page in self.pages:
             self._join_buses(page)
-        self._name_nets()
+        self.target._name_nets(self._claims, self._labels)
         self.target._repair()
         self._report()
 
@@ -325,7 +299,7 @@ class SheetReader:
                 continue
             scope: Hashable = ("global", text) if rank == _GLOBAL else ("local", page.key, text)
             self._name(page, rank, text, ("at", page.key, at), scope)
-            self._labels.append((("at", page.key, at), at, text, angle))
+            self._labels.append(Mark(("at", page.key, at), at, readable(text), angle, page.name))
         for child, pin in self._pins_of_sheets.get(page.key, ()):
             at, text = self._at(page, pin), kicad.plain(pin.text())
             angle = (round((pin.get("at") or Node()).number(2) / 90) + 2) % 4 * 90
@@ -336,14 +310,14 @@ class SheetReader:
             self.groups.join(("at", page.key, at), ("edge", child.key, text))
             if any(kicad.plain(n.text()) == text for n in child.root.all("hierarchical_label")):
                 self.groups.join(("edge", child.key, text), ("local", child.key, text))
-            self._claims.append((_PIN, page.depth, readable(text), ("at", page.key, at)))
-            self._labels.append((("at", page.key, at), at, text, angle))
+            self._claims.append(Claim((_PIN, page.depth), readable(text), ("at", page.key, at)))
+            self._labels.append(Mark(("at", page.key, at), at, readable(text), angle, page.name))
 
     def _name(self, page: Page, rank: int, text: str, member: Hashable, scope: Hashable) -> None:
         self.groups.join(member, scope)
         if rank == _GLOBAL:  # a name that counts everywhere also counts on its own sheet
             self.groups.join(scope, ("local", page.key, text))
-        self._claims.append((rank, page.depth, readable(text), member))
+        self._claims.append(Claim((rank, page.depth), readable(text), member))
 
     def _join_buses(self, page: Page) -> None:
         """Nets of a bus that has different names on both sides of a sheet's edge."""
@@ -463,7 +437,7 @@ class SheetReader:
             self._name(unit.page, _LOCAL if local else _GLOBAL, text, member, scope)
             name = readable(text)
             if local or len(pins) != 1 or not name:
-                self._labels.append((member, at, text, 0))
+                self._labels.append(Mark(member, at, readable(text), 0, unit.page.name))
                 continue
             shapes = tuple(SymbolShape(s.points, s.radius, s.filled) for s in self._drawing(unit))
             spot = _library_point(pin.get("at"))
@@ -598,7 +572,7 @@ class SheetReader:
             self.target.connections.append(Connection(key, shown, at, member, 0))
         if hide and kind == "power_in" and name not in ("", "~"):
             self._name(unit.page, _GLOBAL, name, member, ("global", name))
-            self._labels.append((member, at, name, (angle + 180) % 360))
+            self._labels.append(Mark(member, at, readable(name), (angle + 180) % 360, unit.page.name))
             self._hidden.add(readable(name))
 
     @staticmethod
@@ -614,45 +588,10 @@ class SheetReader:
             found.setdefault("DNP", "Do not fit this part")
         return tuple(sorted(found.items()))
 
-    # -- names of the nets --------------------------------------------------------------------
-
-    def _name_nets(self) -> None:
-        """Every name goes to one net. A net whose name is taken gets the name of its sheet in front."""
-        groups, names = self.groups, self.target.names
-        owner: dict[str, Hashable] = {}
-        for _, _, text, member in sorted(self._claims, key=lambda c: c[:3]):
-            if text:
-                owner.setdefault(text.casefold(), groups.find(member))
-                names_of = owner[text.casefold()]
-                if names_of == groups.find(member):
-                    names.setdefault(names_of, text)
-        for member, at, raw, angle in self._labels:
-            root, text = groups.find(member), readable(raw)
-            if owner.get(text.casefold()) != root and root not in names:
-                assert isinstance(member, tuple)
-                page = self.pages[member[1]]
-                base = f"{page.name}/{text}" if page.name else text or "NET"
-                name, n = base, 2
-                while name.casefold() in owner:
-                    name, n = f"{base}_{n}", n + 1
-                owner[name.casefold()] = root
-                names[root] = name
-            if names.get(root, text) != text:
-                self._other_names.add(f"{text}: {names[root]}")
-                text = names[root]
-            made = Label(new_id("lbl"), at, text, angle)
-            self.target.sheet.objects[made.id] = made
-
     # -- report -------------------------------------------------------------------------------
 
     def _report(self) -> None:
         note = self.target.note
-        if self._other_names:
-            note(
-                "These nets had more than one name. In CircuitForge every label shows the name that counts in KiCad.",
-                sorted_names(self._other_names),
-                check=False,
-            )
         if self._missing:
             note("These sheets were not found beside the project, so what is on them is missing.", self._missing)
         if self._unknown:
