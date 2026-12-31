@@ -62,7 +62,7 @@ On first start, choose **Open the example board**, or press **F1** for the [gett
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | Mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
-| AI assistant (optional) | Questions, explanations and reviews with Groq, Google Gemini, NVIDIA or a local Ollama model; a view of exactly what is sent; a local-only setting; proposals to route, wire, add, move and change parts, with a before and after picture and their effect on the rule checks, made only when you approve |
+| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals to route, wire, add, move and change parts, with a before and after picture and their effect on the rule checks, made only when you approve |
 | Reports | The check results as a web page or a CSV table |
 | Editing | Undo and redo, multi-selection, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
 | View | Zoom, pan, fit, grid and snapping, mm and mil, measuring, layer visibility and colours, dark and light themes |
@@ -71,11 +71,15 @@ Press **F2** in the application for all shortcuts.
 
 ## The AI assistant and your data
 
-- Nothing is sent until you choose a service in **Assistant > AI settings** and ask something. Before design data goes to another computer, a window shows all of it.
+<img src="docs/screenshot-ai-limits.png" alt="The limits of three services while the assistant works, with made-up numbers" width="380">
+
+- Nothing is sent until you switch on a service in **Assistant > AI settings** and ask something. Before design data goes to another computer, a window shows all of it.
+- With several services, that window lists all that may get the data, and you tick the ones you allow. A service that you do not tick gets nothing, also when the others cannot answer. If several of them fail in turn, each one that was asked has received the data.
 - The data holds parts, connections, positions, rules and reported problems. It never holds file names, the title or the author. Values, net names and properties that you wrote are part of it.
 - When a proposed change does not work, the result of trying it is sent back once so that the model can correct itself. A request that is too large is sent again with less data.
 - With Ollama on your own computer, nothing leaves it. **Never send design data to other computers** makes sure of that.
-- Services have their own terms, limits and prices. On Google Gemini's unpaid tier, Google may use what you send to improve its products and people may read it (terms read on 2026-12-30).
+- Services have their own terms, limits and prices. On Google Gemini's unpaid tier, Google may use what you send to improve its products and people may read it (terms read on 2026-12-30). The settings say for each service whether its terms allow training with your data, as read on 2026-12-31. Check them yourself before you send something confidential.
+- Limits come from the services where they report them (Groq, Mistral, OpenRouter, and Google once a limit is reached). For Cloudflare and for limits you enter yourself, the program counts, so use elsewhere is not included. Z.ai and NVIDIA do not publish theirs.
 - Keys are stored in the Windows Credential Manager, the macOS Keychain or the Linux Secret Service. Without one of these, a key is forgotten when you close the application.
 
 ## Known limitations

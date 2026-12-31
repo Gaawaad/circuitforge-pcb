@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Several AI services at once.** AI settings now has a switch, a key, a test and a choice of models for each service. When one is at its limit, down or has too little room for the request, the assistant goes on with the next one and says so
+- New services: Z.ai, Cloudflare Workers AI, Mistral and OpenRouter, besides Groq, Google Gemini, NVIDIA and Ollama
+- **Routing** sets the order of the services for questions, explanations, reviews and fixes, and shows the health of each one. It can also ask the healthiest one first
+- **Limits are visible while the assistant works**, in the assistant panel and in the status bar: what is left of the requests and tokens, and when a service may be asked again
+- You decide which services may get a design. The window that shows the data lists them, with those that may train models with it unticked unless they are asked first. A service of an earlier version stays the only one that is switched on
 - **Large boards are quick to work on.** Moving around, zooming, pointing, dragging and routing no longer redraw the whole board for every movement of the mouse
 - The rule check of a large board runs in the background, so the window does not freeze after an edit or while a project opens. The Messages panel says when a check is still running
 - Copper zones on large boards are filled several times faster, with the same result

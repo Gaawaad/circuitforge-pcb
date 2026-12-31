@@ -84,7 +84,8 @@ def said(provider: str, text: str) -> HttpResponse:
 
 def link(provider: str, service, **more):
     key = KEY if PROVIDERS[provider].info.needs_key else ""
-    return connect(Connection(provider, **{"model": "some/model", "key": key, **more}), service)
+    account = "acc" if PROVIDERS[provider].info.account_label else ""
+    return connect(Connection(provider, **{"model": "some/model", "key": key, "account": account, **more}), service)
 
 
 ASKED = [Message("system", "Rules"), Message("user", "One"), Message("assistant", "Two"), Message("user", "Three")]
@@ -114,10 +115,13 @@ def test_a_question_reaches_every_service(name):
         assert body["format"] == SCHEMA and body["stream"] is False
         assert body["options"]["num_ctx"] * 3 > PROVIDERS[name].info.data_limit
     else:
-        assert request.url == PROVIDERS[name].info.url + "/chat/completions"
+        assert request.url == PROVIDERS[name].info.url.replace("{account}", "acc") + "/chat/completions"
         assert request.headers == {"Authorization": f"Bearer {KEY}"}
         assert [m["role"] for m in body["messages"]] == ["system", "user", "assistant", "user"]
-        assert body["response_format"]["json_schema"]["schema"] == SCHEMA
+        if name == "zai":  # it only knows the simpler form
+            assert body["response_format"] == {"type": "json_object"} and body["thinking"] == {"type": "disabled"}
+        else:
+            assert body["response_format"]["json_schema"]["schema"] == SCHEMA
         assert ("max_completion_tokens" in body) == (name == "groq")
 
 

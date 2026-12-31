@@ -129,12 +129,14 @@ def converse(
     history: Sequence[Exchange] = (),
     review: Review | None = None,
     pause: Callable[[float], bool] = lambda _seconds: False,
+    shrink: bool = True,
 ) -> Result:
     """Ask, and keep to the limits of the service.
 
     A service that is asked too often is asked once more after the pause it wants,
     and one that takes less at a time gets less data. ``pause`` returns False when
-    the user no longer wants the answer.
+    the user no longer wants the answer. ``shrink`` False reports a request that is
+    too large at once, for a caller that knows a service with more room.
     """
     waited = False
     while True:
@@ -144,6 +146,8 @@ def converse(
             wait = exc.retry_after or 0
             if exc.trouble is Trouble.RATE and 0 < wait <= LONGEST_WAIT and not waited and pause(wait + 1):
                 waited = True
+            elif exc.trouble is Trouble.TOO_LARGE and not shrink:
+                raise
             elif exc.trouble is Trouble.TOO_LARGE and history:
                 history = ()
             elif exc.trouble is Trouble.TOO_LARGE and len(context.text) > 3000:

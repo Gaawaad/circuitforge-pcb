@@ -16,11 +16,13 @@ from test_ui import app, ui  # noqa: F401
 from circuitforge.ai import keys, providers
 from circuitforge.ai.answers import Change
 from circuitforge.ai.http import NetworkError
+from circuitforge.ai.router import Kind
 from circuitforge.core import project
 from circuitforge.core.checks import Severity
 from circuitforge.core.model import Trace
 from circuitforge.core.sheet_edits import disconnect_pin
 from circuitforge.ui import ai_dialogs, ai_settings, assistant, fixing
+from circuitforge.ui import ai_settings_dialog as dialogs
 
 K = Qt.Key
 CTRL = Qt.KeyboardModifier.ControlModifier
@@ -58,16 +60,22 @@ class Bench:
         dialog.remember.setChecked(self.remember)
         return self.consent
 
-    def use(self, provider="groq", local_only=False):
-        self.ai._set(f"{provider}/model", "model-1")
-        if providers.PROVIDERS[provider].info.needs_key:
-            self.ai.keys.set(provider, KEY)
-        self.provider = provider
-        self.ai.choose(provider, local_only)
+    def use(self, *names, local_only=False):
+        for name in providers.PROVIDERS:
+            self.ai.switch(name, name in names)
+        for name in names:
+            self.ai._set(f"{name}/model", "model-1")
+            self.ai._set(f"{name}/model_quick", "model-1")
+            self.ai._set(f"{name}/account", "acc")
+            if providers.PROVIDERS[name].info.needs_key:
+                self.ai.keys.set(name, KEY)
+        self.provider = names[0]
+        self.ai.set_local_only(local_only)
+        self.ai.changed.emit()
 
-    def will_say(self, text="", findings=(), changes=()):
+    def will_say(self, text="", findings=(), changes=(), by=None):
         body = {"reply": text, "findings": list(findings), "changes": list(changes)}
-        self.answers.append(said(self.provider, json.dumps(body)))
+        self.answers.append(said(by or self.provider, json.dumps(body)))
 
     def wait(self):
         end = time.time() + 30
@@ -109,7 +117,7 @@ def bench(ui, monkeypatch):  # noqa: F811
 def test_the_version_2_workflow(bench, monkeypatch):
     """Ask for a review, look at the data, read the findings, preview the changes, apply, undo."""
     w, state = bench.w, bench.w.state
-    bench.use()
+    bench.use("groq")
     old = {c.ref: c for c in state.board.components}
     bench.will_say(
         "One **point**.",
@@ -235,7 +243,7 @@ def test_repairs_can_be_turned_down(bench, monkeypatch):
     unroute(bench)
     before = dict(bench.w.state.board.objects)
     monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: NO)
-    bench.use()
+    bench.use("groq")
     QTest.mouseClick(bench.panel.quick["fix"], Qt.MouseButton.LeftButton)
     bench.wait()
     assert "Nothing was changed" in bench.text and bench.w.state.board.objects == before
@@ -248,7 +256,7 @@ def test_the_service_gets_only_what_is_left(bench, monkeypatch):
     bench.w.show_workspace("schematic")
     sheet.run("Disconnect", disconnect_pin(sheet.design, "U1.2"))
     sheet.check_now()
-    bench.use()
+    bench.use("groq")
     bench.will_say("Done.", changes=[change("connect_pin", "U1.2", net="TIMING", reason="Astable circuit")])
     shown = []
     monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda d: shown.append(d.list.item(0).text()) or YES)
@@ -266,7 +274,7 @@ def test_nothing_to_repair(bench, monkeypatch):
     monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: pytest.fail("nothing to show"))
     bench.ask("fix everything")
     assert "nothing to repair" in bench.text
-    bench.use()
+    bench.use("groq")
     bench.will_say("The rule checks are content.")
     bench.ask("fix everything")
     assert "are content" in bench.text and len(bench.requests) == 1
@@ -333,7 +341,7 @@ def test_running_out_of_time_is_said(bench, monkeypatch):
 
     monkeypatch.setattr(fixing, "repair_all", slow)
     monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: YES)
-    bench.use()
+    bench.use("groq")
     bench.ask("fix all problems")
     assert "time for one run was up" in bench.text and not bench.requests
 
@@ -349,7 +357,7 @@ def test_a_change_meanwhile_is_not_overwritten(bench, monkeypatch):
 
 
 def test_a_short_pause_of_the_service_is_waited_for(bench):
-    bench.use()
+    bench.use("groq")
     bench.answers.append(reply(429, None, retry_after="0.2"))
     bench.will_say("After the pause.")
     bench.ask("Hello?")
@@ -357,7 +365,7 @@ def test_a_short_pause_of_the_service_is_waited_for(bench):
 
 
 def test_a_service_that_takes_less_gets_less(bench):
-    bench.use()
+    bench.use("groq")
     bench.answers.append(reply(413, {"error": {"message": "too large"}}))
     bench.will_say("Short.")
     bench.ask("What does this do?")
@@ -384,7 +392,7 @@ def test_everything_works_without_a_service(bench):
 
 
 def test_explaining_a_problem_sends_only_what_surrounds_it(bench):
-    bench.use()
+    bench.use("groq")
     state = bench.w.state
     gone = next(t for t in state.board.objects.values() if isinstance(t, Trace))
     state.run("Delete", {gone.id: None})
@@ -398,7 +406,7 @@ def test_explaining_a_problem_sends_only_what_surrounds_it(bench):
 
 
 def test_permission_is_asked_for_and_kept_per_project(bench):
-    bench.use()
+    bench.use("groq")
     bench.consent = NO
     bench.ask("One?")
     assert not bench.requests and "Nothing was sent" in bench.text
@@ -433,7 +441,7 @@ def test_local_only(bench):
 
 
 def test_failures_are_shown_and_nothing_is_lost(bench):
-    bench.use()
+    bench.use("groq")
     for answer, words in (
         (reply(429, None, retry_after="90"), "2 minutes"),
         (reply(401, {"error": {"message": f"bad {KEY}"}}), "did not accept the API key"),
@@ -448,7 +456,7 @@ def test_failures_are_shown_and_nothing_is_lost(bench):
 
 
 def test_stopping_and_late_answers(bench):
-    bench.use()
+    bench.use("groq")
     go = threading.Event()
 
     def late():
@@ -467,8 +475,8 @@ def test_stopping_and_late_answers(bench):
 
 def test_text_from_a_model_stays_text(bench, monkeypatch):
     opened = []
-    monkeypatch.setattr("circuitforge.ui.ai_settings.QDesktopServices.openUrl", lambda url: opened.append(url))
-    bench.use()
+    monkeypatch.setattr("circuitforge.ui.ai_settings_dialog.QDesktopServices.openUrl", lambda url: opened.append(url))
+    bench.use("groq")
     nasty = '<img src="http://evil/x.png"><a href="cf:changes:0">click</a> <script>x</script>'
     bench.will_say(nasty, [finding(issue_type=nasty, affected_objects=[nasty], explanation=nasty)])
     bench.ask(nasty)
@@ -481,7 +489,7 @@ def test_text_from_a_model_stays_text(bench, monkeypatch):
 
 
 def test_the_data_choice(bench):
-    bench.use()
+    bench.use("groq")
     bench.panel.scope.setCurrentText("Selected parts")
     bench.ask("This?")
     assert "Select parts" in bench.text and not bench.requests
@@ -499,7 +507,7 @@ def test_the_data_choice(bench):
 
 
 def test_earlier_questions_are_remembered_until_cleared(bench):
-    bench.use()
+    bench.use("groq")
     for text in ("First?", "Second?"):
         bench.will_say(f"Re {text}")
         bench.ask(text)
@@ -511,78 +519,230 @@ def test_earlier_questions_are_remembered_until_cleared(bench):
     assert len(bench.requests[2].body["messages"]) == 2
 
 
+# -- several services -----------------------------------------------------------
+
+
+def test_the_next_service_answers_when_one_is_at_its_limit(bench):
+    bench.use("groq", "zai", "mistral")
+    bench.remember = True
+    bench.answers.append(reply(429, None, retry_after="600"))
+    bench.will_say("From the second.", by="zai")
+    bench.ask("Hello?")
+    [dialog] = bench.consents
+    # Those whose terms allow training have to be ticked by the user.
+    assert [(b.text().split(":")[0], b.isChecked()) for b in dialog.choices.values()] == [
+        ("Groq", True),
+        ("Z.ai (GLM)", True),
+        ("Mistral", False),
+    ]
+    assert "From the second." in bench.text and "Groq, because it is at its limit" in bench.text
+    assert "model-1 on Z.ai" in bench.text
+    # Next time the resting service is passed over, and Mistral never gets anything.
+    bench.answers.append(NetworkError("offline"))
+    bench.ask("Again?")
+    hosts = [r.url.split("/")[2] for r in bench.requests]
+    assert hosts == ["api.groq.com", "api.z.ai", "api.z.ai"]
+    assert len(bench.consents) == 1 and "Not asked: Groq (it is at its limit)" in bench.text
+
+
+def test_all_that_is_sent_can_be_seen_first(bench):
+    """A backup service may take more data than the first one, and the window shows the most."""
+    bench.use("groq", "gemini")
+    for name, limit in (("groq", 3_000), ("gemini", 40_000)):
+        bench.ai._set(f"{name}/data_limit", limit)
+    monkey = bench._consent
+
+    def allow_all(dialog):
+        for box in dialog.choices.values():
+            box.setChecked(True)
+        return monkey(dialog)
+
+    bench._consent = allow_all
+    bench.answers.append(reply(503, None))
+    bench.will_say("ok", by="gemini")
+    bench.ask("Hello?")
+    [dialog] = bench.consents
+    first = bench.requests[0].body["messages"][-1]["content"]
+    second = bench.requests[1].body["contents"][-1]["parts"][0]["text"]
+    assert second in bench._consent_text(dialog) and len(first) < len(second)
+    kept, shown = (json.loads(t.split("Design data:\n")[1]) for t in (first, second))
+    assert set(kept["nets"]) <= set(shown["nets"])
+
+
+def test_refused_services_are_offered_again_after_the_settings(bench):
+    def refuse(dialog):
+        bench.consents.append(dialog)
+        dialog.remember.setChecked(True)
+        for box in dialog.choices.values():
+            box.setChecked(False)
+        assert not dialog.send.isEnabled()  # there is nobody to send it to
+        return NO
+
+    bench.use("groq", "zai")
+    bench._consent = refuse
+    bench.ask("Hello?")
+    assert "Nothing was sent" in bench.text and not bench.panel._decided
+    bench.panel._decided = {k: False for k in bench.consents[0].choices}
+    bench.ask("Hello?")
+    assert "allowed none" in bench.text and not bench.requests
+    bench.ai.changed.emit()
+    assert not bench.panel._decided
+
+
+def test_stop_also_stops_the_next_service(bench):
+    bench.use("groq", "zai")
+    go = threading.Event()
+
+    def late():
+        go.wait(5)
+        return reply(503, None)
+
+    bench.answers.append(late)
+    bench.panel.input.setPlainText("Slow?")
+    bench.panel.send_typed()
+    while not bench.requests:
+        QTest.qWait(5)
+    bench.panel._send_or_stop()
+    go.set()
+    QTest.qWait(150)
+    assert len(bench.requests) == 1
+
+
+def test_limits_are_shown_while_working(bench):
+    bench.use("groq", "zai")
+    meter, go = bench.panel.meter, threading.Event()
+    assert len(meter.rows) == 1 and meter.chip.isHidden()
+    from circuitforge.ai.http import HttpResponse
+
+    def late():
+        go.wait(5)
+        done = said("groq", json.dumps({"reply": "ok", "findings": [], "changes": []}))
+        left = {"limit-requests": "100", "remaining-requests": "12", "reset-requests": "2h"}
+        return HttpResponse(200, done.body, {f"x-ratelimit-{k}": v for k, v in left.items()})
+
+    bench.answers.append(late)
+    bench.panel.input.setPlainText("Slow?")
+    bench.panel.send_typed()
+    while not bench.requests:
+        QTest.qWait(5)
+    meter.renew()
+    assert [r.candidate.provider for r in meter.rows] == ["groq", "zai"]
+    assert meter.rows[0].active and "answering" in meter.rows[0].state
+    assert not meter.chip.isHidden() and "Groq" in meter.chip.text()
+    go.set()
+    bench.wait()
+    assert meter.chip.isHidden() and "12 of 100 requests today" in meter.rows[0].limits
+    meter.rows[0].grab()
+    again = ai_settings.AISettings(bench.w.settings, bench.ai.keys)
+    assert again.candidates(Kind.CHAT)[0].gauges(again.records)[0].left == 12  # kept for the next start
+
+
 # -- settings -------------------------------------------------------------------
 
 
-def field(dialog, name):
-    return dialog.findChild(ai_dialogs.QWidget, name)
-
-
-def finish(dialog):
+def finish(card):
     end = time.time() + 10
-    while dialog._job and time.time() < end:
+    while card._job and time.time() < end:
         QTest.qWait(5)
 
 
+def open_settings(bench):
+    return dialogs.AISettingsDialog(bench.ai, bench.w)
+
+
 def test_settings_are_kept_but_the_key_is_not_written(bench, tmp_path):
-    dialog = ai_settings.AISettingsDialog(bench.ai, bench.w)
-    assert dialog.box.isHidden()
-    dialog.provider.setCurrentText("Groq")
-    dialog.provider.activated.emit(dialog.provider.currentIndex())
-    QTest.keyClicks(field(dialog, "key"), KEY)
-    field(dialog, "timeout").setValue(33)
-    field(dialog, "limit").setValue(12_000)
-    bench.answers.append(reply(200, {"data": [{"id": "m-2"}, {"id": "m-1"}]}))
-    field(dialog, "model").setEditText("m-1")
-    dialog.load.click()
-    finish(dialog)
-    assert [dialog.model.itemText(i) for i in range(dialog.model.count())] == ["m-1", "m-2"]
-    assert dialog.model.currentText() == "m-1"
-    bench.answers.append(said("groq", '{"ok": true}'))
-    dialog.test.click()
-    finish(dialog)
-    assert "m-1 answered" in dialog.status.text()
+    dialog = open_settings(bench)
+    card = dialog.cards["groq"]
+    assert not card.switch.isChecked() and "0 of 8" in dialog.status.text()
+    QTest.keyClicks(card.key, KEY)
+    assert card.switch.isChecked() and "1 of 8" in dialog.status.text()  # entering a key switches it on
+    card.timeout.setValue(33)
+    card.limit.setValue(12_000)
+    card.own.setValue(50)
+    bench.answers += [
+        reply(200, {"data": [{"id": "openai/gpt-oss-120b"}, {"id": "m-1"}]}),
+        said("groq", '{"ok": true}'),
+    ]
+    card.test.click()
+    finish(card)
+    assert "openai/gpt-oss-120b answered" in card.status.text()
     assert "555" not in json.dumps(bench.requests[-1].body) and bench.requests[-1].timeout == 33
+    assert [card.models["quick"].itemText(i) for i in range(1, 3)] == ["m-1", "openai/gpt-oss-120b"]
+    card.models["quick"].setEditText("m-1")
     dialog.accept()
-    assert bench.ai.provider == "groq" and bench.ai.connection("groq").model == "m-1"
-    assert bench.ai.connection("groq").key == KEY and bench.ai.data_limit("groq") == 12_000
+    ai = bench.ai
+    assert ai.enabled("groq") and ai.chosen_model("groq", "strong") == "" and ai.own_limit("groq") == 50
+    assert ai.connection("groq").model == "openai/gpt-oss-120b" and ai.connection("groq", "quick").model == "m-1"
+    assert ai.connection("groq").key == KEY and ai.data_limit("groq") == 12_000
+    assert [c.model for c in ai.candidates(Kind.CHAT)] == ["openai/gpt-oss-120b", "m-1"]
     bench.w.settings.sync()
     path = tmp_path / "copy.cforge"
     project.save(bench.w.state.project, path)
     files = [p for p in tmp_path.rglob("*") if p.is_file()]
     assert files and not [p for p in files if KEY.encode() in p.read_bytes()]
 
-    again = ai_settings.AISettingsDialog(bench.ai, bench.w)
-    assert again.key.text() == "" and again.remove_key.isEnabled() and "1 request, 17 tokens" in again.usage.text()
+    again = open_settings(bench).cards["groq"]
+    assert again.key.text() == "" and again.remove_key.isEnabled() and "1 answer, 17 tokens" in again.usage.text()
     again.reset.click()
     again.remove_key.click()
-    again.accept()
-    assert bench.ai.keys.get("groq") == "" and bench.ai.usage("groq", "total") == (0, 0, 0)
+    again.window().accept()
+    assert ai.keys.get("groq") == "" and ai.usage("groq", "total") == (0, 0, 0)
 
 
 def test_settings_problems(bench):
-    dialog = ai_settings.AISettingsDialog(bench.ai, bench.w)
-    dialog.provider.setCurrentText("Groq")
-    dialog.provider.activated.emit(dialog.provider.currentIndex())
-    dialog.test.click()
-    assert "Choose a model" in dialog.status.text()
-    dialog.load.click()
-    finish(dialog)
-    assert "needs an API key" in dialog.status.text() and not bench.requests
+    dialog = open_settings(bench)
+    ollama, groq, cloudflare = (dialog.cards[n] for n in ("ollama", "groq", "cloudflare"))
+    assert not groq.test.isEnabled() and "No key" in groq.state.text()
+    QTest.keyClicks(cloudflare.key, KEY)
+    assert "account ID" in cloudflare.state.text() and not cloudflare.test.isEnabled()
+    QTest.keyClicks(cloudflare.account, "abc")
+    assert cloudflare.state.text() == "Ready"
+    cloudflare.switch.setChecked(False)
+    ollama.switch.setChecked(True)
+    assert not ollama.key.isVisibleTo(ollama) and ollama.url.text() == "http://localhost:11434"
+    bench.answers.append(NetworkError("refused"))
+    ollama.test.click()
+    finish(ollama)
+    assert "installed and running" in ollama.status.text()
     dialog.local_only.setChecked(True)
     dialog.accept()
-    assert "another computer" in dialog.status.text() and bench.ai.provider == ""
-    dialog.provider.setCurrentText("Ollama (on this computer)")
-    dialog.provider.activated.emit(dialog.provider.currentIndex())
-    assert dialog.key_row.isHidden() and dialog.url.text() == "http://localhost:11434"
+    assert bench.ai.enabled("ollama") and bench.ai.local_only
+
+
+def test_the_provider_of_earlier_versions_stays_the_only_one(bench):
+    bench.ai._set("provider", "nvidia")
+    bench.ai._set("nvidia/model", "old/model")
+    bench.ai.keys.set("groq", KEY)
+    bench.ai.keys.set("nvidia", KEY)
+    assert {c.provider for c in bench.ai.candidates(Kind.CHAT)} == {"nvidia"}
+    assert bench.ai.candidates(Kind.CHAT)[0].model == "old/model"
+
+
+def test_the_order_can_be_changed(bench):
+    bench.use("groq", "zai")
+    dialog = open_settings(bench)
+    page = dialog.routing
+    page._move(Kind.CHAT, 1, 0)
+    page._remove(Kind.REVIEW, 0)
     dialog.accept()
-    assert bench.ai.provider == "ollama" and bench.ai.local_only
+    assert [c.provider for c in bench.ai.candidates(Kind.CHAT)] == ["zai", "groq"]
+    assert [c.provider for c in bench.ai.candidates(Kind.REVIEW)] == ["groq"]
+    dialog = open_settings(bench)
+    dialog.routing._reset(Kind.CHAT)
+    dialog.accept()
+    assert [c.provider for c in bench.ai.candidates(Kind.CHAT)] == ["groq", "zai"]
+    assert not bench.w.settings.contains("ai/route/chat")
+    bench.ai.set_route(Kind.CHAT, [])
+    bench.ask("Hello?")
+    assert "is in the list “Questions”" in bench.text
 
 
 def test_spoiled_settings_do_no_harm(bench):
     for name in ("provider", "groq/timeout", "groq/data_limit", "groq/usage/total", "local_only"):
         bench.ai._set(name, "nonsense")
-    assert bench.ai.provider == "" and bench.ai.connection("groq").timeout >= 5
+    bench.ai._set("records", "nonsense")
+    ai_settings.AISettings(bench.w.settings)
+    assert not bench.ai.connected and bench.ai.connection("groq").timeout >= 5
     assert bench.ai.data_limit("groq") >= 2_000 and bench.ai.usage("groq", "total") == (0, 0, 0)
 
 
