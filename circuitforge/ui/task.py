@@ -68,6 +68,7 @@ class Worker:
     def start(self, goal: str) -> bool:
         """Returns False when nothing was started, for a reason that keeps the text in place."""
         panel = self.panel
+        panel.learner.look_back()
         ai, scope = panel.ai, panel._scope()
         if not ai.connected:
             panel._note("No AI service is connected. Choose one in the AI settings. Everything else works without.")
@@ -114,7 +115,7 @@ class Worker:
             window.link.automatic,
             window.simulation.engine_path(),
             list(panel.history),
-            panel.ai.notes,
+            panel.ai.guidance(),
         )
 
     def _begin(self, agent: Agent, candidates: list[Candidate]) -> None:
@@ -257,6 +258,7 @@ class Worker:
         panel, kept = self.panel, ended.progress.kept
         rows = [f"<p>{_rich(ended.say)}</p>"]
         changes, cache = for_preview(kept)
+        panel.learner.failed(changes, task.agent.failed)
         if kept:
             rows.append(panel.proposal(changes, cache))
         notes = []

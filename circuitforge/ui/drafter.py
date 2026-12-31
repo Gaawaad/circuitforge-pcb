@@ -479,7 +479,9 @@ class SourceDialog(QDialog):
                 image = picture_of(page, self.drawings, LONGEST_SIDE, choice.part)
                 picture = packed(page.name, image)
             sheets.append(Sheet(page.name, papers.text_in(page, choice.part), picture))
-        return Material(self.notes.toPlainText().strip(), sheets, preferences=tuple(self.drafter.panel.ai.notes))
+        return Material(
+            self.notes.toPlainText().strip(), sheets, preferences=tuple(self.drafter.panel.ai.guidance(drafting=True))
+        )
 
     def done(self, result: int) -> None:
         self._thumbs.stop()

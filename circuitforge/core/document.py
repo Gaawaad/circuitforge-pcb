@@ -82,6 +82,23 @@ class Document(Generic[Store]):
         self.on_change()
         return edit.label
 
+    # -- what became of an edit --------------------------------------------
+
+    @property
+    def last(self) -> Edit | None:
+        return self._done[-1] if self._done else None
+
+    def undid(self, edit: Edit) -> bool:
+        """Whether an edit made here is not in force any more. Very old ones count as in force."""
+        if any(e is edit for e in self._done):
+            return False
+        return any(e is edit for e in self._undone) or len(self._done) < HISTORY_LIMIT
+
+    def since(self, edit: Edit) -> list[Edit]:
+        """The edits after this one."""
+        at = next((n for n, e in enumerate(self._done) if e is edit), -1)
+        return self._done[at + 1 :]
+
     @property
     def undo_label(self) -> str | None:
         return self._done[-1].label if self._done else None

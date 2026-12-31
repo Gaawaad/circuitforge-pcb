@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.11.0
+
+The assistant learns from what you do with its proposals.
+
+- **It notices what became of every proposal**: what you applied, left out, undid, or corrected by hand later. When you correct the same thing twice, such as the footprint of resistors, it keeps to your choice from then on. After the first time it offers to make it a rule at once
+- It learns footprints for each kind of part, widths of ground, supply and signal traces, sizes of vias, clearance and layer of zones, and where names are printed
+- Kinds of changes that you seldom keep are proposed less, and mistakes that a model made more than once are named to it before it answers. When you change your habits, it follows
+- **Assistant > What the assistant remembers** shows what was learned and why. Each entry can be switched off or deleted, and learning can be switched off as a whole. The chat says when something new was learned
+- What was learned holds for all projects and all AI services. It stays on your computer until you ask something, and names no part, net or project
+- Within a conversation, the assistant also hears when you undo or correct its last changes later
+
 ## 2.10.1
 
 Better widths and angles for the traces that the program draws.

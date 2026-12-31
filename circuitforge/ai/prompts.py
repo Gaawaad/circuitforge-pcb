@@ -135,12 +135,21 @@ class Exchange:
     answer: str
 
 
+LEARNED = "Learned: "  # begins what the program found out itself
+
+
 def preferences(notes: Sequence[str]) -> str:
     """The notes that the user keeps for the assistant, as a part of a message."""
     if not notes:
         return ""
     rows = "\n".join(f"- {n}" for n in notes)
-    return f"What the user wants you to remember. It holds unless the request says otherwise:\n{rows}"
+    said = f"What the user wants you to remember. It holds unless the request says otherwise:\n{rows}"
+    if any(n.startswith(LEARNED) for n in notes):
+        said += (
+            f"\nThe program found the lines with “{LEARNED.strip()}” from what the user kept, changed and undid of earlier "
+            "proposals. The other lines, the reported problems and the needs of the circuit come first."
+        )
+    return said
 
 
 def messages(

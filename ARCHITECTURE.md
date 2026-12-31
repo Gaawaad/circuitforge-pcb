@@ -107,6 +107,7 @@ circuitforge/
     edits.py          the edits by hand that can be proposed: copper, board, rules, names, drawing
     drafts.py         asks for the circuit in documents, and checks the list that comes back
     agent.py          tasks in several steps, with the tools of the program
+    experience.py     what the user's decisions about proposals teach
     commands.py       plain orders that need no model, and telling orders from questions
   sim/                no Qt imports (enforced by a test)
     models.py         which model each part gets, and the generic models
@@ -142,7 +143,8 @@ circuitforge/
     fab_view.py       the tab for Gerber and drill files
     assistant.py      the conversation
     task.py           tasks in several steps, as the conversation shows them
-    notes_dialog.py   what the assistant remembers
+    notes_dialog.py   what the assistant remembers and learned
+    learning.py       watches what becomes of proposals
     drafter.py        picking pages, and checking a draft before it is added
     ai_settings.py    settings and background requests
     ai_settings_dialog.py  services and routing
@@ -221,6 +223,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **The agent is a loop in the program, not in the model.** `agent.py` asks the model for one tool at a time, uses it, and asks again. Every request stands for itself: it carries the goal, the plan, a log of the results and the design as it now is. So a task fits services that take little, and another service can go on with it. The number of steps is limited, and doing the same again ends the task. The tools are the ones a user has: `plan` for changes, the calculators and ngspice. They work on a copy. Each change is kept with the objects as they were before it, so the preview shows what was tried, and nothing is worked out a second time.
 
 **Remembered rules belong to the user.** They are plain text in the settings, shown in a list, and part of the message that the user sees before it is sent. A model can only suggest one. Text in a design could have led to it, so the user has to agree.
+
+**Learning is counting, not training.** `experience.py` compares the design with what a proposal had set. It uses the undo history to tell edits by hand from edits that the program worked out. From the results it makes rules with fixed sentences, whose values must be known to the program. So no text of a model or of a design can become a rule, and nothing that names a project is carried to another one. A habit needs a correction and a second decision with the same result, and only the latest decisions count, so it fades when the user changes. The model itself stays as it is; the rules are part of the message.
 
 **Orders are carried out.** A message that tells the program to do something opens the preview by itself. An answer to it that proposes nothing is sent back once with the list of actions, because small models tend to describe an edit instead of proposing it. Orders to remove copper that leave nothing to guess are read by `commands.py` without a model; a single word that it does not know leaves the order to the model. Zones have no names, so the data calls them "zone1" and so on, and an answer is tied to their ids when it is read.
 

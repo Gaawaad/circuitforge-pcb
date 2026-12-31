@@ -243,7 +243,7 @@ Asked for by the user on 2026-12-31: "add an option to group the traces when con
 | A design rule with a repair, and an action for the assistant | Done | `test_fix_all_matches_lengths`, `test_the_assistant_can_match_lengths` |
 | Differential pairs, and equal delay instead of equal length | Open | |
 
-## Version 2.10.1: widths and angles of traces (this version)
+## Version 2.10.1: widths and angles of traces
 
 Acceptance: what repairs, routing and the assistant draw has a width that suits its net and clean 45° angles, without leaving more connections open than before.
 
@@ -256,6 +256,21 @@ Acceptance: what repairs, routing and the assistant draw has a width that suits 
 | Existing traces can be cleaned up | Done | `test_tidying_replaces_odd_angles` |
 | The assistant can leave both to the program | Done | `test_the_assistant_can_leave_width_and_corners_to_the_program` |
 | Widths from the current of each net | Open; needs currents from the user or the simulation | |
+
+## Version 2.11: the assistant that learns (this version)
+
+> i want the AI part works as an agent learn and improved
+
+Acceptance: what the user does with proposals changes later proposals without being told, and the user can see, switch off and delete everything that was learned.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Applied, left out, undone and corrected proposals are told apart | Done | `test_a_footprint_that_is_corrected`, `test_trace_widths_and_what_was_left_out`, `test_undone_and_refused_proposals_count` |
+| Repeated corrections become a habit that goes along with questions and tasks, also in other projects | Done | `test_it_learns_a_habit_and_uses_it`, `test_a_habit_needs_two_decisions_and_follows_changes` |
+| Unwanted kinds of changes and repeated mistakes are learned | Done | `test_kinds_of_changes_that_are_seldom_kept`, `test_mistakes_of_the_model_are_told` |
+| Nothing learned names a part, net or project, and only sentences of the program are sent | Done | `test_mistakes_name_nothing_of_the_design`, `test_nothing_unknown_is_told` |
+| Readable, can be switched off and deleted | Done | `test_it_learns_a_habit_and_uses_it`, `test_nothing_is_forgotten_by_cancel`, `test_without_learning` |
+| How much real models improve by it | Open; needs accounts | |
 
 ## Later versions
 
@@ -270,6 +285,7 @@ Acceptance: what repairs, routing and the assistant draw has a width that suits 
 | 2.7 | Done: the assistant as an agent, which works through a task in several steps and remembers corrections |
 | 2.8 | Done: ten more example circuits and a window to choose one |
 | 2.10 | Done: groups of nets whose traces get the same length |
+| 2.11 | Done: the assistant learns from what the user keeps, changes, undoes and leaves out |
 | 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
