@@ -98,9 +98,8 @@ class SheetWorkspace(Workspace):
         menu.addSeparator()
         menu.addAction(add("sheet_symbol", "Find a s&ymbol…", self.focus_library, "A", "symbol"))
         self.power_menu = menu.addMenu("&Power symbol")
-        for name, symbol in symbol_library().items():
-            if symbol.power:
-                self.power_menu.addAction(name, lambda n=name: self.place_power(n))
+        self.power_menu.aboutToShow.connect(self._fill_power_menu)
+        self._fill_power_menu()
         self.power = add(
             "sheet_power", "Place GND", lambda: self.place_power(self.last_power), "P", "power", "Place a power symbol"
         )
@@ -172,6 +171,12 @@ class SheetWorkspace(Workspace):
         self.actions = [a for a in self.actions if a not in shared]
         menu.addAction(add("show_on_pcb", "Show selection on the P&CB", self.show_on_board, "Ctrl+Shift+P"))
 
+    def _fill_power_menu(self) -> None:
+        self.power_menu.clear()
+        for name, symbol in symbol_library().items():
+            if symbol.power:
+                self.power_menu.addAction(name, lambda n=name: self.place_power(n))
+
     def build_toolbars(self) -> None:
         bar = QToolBar("Schematic tools", objectName="toolbar_schematic")
         actions = self.window.actions_
@@ -233,10 +238,13 @@ class SheetWorkspace(Workspace):
         self.canvas.setFocus()
 
     def place_power(self, name: str) -> None:
+        library = symbol_library()
+        if name not in library:  # an own one that was deleted meanwhile
+            name = "GND"
         self.last_power = name
         self.power.setText(f"Place {name}")
         self.power.setToolTip(f"Place {name} (P)")
-        self.place_symbol(symbol_library()[name])
+        self.place_symbol(library[name])
 
     # -- editing ----------------------------------------------------------
 
@@ -435,6 +443,8 @@ class SheetWorkspace(Workspace):
             menu.addAction(window.actions_["select_net"])
             if sheet.selected_symbols():
                 menu.addAction(window.actions_["show_on_pcb"])
+            if len(sheet.selection) == 1 and sheet.selected_symbols():
+                menu.addAction("Edit symbol…", window.own_parts.edit_selected)
             parts: list[Symbol] = [s for s in sheet.selected_symbols() if not s.symbol.power]
             if parts and parts[0].symbol.footprints:
                 sub = menu.addMenu("Footprint")

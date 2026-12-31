@@ -13,7 +13,7 @@ from itertools import combinations
 
 from .checks import CheckResult, Issue, Rule, Severity, judge
 from .geometry import Point
-from .library import builtin_library
+from .library import footprint_library
 from .model import FootprintDef
 from .netlist import Netlist, PinRef, SheetNet, build_netlist
 from .schematic import NoConnect, PinType, Schematic, Symbol
@@ -65,7 +65,7 @@ def run_erc(
     sch: Schematic, netlist: Netlist | None = None, footprints: dict[str, FootprintDef] | None = None
 ) -> CheckResult:
     net = netlist or build_netlist(sch)
-    found = _violations(sch, net, builtin_library() if footprints is None else footprints)
+    found = _violations(sch, net, footprint_library() if footprints is None else footprints)
     return judge(found, RULES, sch.erc.severities, sch.erc.exceptions)
 
 

@@ -19,6 +19,7 @@ from typing import Any
 
 from .. import __version__
 from .checks import Severity
+from .library import builtin_library, own_footprints
 from .model import (
     INFO_ID,
     Board,
@@ -209,6 +210,8 @@ class Project:
     created: str = field(default_factory=lambda: _now())
     #: Editor preferences that travel with the project (grid, units, widths). Not undoable.
     editor: dict[str, Any] = field(default_factory=dict)
+    #: Footprints that the schematic names, that are not on the board yet and that the user drew. They travel along.
+    footprints: dict[str, FootprintDef] = field(default_factory=dict)
 
 
 def _now() -> str:
@@ -247,6 +250,8 @@ def _footprint_out(fp: FootprintDef) -> dict[str, Any]:
 
 def _symbol_out(symbol: SymbolDef) -> dict[str, Any]:
     return {
+        # Only where it was chosen, so that files without own symbols stay as they were.
+        **({} if symbol.show_names is None else {"show_names": symbol.show_names}),
         "name": symbol.name,
         "category": symbol.category,
         "description": symbol.description,
@@ -357,8 +362,17 @@ def _schematic_out(sch: Schematic) -> dict[str, Any]:
     }
 
 
+def _to_bring(project: Project) -> dict[str, FootprintDef]:
+    """Footprints that only the schematic names, and that another computer may not have."""
+    names = {s.footprint for s in project.schematic.symbols if s.footprint}
+    names -= builtin_library().keys() | project.board.footprints.keys()
+    known = project.footprints | own_footprints()
+    return {name: known[name] for name in sorted(names) if name in known}
+
+
 def to_dict(project: Project) -> dict[str, Any]:
     board = project.board
+    brought = _to_bring(project)
     footprints: dict[str, FootprintDef] = {}
     components, traces, vias, nets = [], [], [], []
     for _, obj in sorted(board.objects.items()):
@@ -432,7 +446,10 @@ def to_dict(project: Project) -> dict[str, Any]:
             "vias": vias,
             "zones": [_zone_out(z) for z in sorted(board.zones, key=lambda z: z.id)],
         },
-        "schematic": _schematic_out(project.schematic),
+        "schematic": {
+            **_schematic_out(project.schematic),
+            **({"footprints": {k: _footprint_out(fp) for k, fp in brought.items()}} if brought else {}),
+        },
         "editor": project.editor,
     }
 
@@ -571,6 +588,7 @@ def _symbol_in(key: str, raw: dict[str, Any]) -> SymbolDef:
         tuple(_str(f, what) for f in raw["footprints"]),
         _bool(raw["power"], what),
         _bool(raw["show_pins"], what),
+        _bool(raw["show_names"], what) if "show_names" in raw else None,
     )
 
 
@@ -910,6 +928,7 @@ def _read(raw: dict[str, Any]) -> Project:
         _str(meta["id"], "the project id"),
         _str(meta["created"], "the creation date"),
         editor if isinstance(editor, dict) else {},
+        {key: _footprint_in(key, fp) for key, fp in raw["schematic"].get("footprints", {}).items()},
     )
 
 

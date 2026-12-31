@@ -11,7 +11,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import replace
 
 from .geometry import BBox, Point, bbox_of, bbox_overlap, bbox_union, dist
-from .library import builtin_library
+from .library import footprint_library
 from .model import new_id
 from .netlist import Netlist, PinRef, SheetNet, build_netlist, on_wire
 from .ops import OperationError
@@ -166,7 +166,7 @@ def add_part(
     for pin, _ in wanted:
         if pin not in numbers and sum(p.name.casefold() == pin.casefold() for p in symbol.pins) != 1:
             raise OperationError(f"{symbol.name} has no pin {pin}")
-    if footprint and footprint not in builtin_library():
+    if footprint and footprint not in footprint_library():
         raise OperationError(f"Footprint {footprint} is not in the library")
     anchor = None
     if near:

@@ -22,7 +22,7 @@ from ..core.document import Document, Edit
 from ..core.library import builtin_library
 from ..core.model import SIDES, Board, Component, LabelPlace, Trace, Via, Zone
 from ..core.schematic import Schematic, Symbol
-from ..core.symbols import is_ground, is_supply, symbol_library
+from ..core.symbols import builtin_symbols, is_ground, is_supply
 from .proposals import BUILDS_ON, Step
 
 MOST_RECORDS = 80  # older ones are forgotten, so that it follows a user who changes habits
@@ -158,7 +158,7 @@ def _one_each(found: Iterable[Choice]) -> list[Choice]:
 
 
 def _footprints(edit: Edit, now: dict[str, Any], touched: Collection[str]) -> Iterable[Choice]:
-    symbols, footprints = symbol_library(), builtin_library()
+    symbols, footprints = builtin_symbols(), builtin_library()
     for key, after in edit.after.items():
         before, last = edit.before.get(key), now.get(key)
         if not isinstance(after, Symbol) or not isinstance(last, Symbol) or not after.footprint:
@@ -260,7 +260,7 @@ def _mm(text: str) -> str:
 def _sentence(kind: str, subject: str, value: str) -> str:
     """Raises ValueError for anything that this version does not know."""
     match kind:
-        case "footprint" if subject in symbol_library() and value in builtin_library():
+        case "footprint" if subject in builtin_symbols() and value in builtin_library():
             return f"For the symbol {subject}, use the footprint {value}"
         case "width" if subject in ("ground", "supply", "signal"):
             return f"Draw traces of {subject} nets {_mm(value)} wide, unless the current needs more"

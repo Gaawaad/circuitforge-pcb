@@ -18,7 +18,7 @@ from .model import BoardInfo, Component, Layer, Trace, new_id
 from .project import Project
 from .schematic import GRID, SIM_ID, Schematic, Symbol
 from .simulation import Analysis, Probe, SimSettings
-from .symbols import symbol_library
+from .symbols import builtin_symbols
 from .units import mil, mm
 
 WIDTH, HEIGHT = mil(2000), mil(1400)
@@ -117,7 +117,7 @@ def _draw_schematic(sch: Schematic) -> dict[str, str]:
     def at(x: int, y: int) -> Point:
         return (x * GRID, y * GRID)
 
-    library = symbol_library()
+    library = builtin_symbols()
     ids: dict[str, str] = {}
     for ref, (name, x, y, rotation) in SYMBOLS.items():
         key, changes = sheet_ops.add_symbol(sch, library[name], at(x, y), rotation)

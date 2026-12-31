@@ -75,6 +75,11 @@ class SymbolDef:
     footprints: tuple[str, ...] = ()  # suggested library footprints, best first
     power: bool = False  # names its net after its value and is not a part
     show_pins: bool = True  # draw pin numbers and names
+    show_names: bool | None = None  # draw pin names; None leaves it to the category
+
+    @property
+    def names_shown(self) -> bool:
+        return self.category == "Integrated circuits" if self.show_names is None else self.show_names
 
     @property
     def virtual(self) -> bool:

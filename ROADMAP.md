@@ -274,6 +274,23 @@ Acceptance: what the user does with proposals changes later proposals without be
 | Readable, can be switched off and deleted | Done | `test_it_learns_a_habit_and_uses_it`, `test_nothing_is_forgotten_by_cancel`, `test_without_learning` |
 | How much real models improve by it | Open; needs accounts | |
 
+## Version 3.0: symbol and footprint editors
+
+Acceptance: a user can draw a footprint and a symbol, keep them in a library of their own, use them in the schematic and on the board, change them later, and pass them on.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| From drawing a part to the board, and back to change it | Done | `test_from_drawing_a_part_to_the_board` |
+| Drawing with mouse, keys and typed values | Done | `test_editing_with_mouse_and_keys`, `test_pins_stay_on_the_grid_of_the_schematic`, `test_random_edits_undo_to_the_start` |
+| Common packages from the dimensions of a datasheet, symbols from a list of pins | Done | `test_common_packages`, `test_impossible_dimensions_are_explained`, `test_symbols_from_a_list_of_pins`, `test_new_part_dialogs` |
+| Every built-in part goes through the editor unchanged | Done | `test_every_footprint_survives_the_editor`, `test_every_symbol_survives_the_editor` |
+| Mistakes are named while drawing | Done | `test_problems_of_footprints`, `test_problems_of_symbols` |
+| The library is never lost or overwritten | Done | `test_a_damaged_library_is_reported_and_kept`, `test_two_windows_do_not_overwrite_each_other`, `test_unsaved_drawings_are_not_lost` |
+| Projects do not depend on the library | Done | `test_a_project_brings_its_own_footprints_along`, `test_projects_without_own_parts_are_saved_as_before` |
+| Changed parts reach the open design only after a question | Done | `test_changed_parts_are_brought_to_a_design`, `test_a_changed_symbol_says_which_wires_to_check` |
+| Parts can be passed on | Done | `test_exchanging_parts`, `test_importing_never_replaces_anything` |
+| Parts from KiCad and Altium libraries | Open | |
+
 ## Version 3.1: boards with 4 and more copper layers
 
 Acceptance: a user can give a board inner layers, route on them, use them as planes, check and export the board, and open boards of other programs with their inner copper.
@@ -305,8 +322,9 @@ Acceptance: a user can give a board inner layers, route on them, use them as pla
 | 2.10 | Done: groups of nets whose traces get the same length |
 | 2.10.1 | Done: suitable widths and clean 45° angles for the traces that repairs and routing draw |
 | 2.11 | Done: the assistant learns from what the user keeps, changes, undoes and leaves out |
+| 3.0 | Done: editors for symbols and footprints, with a library of the user's own parts |
 | 3.1 | Done: boards with 2 to 32 copper layers |
-| 3.x | Long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
+| 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.

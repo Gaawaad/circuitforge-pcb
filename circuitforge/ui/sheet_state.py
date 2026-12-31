@@ -10,7 +10,7 @@ from PySide6.QtCore import QObject, QTimer, Signal, SignalInstance
 from ..core.checks import CheckResult
 from ..core.document import Document
 from ..core.erc import run_erc
-from ..core.library import builtin_library
+from ..core.library import footprint_library
 from ..core.model import FootprintDef, IntegrityError
 from ..core.netlist import Netlist, SheetNet, build_netlist
 from ..core.ops import OperationError
@@ -45,7 +45,7 @@ class SheetState(QObject):
 
     def library(self) -> dict[str, FootprintDef]:
         """Every footprint a part can have: those of the PCB and of the library."""
-        return self.placed_footprints() | builtin_library()
+        return self.placed_footprints() | footprint_library()
 
     def open(self, schematic: Schematic) -> None:
         self.doc = Document(schematic)

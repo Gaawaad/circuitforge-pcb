@@ -49,7 +49,7 @@ circuitforge/
     mechanics.py      collisions, board edge, heights
     report.py         check results as HTML and CSV
     schematic.py      symbols, wires, labels and the Schematic
-    symbols.py        built-in symbols
+    symbols.py        built-in symbols, and the own ones that were handed to it
     netlist.py        nets worked out from the drawing
     sheet_ops.py      every schematic operation
     erc.py            electrical rules, severities and accepted exceptions
@@ -70,7 +70,11 @@ circuitforge/
     simulation.py     simulation settings that are saved in the project
     pacing.py         lets the check in the background step aside for the window
     effects.py        what a change does to the results of the rule checks
-    library.py        built-in footprints
+    library.py        built-in footprints, and the own ones that were handed to it
+    user_library.py   the file with the user's own parts
+    part_model.py     a symbol or footprint as objects that can be edited, and its problems
+    part_templates.py packages from dimensions, symbols from a list of pins
+    part_updates.py   brings a changed part to the designs that use it
     project.py        file format, validation, migration, atomic saving
     example.py        the first example project, the 555 blinker
     examples.py       the list of all examples; packaging/make_examples.py makes their files
@@ -130,6 +134,9 @@ circuitforge/
     panels.py         explorer, library, nets, properties, layers, messages
     lengths_panel.py  groups of nets that are to be equally long
     sheet_*.py        the same parts for the schematic
+    own_parts.py      the Library menu: new, edit, save, delete, import and export
+    part_editor.py, part_canvas.py, part_tools.py, part_dialogs.py
+                      the editors for symbols and footprints
     workspace.py      what the window expects from a workspace
     layers_dialog.py  number, order and names of the copper layers
     board_workspace.py, sheet_workspace.py

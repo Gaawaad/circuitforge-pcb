@@ -16,7 +16,7 @@ from ..core.arrange import arrange
 from ..core.autoroute import route_missing
 from ..core.checks import Issue, Severity
 from ..core.effects import Effect, check_board, compare_boards, compare_sheets
-from ..core.library import builtin_library
+from ..core.library import footprint_library
 from ..core.matching import match_group
 from ..core.model import Board, Changes, Component, IntegrityError, Layer, natural_key
 from ..core.ops import OperationError
@@ -372,7 +372,7 @@ def _connect(change: Change, sheet: Schematic) -> Edit:
 
 def _footprint(change: Change, sheet: Schematic) -> Edit:
     folded = (change.value or "").strip().casefold()
-    name = next((n for n in builtin_library() if n.casefold() == folded), None)
+    name = next((n for n in footprint_library() if n.casefold() == folded), None)
     if name is None:
         raise OperationError(f"Footprint {change.value or '(missing)'} is not in the library")
     return Edit({}, sheet_ops.set_footprint(sheet, [sheet_edits.find_part(sheet, change.target).id], name))

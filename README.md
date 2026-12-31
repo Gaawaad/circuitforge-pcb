@@ -18,6 +18,14 @@ The pictures show the example that comes with the program, sample files made for
 
 *The schematic, with the pins of the selected part and the nets they belong to.*
 
+![The footprint editor](docs/screenshot-footprint.png)
+
+*The footprint editor, with a package made from its dimensions.*
+
+![The symbol editor](docs/screenshot-symbol.png)
+
+*The symbol editor. This symbol was drawn from a list of pins.*
+
 ![The example board in 3D](docs/screenshot-3d.png)
 
 *The finished board in 3D.*
@@ -101,6 +109,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Gerber and drill files | Files of any program, also in ZIP and TAR archives: each layer recognised, shown and explained by a click, and compared with the open board ([more](docs/file-formats.md)) |
 | Other files | About 40 programs are recognised by the content of a file, with a hint how to get its design into CircuitForge |
 | Schematic | 43 symbols with search and preview, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
+| Own parts | Editors for symbols and footprints, common packages from their dimensions, symbols from a list of pins, a list of problems while you draw, a library for all projects, import and export |
 | Electrical rules | 19 rules, checked while you draw. Each can be an error, a warning, information or off. Single violations can be accepted with a written reason |
 | Schematic to PCB | Parts and connections appear on the PCB when its tab opens. Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
 | PCB to schematic | References and values changed on the board can be taken back |
@@ -153,7 +162,7 @@ Press **F2** in the application for all shortcuts.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
 - Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals: it makes supplies and ground 0.5 mm wide, going by their names, unless the design rules say otherwise. One run stops after 45 seconds; run it again for the rest.
 - **Match lengths** makes traces equally long, which is not always equally fast: signals travel at a slightly different speed on outer and inner layers. It adds waves but does not move other copper to make room for them. Differential pairs are not supported.
-- The assistant can only add parts from the built-in library. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
+- The assistant can only add parts from the library, your own parts included. It cannot change how serious a rule is, which pad a pin belongs to, or the simulation settings of the project; in a task it simulates with settings of its own.
 - Large designs are shortened to fit the service's limits. The assistant panel says what was left out.
 
 - **Vias go through the whole board.** Blind and buried vias, which end inside it, become normal vias when a board is imported, and the report counts them. Check such a board with the design rules.
@@ -170,7 +179,8 @@ Press **F2** in the application for all shortcuts.
 - Routing refuses traces and vias that would touch another net. It only warns about ones that come too close.
 - A schematic is one A4 sheet. There are no hierarchical sheets, buses, or parts split into several symbols (an LM358 is one symbol with both amplifiers).
 - The electrical rules look at pin types and drawing mistakes. They cannot tell whether a circuit works or whether ratings are sufficient.
-- Symbols cannot be edited or imported. Generic symbols carry no ratings.
+- The names of your own parts go to the assistant along with those of the built-in ones, so that it can use them.
+- Libraries of other programs cannot be imported. A symbol has one drawing; parts split into several symbols are not possible. Generic symbols carry no ratings.
 - Connections are only changed in the schematic. Nets edited on the board for parts that have a symbol are replaced at the next update.
 - The schematic cannot be printed or exported as PDF yet, and there is no free text on the board.
 - Holes are round. There are no slots, blind or buried vias.
@@ -178,7 +188,7 @@ Press **F2** in the application for all shortcuts.
 - Assembly services count part angles in different ways. The placement file offers two conventions and corrections per footprint, but compare it with the service's preview.
 - Built-in 3D bodies are typical sizes for a package. Collision checks are only as good as those sizes, and treat a model file as the box around it.
 - Paths of model files are relative to the project folder when the file lies inside it. After saving the project to another folder, move those files along.
-- Footprints cannot be edited or imported. The built-in ones are generic land patterns, so compare them with your part's datasheet.
+- Pads of your own footprints are round, oval, rectangular or rounded; there are no free shapes, long holes or separate settings for solder paste and mask. An own footprint is shown in 3D with a simple body until you choose a model for it. The built-in footprints are generic land patterns, so compare them with your part's datasheet.
 - Traces that follow a moved part stretch; they are not rerouted and may end up at odd angles.
 - Flipping a part does not move its traces to the other layer.
 - On Windows, the automated tests and a start-up check run on Windows Server in GitHub Actions. Nobody has yet worked with it by hand on a Windows desktop. macOS is untested.
