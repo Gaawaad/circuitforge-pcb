@@ -218,7 +218,7 @@ Acceptance: a user can give the assistant a goal, watch it plan, calculate, simu
 | Corrections remembered, readable, changeable and deletable, and only kept when the user agrees | Done | `test_rules_are_kept_changed_and_deleted`, `test_preferences_go_along`, `test_a_preview_that_was_refused_is_known` |
 | How well real models work through tasks | Open; needs accounts | |
 
-## Version 2.8: example circuits (this version)
+## Version 2.8: example circuits
 
 Acceptance: a user can look at common circuits before opening one, and every example passes both rule checks and does what its text says.
 
@@ -228,6 +228,20 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | Simulations that agree with the expected voltages, frequencies and gains | Done, except for the Arduino-compatible board, which has none | `test_the_supply_gives_its_voltages`, `test_the_flasher_changes_sides`, `test_the_night_light_waits_for_the_dark`, `test_the_motor_gets_pulses`, `test_the_chaser_goes_on_one_by_one`, `test_gains_and_corner_frequencies`, `test_the_shifter_reaches_both_levels` |
 | A window that shows each example before it is opened | Done | `test_an_example_is_chosen_in_the_window` |
 | The boards built and measured | Open | |
+
+## Version 2.10: traces of equal length (this version)
+
+Asked for by the user on 2026-12-31: "add an option to group the traces when connected on pcb the length of the group be the same".
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Nets in groups, from selected traces or a list | Done | `test_from_selected_traces_to_equal_lengths`, `test_groups_are_edited_saved_and_deleted` |
+| Length from pad to pad, through vias, without branches | Done | `test_length_runs_from_pad_to_pad_without_branches_and_through_vias`, `test_what_is_not_routed_has_no_length` |
+| Equal lengths by waves, within the design rules | Done | `test_traces_get_the_same_length_and_no_rule_is_broken`, `test_waves_keep_away_from_other_copper_and_the_edge` |
+| What does not fit is said | Done | `test_too_little_room_is_said` |
+| Waves can be replaced and taken out | Done | `test_a_chosen_length_and_matching_once_more`, `test_ways_around_something_are_not_taken_for_waves` |
+| A design rule with a repair, and an action for the assistant | Done | `test_fix_all_matches_lengths`, `test_the_assistant_can_match_lengths` |
+| Differential pairs, and equal delay instead of equal length | Open | |
 
 ## Later versions
 
@@ -241,6 +255,7 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | 2.6 | Done: circuits from documents, pictures and notes |
 | 2.7 | Done: the assistant as an agent, which works through a task in several steps and remembers corrections |
 | 2.8 | Done: ten more example circuits and a window to choose one |
+| 2.10 | Done: groups of nets whose traces get the same length |
 | 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
