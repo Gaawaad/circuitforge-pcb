@@ -154,6 +154,8 @@ For a task that takes more than one answer, type the goal and choose **Work on i
 
 Write "Remember: use 0805 resistors" to have a rule followed from then on. When you correct the assistant, it may suggest such a rule itself. **Assistant > What the assistant remembers** shows all of them, to change or delete.
 
+The assistant also learns from what you do with its proposals. When you correct the same thing twice after applying a proposal, for example the footprint of resistors, it keeps to your choice from then on, in all projects. It also learns which kinds of changes you seldom keep. The same window shows what it learned and why. Remove a tick to stop using an entry, or choose **Forget selected** to delete it.
+
 **Explain** in the Messages panel tells you what a problem means, also without a service.
 
 The assistant can be wrong. The rule checks are exact; its opinions are not.

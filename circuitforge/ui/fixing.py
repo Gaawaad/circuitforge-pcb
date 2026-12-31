@@ -18,6 +18,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from ..ai.answers import Change
+from ..ai.experience import Trial
 from ..ai.proposals import Cache, Plan, from_repairs, plan
 from ..core.checks import Issue, Severity
 from ..core.drc_rules import RULES as BOARD_RULES
@@ -42,6 +43,7 @@ ROUTED = "These traces were found. Nothing has been changed yet."
 TIDIED = "These traces can be drawn better. Nothing has been changed yet."
 #: What each of them is called in the Edit menu.
 LABELS = {REPAIRS: "Repair", ARRANGED: "Arrange parts", ROUTED: "Route", TIDIED: "Tidy traces"}
+AI_LABEL = "Apply AI proposal"
 #: A result that is there after this many seconds is shown at once. Later the user may be
 #: busy with something else, so the bar offers it instead of a window that opens by itself.
 QUICK = 1.0
@@ -61,6 +63,7 @@ class Outcome:
     steps: list[str] = field(default_factory=list)  # what was done
     declined: list[str] = field(default_factory=list)  # possible changes that the user did not want
     solved: int = 0  # how many of the reported problems are gone
+    trial: Trial | None = None  # what the user saw and chose, once there was a preview
 
 
 Finish = Callable[[Outcome], None]
@@ -82,6 +85,7 @@ class _Task:
     lost: int = 0  # repairs that no longer fit
     stopped: bool = False
     began: float = field(default_factory=time.monotonic)
+    trial: Trial | None = None  # of a preview that was closed without a decision
     progress: Progress | None = None  # the latest news, written by the thread that works
 
 
@@ -207,7 +211,8 @@ class Fixer:
     def discard(self) -> None:
         if (task := self._task) and not self._job:
             found = len(task.repairs.done) if task.repairs else 0
-            self._end(task, Outcome(None, found, task.repairs.left if task.repairs else []))
+            left = task.repairs.left if task.repairs else []
+            self._end(task, Outcome(None, found, left, trial=task.trial))
 
     def _panels(self) -> list:
         return [w.messages for w in getattr(self.window, "workspaces", {}).values()]
@@ -393,20 +398,26 @@ class Fixer:
         )
         usable = sum(not s.problem for s in result.steps)
         accepted = dialog.exec() == QDialog.DialogCode.Accepted and not dialog.plan.empty
+        task.trial = Trial(dialog.decisions(accepted))
         dialog.deleteLater()
         if task is not self._task:
             return
         if not accepted:
             if at_once:
-                self._end(task, Outcome(None, usable, left))
+                self._end(task, Outcome(None, usable, left, trial=task.trial))
             else:  # it took long to find, so it is not thrown away by closing a window
                 self._wait_for_user(task)
             return
         chosen = dialog.plan
-        label = LABELS.get(task.intro or "", "Apply AI proposal")
+        label = LABELS.get(task.intro or "", AI_LABEL)
+        made = task.trial.made
         done = bool(chosen.sheet) and state.sheet.run(label, chosen.sheet)
-        if chosen.board:
-            done = state.run(label, chosen.board) or done
+        if done and state.sheet.doc.last:
+            made.append((state.sheet.doc, state.sheet.doc.last))
+        if chosen.board and state.run(label, chosen.board):
+            done = True
+            if state.doc.last:
+                made.append((state.doc, state.doc.last))
         if not done:
             self._end(task, Outcome(0, usable, left, "The changes could not be applied."))
             return
@@ -424,6 +435,7 @@ class Fixer:
                 steps=dialog.chosen_steps,
                 declined=dialog.declined_steps,
                 solved=len(solved),
+                trial=task.trial,
             ),
         )
 

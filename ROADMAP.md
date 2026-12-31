@@ -218,7 +218,7 @@ Acceptance: a user can give the assistant a goal, watch it plan, calculate, simu
 | Corrections remembered, readable, changeable and deletable, and only kept when the user agrees | Done | `test_rules_are_kept_changed_and_deleted`, `test_preferences_go_along`, `test_a_preview_that_was_refused_is_known` |
 | How well real models work through tasks | Open; needs accounts | |
 
-## Version 2.8: example circuits (this version)
+## Version 2.8: example circuits
 
 Acceptance: a user can look at common circuits before opening one, and every example passes both rule checks and does what its text says.
 
@@ -228,6 +228,21 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | Simulations that agree with the expected voltages, frequencies and gains | Done, except for the Arduino-compatible board, which has none | `test_the_supply_gives_its_voltages`, `test_the_flasher_changes_sides`, `test_the_night_light_waits_for_the_dark`, `test_the_motor_gets_pulses`, `test_the_chaser_goes_on_one_by_one`, `test_gains_and_corner_frequencies`, `test_the_shifter_reaches_both_levels` |
 | A window that shows each example before it is opened | Done | `test_an_example_is_chosen_in_the_window` |
 | The boards built and measured | Open | |
+
+## Version 2.11: the assistant that learns (this version)
+
+> i want the AI part works as an agent learn and improved
+
+Acceptance: what the user does with proposals changes later proposals without being told, and the user can see, switch off and delete everything that was learned.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Applied, left out, undone and corrected proposals are told apart | Done | `test_a_footprint_that_is_corrected`, `test_trace_widths_and_what_was_left_out`, `test_undone_and_refused_proposals_count` |
+| Repeated corrections become a habit that goes along with questions and tasks, also in other projects | Done | `test_it_learns_a_habit_and_uses_it`, `test_a_habit_needs_two_decisions_and_follows_changes` |
+| Unwanted kinds of changes and repeated mistakes are learned | Done | `test_kinds_of_changes_that_are_seldom_kept`, `test_mistakes_of_the_model_are_told` |
+| Nothing learned names a part, net or project, and only sentences of the program are sent | Done | `test_mistakes_name_nothing_of_the_design`, `test_nothing_unknown_is_told` |
+| Readable, can be switched off and deleted | Done | `test_it_learns_a_habit_and_uses_it`, `test_nothing_is_forgotten_by_cancel`, `test_without_learning` |
+| How much real models improve by it | Open; needs accounts | |
 
 ## Later versions
 
@@ -241,6 +256,7 @@ Acceptance: a user can look at common circuits before opening one, and every exa
 | 2.6 | Done: circuits from documents, pictures and notes |
 | 2.7 | Done: the assistant as an agent, which works through a task in several steps and remembers corrections |
 | 2.8 | Done: ten more example circuits and a window to choose one |
+| 2.11 | Done: the assistant learns from what the user keeps, changes, undoes and leaves out |
 | 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
