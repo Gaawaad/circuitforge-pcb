@@ -573,6 +573,7 @@ def test_every_tool_and_menu_action_runs(ui, monkeypatch):
     ui.w.pcb.use_tool("select")
     for name, action in ui.w.actions_.items():
         if name not in skip:
+            ui.w.show_workspace("pcb")  # some actions belong to the schematic and show it
             ui.state.select([ui.board.components[0].id] if ui.board.components else [])
             action.trigger()
             ui.settle()

@@ -234,6 +234,15 @@ class AssistantPanel(QWidget):
         elif not self._job:
             self._ask(Task.LAYOUT, "Review the PCB layout.", Scope.BOARD)
 
+    def explain_simulation(self, report: str) -> None:
+        """The numbers come from the simulator. The service only explains them."""
+        if not self._job:
+            question = (
+                "Explain these simulation results in the context of the schematic, and say which part values could be "
+                "changed and why. Use only the numbers given here, and do not invent others.\n\n" + report
+            )
+            self._ask(Task.CHAT, question, Scope.SCHEMATIC)
+
     def _scope(self) -> Scope:
         value = self.scope.value
         return value if isinstance(value, Scope) else Scope.AUTO

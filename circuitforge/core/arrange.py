@@ -151,9 +151,9 @@ def arrange(
 def _settle_names(board: Board, sheet: Schematic | None, ids: Collection[str]) -> None:
     """Print the names of moved parts somewhere else where they came too close to something."""
     for issue in check_board(board).result.issues:
-        if issue.code.startswith("silk") and set(ids) & set(issue.objects):
-            if found := repair(issue, board, sheet or Schematic(), 3):
-                board.apply(found.board)
+        mine = issue.code.startswith("silk") and set(ids) & set(issue.objects)
+        if mine and (found := repair(issue, board, sheet or Schematic(), 3)):
+            board.apply(found.board)
 
 
 def difference(old: Board, new: Board) -> Changes:
@@ -209,7 +209,9 @@ class _Table:
                 pads = place_pads(origin)
                 reach = [p.shape.bbox for p in pads]
                 yard = bbox_of(origin.courtyard())
-                boxes.append(bbox_of([*((b[0], b[1]) for b in reach), *((b[2], b[3]) for b in reach), yard[:2], yard[2:]]))
+                boxes.append(
+                    bbox_of([*((b[0], b[1]) for b in reach), *((b[2], b[3]) for b in reach), yard[:2], yard[2:]])
+                )
                 by_number: dict[str, list[Point]] = defaultdict(list)
                 for p in pads:
                     by_number[p.number].append(p.center)
@@ -306,7 +308,9 @@ class _Table:
             if where is side or through or self.through[i]:
                 total += _overlap(box, other, GAP)
         x0, y0, x1, y1 = self.area
-        total += 2 * sum(max(0, d) for d in (x0 + GAP - box[0], y0 + GAP - box[1], box[2] + GAP - x1, box[3] + GAP - y1))
+        total += 2 * sum(
+            max(0, d) for d in (x0 + GAP - box[0], y0 + GAP - box[1], box[2] + GAP - x1, box[3] + GAP - y1)
+        )
         if not self.square:
             corners = ((box[0], box[1]), (box[0], box[3]), (box[2], box[1]), (box[2], box[3]))
             total += sum(mm(5) for p in corners if not point_in_polygon(p, self.edge))

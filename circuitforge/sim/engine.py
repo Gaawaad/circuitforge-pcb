@@ -95,7 +95,12 @@ class Run:
 
 
 def run_engine(
-    engine: Path, deck: str, stop: threading.Event | None = None, limit: float = 120.0, pspice: bool = False, moving: bool = False
+    engine: Path,
+    deck: str,
+    stop: threading.Event | None = None,
+    limit: float = 120.0,
+    pspice: bool = False,
+    moving: bool = False,
 ) -> Run:
     """Calculate one circuit, which is ``moving`` when it is calculated over time. ``pspice`` accepts the dialect that most makers of parts use for their models."""
     started = time.monotonic()
@@ -104,7 +109,8 @@ def run_engine(
         (folder / "circuit.cir").write_text(deck, encoding="ascii", errors="replace", newline="\n")
         # Taking the place of the user's own start file keeps results the same on every computer.
         (folder / ".spiceinit").write_text(
-            ("set ngbehavior=ps\n" if pspice else "") + "unset filetype\nset filetype=binary\n"
+            ("set ngbehavior=ps\n" if pspice else "")
+            + "unset filetype\nset filetype=binary\n"
             # Without this, a snapshot of a circuit that is still moving could pass for a steady state.
             + ("" if moving else "optran 1 1 1 0 0 0\n"),
             encoding="ascii",
@@ -144,7 +150,8 @@ def run_engine(
             raise Stopped("Stopped")
         if reason == "time":
             raise SimulationError(
-                f"The calculation was ended after {limit:.0f} seconds. Use a shorter duration or a longer time step", text
+                f"The calculation was ended after {limit:.0f} seconds. Use a shorter duration or a longer time step",
+                text,
             )
         if reason == "size":
             raise SimulationError("The result became too large. Use a shorter duration or a longer time step", text)

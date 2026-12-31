@@ -12,10 +12,10 @@ from pathlib import Path
 
 from ..core.netlist import Netlist, build_netlist
 from ..core.schematic import Schematic, Symbol
+from ..core.simulation import Analysis, Probe, SimSettings
 from .deck import Deck, PinKey, build_deck, sweepable
 from .engine import SimulationError, run_engine
 from .models import kind_of
-from ..core.simulation import Analysis, Probe, SimSettings
 
 
 @dataclass(slots=True)
@@ -104,6 +104,10 @@ def _frequency(xs: array, ys: array, low: float, high: float) -> float | None:
     """From rising crossings of the middle, when they are regular."""
     if high - low <= 1e-9 + 1e-3 * max(abs(low), abs(high)):
         return None
+    half = ys[bisect_left(xs, (xs[0] + xs[-1]) / 2) :]  # the start can reach further than what follows
+    low, high = min(half), max(half)
+    if high - low <= 1e-9 + 1e-3 * max(abs(low), abs(high)):
+        return None
     middle, upper, lower = (low + high) / 2, low + 0.6 * (high - low), low + 0.4 * (high - low)
     crossings: list[float] = []
     ready, before = False, 0.0
@@ -117,7 +121,7 @@ def _frequency(xs: array, ys: array, low: float, high: float) -> float | None:
             crossings.append(before)
             ready = False
     gaps = [b - a for a, b in zip(crossings, crossings[1:], strict=False)]
-    gaps = gaps[1:] if len(gaps) > 2 else gaps  # the start is often different
+    gaps = gaps[len(gaps) // 2 :] if len(gaps) > 2 else gaps  # the start is often different
     if not gaps:
         return None
     mean = sum(gaps) / len(gaps)
@@ -313,7 +317,9 @@ def explain(log: str, deck: Deck, otherwise: str) -> str:
     """What the messages of ngspice mean for the circuit, with the names of the design."""
     text = next((said for pattern, said in _REASONS if re.search(pattern, log, re.IGNORECASE)), otherwise)
     names = []
-    for word in re.findall(r"\b(?:vm|vs|[rcldqmjbvixfh])?(p\d+)(?:x\d+|[a-z])?\b|\b(n\d+)\b", _blamed(log), re.IGNORECASE):
+    for word in re.findall(
+        r"\b(?:vm|vs|[rcldqmjbvixfh])?(p\d+)(?:x\d+|[a-z])?\b|\b(n\d+)\b", _blamed(log), re.IGNORECASE
+    ):
         part, node = word[0].lower(), word[1].lower()
         name = deck.part_of.get(part) if part else deck.net_of.get(node)
         if name and name not in names:

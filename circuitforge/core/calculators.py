@@ -23,7 +23,7 @@ MIL = 25.4e-6
 OUNCE = 34.8e-6  # thickness of 1 oz/ft² of copper
 
 E12 = (1.0, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2)
-E24 = (1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.4, 2.7, 3.0)
+E24: tuple[float, ...] = (1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0, 2.2, 2.4, 2.7, 3.0)
 E24 += (3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6, 6.2, 6.8, 7.5, 8.2, 9.1)
 E96 = tuple(round(10 ** (k / 96), 2) for k in range(96))
 SERIES: dict[str, tuple[float, ...]] = {"E12 (10 %)": E12, "E24 (5 %)": E24, "E96 (1 %)": E96}
@@ -179,7 +179,12 @@ def _power(v: Values) -> list[Row]:
     return [
         Row("Power turned into heat", fmt(power, "W"), power, True),
         Row("Junction temperature", f"{junction:.0f} °C", junction, True, junction > v["limit"]),
-        Row("Margin to the limit", f"{v['limit'] - junction:.0f} K", v["limit"] - junction, warning=junction > v["limit"]),
+        Row(
+            "Margin to the limit",
+            f"{v['limit'] - junction:.0f} K",
+            v["limit"] - junction,
+            warning=junction > v["limit"],
+        ),
         Row("Most power without more cooling", fmt(most, "W"), most),
         Row(
             "Thermal resistance needed",
@@ -230,7 +235,9 @@ def divider_pairs(
                 continue
             both = lower * load / (lower + load) if load else lower
             found.append((upper, lower, supply * both / (upper + both)))
-    return sorted(set(found), key=lambda p: (round(abs(p[2] - output) / output, 5), abs(math.log((p[0] + p[1]) / total))))
+    return sorted(
+        set(found), key=lambda p: (round(abs(p[2] - output) / output, 5), abs(math.log((p[0] + p[1]) / total)))
+    )
 
 
 def _divider(v: Values) -> list[Row]:
@@ -248,7 +255,9 @@ def _divider(v: Values) -> list[Row]:
         Row("Lower resistor", fmt(lower, "Ω"), lower, True),
         Row("Output", f"{fmt(output, 'V', 4)} ({error:+.2f} %)", output),
         Row("Current from the input", fmt(current, "A"), current),
-        Row("Power in the upper one", fmt((v["supply"] - output) ** 2 / upper, "W"), (v["supply"] - output) ** 2 / upper),
+        Row(
+            "Power in the upper one", fmt((v["supply"] - output) ** 2 / upper, "W"), (v["supply"] - output) ** 2 / upper
+        ),
         Row("Power in the lower one", fmt(output**2 / lower, "W"), output**2 / lower),
         Row("Source resistance", fmt(upper * lower / (upper + lower), "Ω"), upper * lower / (upper + lower)),
     ]
@@ -270,7 +279,12 @@ def _led(v: Values) -> list[Row]:
         Row("Calculated", fmt(exact, "Ω", 4), exact),
         Row("LED current", fmt(current, "A"), current),
         Row("Power in the resistor", fmt(power, "W"), power),
-        Row("Rating to choose", f"{fmt(rating, 'W')} or more" if rating else "more than 5 W", rating or 0.0, warning=not rating),
+        Row(
+            "Rating to choose",
+            f"{fmt(rating, 'W')} or more" if rating else "more than 5 W",
+            rating or 0.0,
+            warning=not rating,
+        ),
         Row("Power in each LED", fmt(current * v["forward"], "W"), current * v["forward"]),
     ]
     if v["supply"] - forward < 0.15 * v["supply"]:
@@ -335,7 +349,12 @@ _THICKNESS = Field(
     "Copper thickness",
     "",
     "1",
-    choices=(("18 µm (½ oz)", OUNCE / 2), ("35 µm (1 oz)", OUNCE), ("70 µm (2 oz)", 2 * OUNCE), ("105 µm (3 oz)", 3 * OUNCE)),
+    choices=(
+        ("18 µm (½ oz)", OUNCE / 2),
+        ("35 µm (1 oz)", OUNCE),
+        ("70 µm (2 oz)", 2 * OUNCE),
+        ("105 µm (3 oz)", 3 * OUNCE),
+    ),
 )
 _RISE = Field("rise", "Temperature rise", "K", "10", "How much warmer than its surroundings the copper may get")
 _AMBIENT = Field("ambient", "Ambient temperature", "°C", "25", "Around the board, inside its case")
@@ -398,7 +417,9 @@ CALCULATORS: tuple[Calculator, ...] = (
             _AMBIENT,
         ),
         _via,
-        "Cross-section = π · (hole + plating) · plating. " + _IPC + " Several vias are assumed to share the current equally.",
+        "Cross-section = π · (hole + plating) · plating. "
+        + _IPC
+        + " Several vias are assumed to share the current equally.",
         (
             "IPC-2221 was not measured on vias. Using it with the constant for inner layers is a common and careful estimate.",
             "The first vias on the way take more than their share. Leave some margin.",
@@ -429,7 +450,9 @@ CALCULATORS: tuple[Calculator, ...] = (
         (
             Field("supply", "Input voltage", "V", "12"),
             Field("output", "Wanted output", "V", "3.3"),
-            Field("total", "Total resistance, about", "Ω", "20k", "Both together. More saves current, less is steadier"),
+            Field(
+                "total", "Total resistance, about", "Ω", "20k", "Both together. More saves current, less is steadier"
+            ),
             Field("load", "Load resistance", "Ω", "0", "0 when nothing draws current from the output", zero=True),
             _SERIES,
         ),
@@ -446,7 +469,13 @@ CALCULATORS: tuple[Calculator, ...] = (
         "The resistor in series with one or more LEDs.",
         (
             Field("supply", "Supply voltage", "V", "5"),
-            Field("forward", "Forward voltage of one LED", "V", "2", "From the datasheet. Red is about 2 V, blue and white 3 V"),
+            Field(
+                "forward",
+                "Forward voltage of one LED",
+                "V",
+                "2",
+                "From the datasheet. Red is about 2 V, blue and white 3 V",
+            ),
             Field("current", "Wanted current", "A", "10m"),
             Field("count", "LEDs in series", "", "1"),
             _SERIES,
@@ -485,7 +514,13 @@ CALCULATORS: tuple[Calculator, ...] = (
             Field("dip", "Allowed dip", "V", "50m"),
             Field("edge", "Rise time of the current", "s", "5n"),
             Field("capacitor", "Capacitor size", "F", "100n"),
-            Field("inductance", "Inductance of its connection", "H", "1.5n", "About 1 nH for the part and 1 nH for each millimetre of loop"),
+            Field(
+                "inductance",
+                "Inductance of its connection",
+                "H",
+                "1.5n",
+                "About 1 nH for the part and 1 nH for each millimetre of loop",
+            ),
         ),
         _decoupling,
         "C = I · t / dip. Dip from the inductance = L · I / rise time. Resonance = 1 / (2 · π · √(L · C)).",

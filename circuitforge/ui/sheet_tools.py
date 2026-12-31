@@ -11,7 +11,7 @@ from ..core import sheet_ops
 from ..core.geometry import Point
 from ..core.netlist import on_wire
 from ..core.ops import OperationError
-from ..core.schematic import Label, Schematic, SymbolDef, Wire
+from ..core.schematic import GRID, Label, Schematic, SymbolDef, Wire
 from .sheet_render import pin_direction
 from .tools import SelectTool, Tool
 
@@ -319,3 +319,15 @@ class NoConnectTool(_MarkTool):
 
     def _change(self, at: Point) -> sheet_ops.SheetChanges:
         return sheet_ops.toggle_no_connect(self.sheet.design, at)
+
+
+class ProbeTool(SheetTool):
+    name = "probe"
+    hint = "Click a wire or pin for its voltage, or a part for its current. Click again to remove the probe. Esc stops."
+
+    def press(self, e: ToolEvent) -> None:
+        if not self.canvas.probe_clicked(e.raw, max(self.canvas.view.nm(6), GRID / 2)):
+            self.sheet.message.emit("Nothing to measure here. Click a wire, a pin or a part", True)
+
+    def double_click(self, e: ToolEvent) -> None:
+        pass

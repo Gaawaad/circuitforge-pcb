@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPoint
-from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPixmap
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen, QPixmap
 from PySide6.QtWidgets import QInputDialog
 
 from ..core.checks import Issue, Severity
@@ -35,6 +35,9 @@ class SheetCanvas(BaseCanvas):
         self.renderer = renderer
         self.sheet = state.sheet
         self.marked: Issue | None = None  # the rule violation being looked at
+        self.probe_marks: list[tuple[Point, QColor, str]] = []
+        #: set by the simulation panel: a click at a point, with how far it may miss
+        self.probe_clicked: Callable[[Point, float], bool] = lambda _p, _reach: False
         self.ask_text: Callable[[str, str, str], str | None] = self._ask_text
         super().__init__(state, state.sheet, renderer.palette)
         self.setAccessibleName("Schematic canvas")
@@ -46,6 +49,11 @@ class SheetCanvas(BaseCanvas):
     def _ask_text(self, title: str, question: str, text: str = "") -> str | None:
         answer, ok = QInputDialog.getText(self, title, question, text=text)
         return answer if ok else None
+
+    def set_probe_marks(self, marks: list[tuple[Point, QColor, str]]) -> None:
+        if marks != self.probe_marks:
+            self.probe_marks = marks
+            self.update()
 
     def reset(self) -> None:
         self.marked = None
@@ -205,8 +213,25 @@ class SheetCanvas(BaseCanvas):
         self.renderer.draw_selection(p, self.view, sheet.design, [o for o in chosen if o is not None])
         if not preview:
             self._paint_issues(p)
+        self._paint_probes(p)
         self.tool.paint(p)
         p.end()
+
+    def _paint_probes(self, p: QPainter) -> None:
+        """Flags in the colours of the curves."""
+        font = p.font()
+        font.setBold(True)
+        p.setFont(font)
+        for at, color, text in self.probe_marks:
+            foot = self.view.to_screen(at)
+            head = QPointF(foot.x() + 12, foot.y() - 16)
+            p.setPen(QPen(color, 2))
+            p.drawLine(foot, head)
+            p.setBrush(color)
+            p.drawEllipse(foot, 3, 3)
+            p.drawEllipse(head, 8, 8)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(QRectF(head.x() - 8, head.y() - 8, 16, 16), Qt.AlignmentFlag.AlignCenter, text)
 
     def _paint_issues(self, p: QPainter) -> None:
         size = max(3.5, min(6.0, self.view.pixels(GRID) * 0.7))

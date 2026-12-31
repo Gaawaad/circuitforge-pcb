@@ -15,9 +15,9 @@ from ..core.netlist import Netlist, SheetNet, build_netlist
 from ..core.quantity import format_quantity, parse_quantity
 from ..core.schematic import PinType, Schematic, Symbol
 from ..core.sheet_edits import GROUNDS
+from ..core.simulation import Analysis, SimSettings
 from .library import Library, ModelError, read_library
 from .models import NoModel, Use, kind_of, model_for
-from ..core.simulation import Analysis, SimSettings
 
 MOST_POINTS = 200_000
 LEAK = 1e12  # ohms from every net to ground, so that no net floats
@@ -202,7 +202,9 @@ def _supplies(deck: Deck, netlist: Netlist, settings: SimSettings, names: dict[i
     for number, supply in enumerate(deck.supplies, 1):
         net = next(n for n in netlist.nets if n.name == supply.net)
         if supply.volts is None:
-            deck.problems.append(Problem(f"How many volts does {supply.net} have? Enter it under Supplies", net=supply.net))
+            deck.problems.append(
+                Problem(f"How many volts does {supply.net} have? Enter it under Supplies", net=supply.net)
+            )
             continue
         volts = float(supply.volts)
         ramp = settings.power_on and settings.analysis is Analysis.TRAN
@@ -239,9 +241,11 @@ def _analysis(deck: Deck, parts: list[Symbol], settings: SimSettings) -> tuple[s
     if settings.analysis is Analysis.TRAN:
         if not 1e-12 <= settings.duration <= 1e6:
             return refuse("The duration must be between 1 ps and 1,000,000 s")
-        step = settings.step or settings.duration / 1000
+        step = settings.step or settings.duration / 4000
         if settings.duration / step > MOST_POINTS:
-            return refuse(f"The time step is too short for this duration. Use {format_quantity(settings.duration / MOST_POINTS, 's')} or more")
+            return refuse(
+                f"The time step is too short for this duration. Use {format_quantity(settings.duration / MOST_POINTS, 's')} or more"
+            )
         return f".tran {step!r} {settings.duration!r} 0 {step!r}", ""
     options = sweepable(deck, parts)
     chosen = settings.source if settings.source in options else next(iter(options), "")

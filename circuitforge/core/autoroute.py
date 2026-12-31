@@ -74,7 +74,9 @@ def route_again(board: Board, old: Board, nets: Collection[str], seconds: float,
     stop = time.monotonic() + seconds
     widths = {n: usual_width(old, n) for n in nets if any(t.net == n for t in old.traces)}
     strict = Board(dict(board.objects))
-    strict.apply({n.id: replace(n, limits=replace(n.limits, trace_width=widths[n.id])) for n in board.nets if n.id in widths})
+    strict.apply(
+        {n.id: replace(n, limits=replace(n.limits, trace_width=widths[n.id])) for n in board.nets if n.id in widths}
+    )
     result = route_missing(strict, nets, seconds * (0.7 if narrower else 1.0))
     if not result.failed or not narrower:
         return result

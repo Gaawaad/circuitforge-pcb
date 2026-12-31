@@ -59,7 +59,13 @@ def supply_pins(sheet: Schematic, board: Board | None = None) -> list[SupplyPin]
                 other = next(p for p in cap.symbol.pins if p.number != ref.pin.number)
                 far = netlist.by_pin.get((cap.id, other.number))
                 if far is not None and is_ground(far):
-                    gap = _gap(board, placed.get(part.id), part.pad_for(pin.number), placed.get(cap.id), cap.pad_for(ref.pin.number))
+                    gap = _gap(
+                        board,
+                        placed.get(part.id),
+                        part.pad_for(pin.number),
+                        placed.get(cap.id),
+                        cap.pad_for(ref.pin.number),
+                    )
                     caps.append((cap.ref, cap.value, gap))
             caps.sort(key=lambda c: (c[2] is None, c[2] or 0, natural_key(c[0])))
             found.append(SupplyPin(part.ref, pin.number, net.name, tuple(caps), part.id))

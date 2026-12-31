@@ -23,7 +23,7 @@ _UNITS = {
     "ohm": "Ω",
     "ohms": "Ω",
     "Ω": "Ω",
-    "Ω": "Ω",
+    "\u2126": "Ω",  # the sign for ohms, which looks the same
     "R": "Ω",
     "E": "Ω",
     "F": "F",
@@ -42,7 +42,9 @@ _VALUE = re.compile(
         \s*(?P<rest>.*)$""",
     re.VERBOSE,
 )
-_REST = re.compile(r"^(?P<prefix>[Mm][Ee][Gg]|[fpnuµμmkKMG]?)(?P<unit>ohms?|Ω|Ω|R|E|F|H|V|A|W|Hz|HZ|hz|s|°C)?(?P<after>\d*)")
+_REST = re.compile(
+    r"^(?P<prefix>[Mm][Ee][Gg]|[fpnuµμmkKMG]?)(?P<unit>ohms?|Ω|\u2126|R|E|F|H|V|A|W|Hz|HZ|hz|s|°C)?(?P<after>\d*)"
+)
 
 
 def parse_quantity(text: str, unit: str = "") -> float:
@@ -69,7 +71,7 @@ def parse_quantity(text: str, unit: str = "") -> float:
     if unit and kind and kind != unit:
         raise ValueError(f"“{text.strip()}” is not in {unit}")
     factor = 1e6 if len(prefix) == 3 else PREFIXES.get(prefix, 1.0)
-    value = float(f"{digits}.{fraction or 0}") * factor * 10.0 ** int(match["exp"] or 0)
+    value = float(f"{digits}.{fraction or 0}e{match['exp'] or 0}") * factor
     if not math.isfinite(value):
         raise ValueError(f"“{text.strip()}” is too large")
     return -value if match["sign"] == "-" else value

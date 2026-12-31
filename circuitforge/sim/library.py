@@ -82,7 +82,9 @@ def read_library(text: str) -> Library:
             raise ModelError(f"Line {number} refers to a file or a program, which is not allowed")
         if first.startswith("."):
             if first not in _COMMANDS:
-                raise ModelError(f"Line {number}: {words[0]} is not allowed in a model. Paste only .model and .subckt parts")
+                raise ModelError(
+                    f"Line {number}: {words[0]} is not allowed in a model. Paste only .model and .subckt parts"
+                )
             if first == ".END":
                 continue
             if first == ".MODEL":

@@ -13,10 +13,10 @@ from .ops import OperationError, next_reference
 from .rules import AcceptedIssue
 from .schematic import (
     GRID,
+    SETTINGS,
     Junction,
     Label,
     NoConnect,
-    SETTINGS,
     Schematic,
     SheetObject,
     Symbol,

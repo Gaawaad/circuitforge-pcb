@@ -90,7 +90,15 @@ _ROLES: dict[str, tuple[tuple[str, ...], ...]] = {
     "npn": (("C",), ("B",), ("E",)),
     "nmos": (("D",), ("G",), ("S",)),
 }
-_SAME = {"pnp": "npn", "pmos": "nmos", "njf": "nmos", "pjf": "nmos", "led": "diode", "zener": "diode", "schottky": "diode"}
+_SAME = {
+    "pnp": "npn",
+    "pmos": "nmos",
+    "njf": "nmos",
+    "pjf": "nmos",
+    "led": "diode",
+    "zener": "diode",
+    "schottky": "diode",
+}
 
 
 def _roles(symbol: SymbolDef, kind: str) -> tuple[str, ...]:
@@ -144,12 +152,11 @@ Rq want q 1k
 Cq q 0 100p
 Bn nq 0 V = 1 - V(q)
 S1 vcc a q 0 cf_sw
-D1 a b cf_drop
-D2 b out cf_drop
+D1 a out cf_drop
 S2 out gnd nq 0 cf_sw
 S3 disch gnd nq 0 cf_sw
 .model cf_sw SW(VT=0.5 VH=0.2 RON=10 ROFF=100MEG)
-.model cf_drop D(IS=1e-14 N=1)
+.model cf_drop D(IS=1e-14 N=2 CJO=5p)
 .ends"""
 OPAMP = """.subckt cf_opamp p n out vp vn
 Ri p n 2MEG
@@ -197,7 +204,7 @@ def _passive(part: Symbol, kind: str) -> Use:
     if value == 0:
         value, note = 1e-3, f"{part.ref} is calculated with 1 mΩ instead of zero"
     return Use(
-        f"{ {'r': 'Resistor', 'c': 'Capacitor', 'l': 'Inductor'}[kind]} {format_quantity(value, unit)}",
+        f"{ {'r': 'Resistor', 'c': 'Capacitor', 'l': 'Inductor'}[kind] } {format_quantity(value, unit)}",
         lambda name, node: [f"{kind.upper()}{name} {node[a]} {node[b]} {value!r}"],
         note,
     )
@@ -368,9 +375,7 @@ def _source(part: Symbol, kind: str) -> Use:
     letter = "V" if kind == "vsource" else "I"
     # A current source drives its current out of the + pin, while SPICE counts it through the source.
     first, second = (a, b) if letter == "V" else (b, a)
-    return Use(
-        "source", lambda name, node: [f"{letter}{name} {node[first]} {node[second]} {source.spice()}"]
-    )
+    return Use("source", lambda name, node: [f"{letter}{name} {node[first]} {node[second]} {source.spice()}"])
 
 
 def _nothing(part: Symbol, text: str) -> Use:
@@ -446,9 +451,13 @@ def _own(part: Symbol, model: UserModel, library: Library) -> Use:
                     f"({' '.join(model.nodes)}). Give the pin order in the simulation settings"
                 )
             order = sorted(numbers, key=lambda n: (len(n), n))
-            note = f"The pins of {part.ref} were given to {model.name} in the order of their numbers. Check that it fits"
+            note = (
+                f"The pins of {part.ref} were given to {model.name} in the order of their numbers. Check that it fits"
+            )
         elif len(order) != count:
-            raise NoModel(f"{model.name} needs {count} pins ({' '.join(model.nodes)}), but {part.ref} lists {len(order)}")
+            raise NoModel(
+                f"{model.name} needs {count} pins ({' '.join(model.nodes)}), but {part.ref} lists {len(order)}"
+            )
         else:
             note = ""
         return Use(
@@ -487,9 +496,8 @@ def model_for(part: Symbol, library: Library) -> Use:
         if model := library.find(chosen):
             return _own(part, model, library)
         raise NoModel(f"{part.ref} should use the model {chosen}, which this project does not have")
-    if kind not in ("r", "c", "l", "vsource", "isource") and part.value.strip():
-        if model := library.find(part.value):
-            return _own(part, model, library)
+    if kind not in ("r", "c", "l", "vsource", "isource") and (model := library.find(part.value)):
+        return _own(part, model, library)
     if kind == "connector":
         return _nothing(part, f"{part.ref} is a connector. Nothing is connected to it from outside")
     if kind == "switch":

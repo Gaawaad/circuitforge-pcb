@@ -64,6 +64,15 @@ class Fixer:
     def busy(self) -> bool:
         return self._job is not None
 
+    def close(self) -> None:
+        """The window goes away, so whatever is being worked out is not wanted any more."""
+        self._stop.set()
+        if self._job:
+            self._job.abandon()
+            self._job = None
+        if self.progress:
+            self.progress.close()
+
     def copies(self) -> tuple[Board, Schematic]:
         """The design as it is now, for work beside the window."""
         return Board(dict(self.state.board.objects)), Schematic(dict(self.state.sheet.design.objects))
