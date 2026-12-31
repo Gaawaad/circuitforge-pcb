@@ -13,10 +13,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths, Qt
+from PySide6.QtGui import QImageReader
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from . import APP_NAME, __version__
 from .ai.keys import KeyStore
+from .core import papers
 from .core.gerber_set import compare, read_set
 from .core.meshes import can_read_step
 from .core.model import Board, Trace
@@ -88,6 +90,14 @@ def _smoke_test(app: QApplication, window: MainWindow, picture: Path | None) -> 
     now = datetime.now(UTC)
     documents = {name: make(window.state.project, "check", now) for name, make in DOCUMENTS.items()}
     files = make_files(window.state.project, "check", now, Choice(separate=True, documents=documents))
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "check.pdf"
+        path.write_bytes(next(d for d in documents.values() if d.startswith(b"%PDF")))
+        drawings = papers.Drawings()
+        width, height, *_ = drawings.draw(papers.read(path)[0], 400)
+        drawings.close()
+    formats = {bytes(f.data()).decode() for f in QImageReader.supportedImageFormats()}
+    results["documents and pictures"] = max(width, height) >= 400 and {"png", "jpg", "webp"} <= formats
     results["export"] = len(files) > 10 and all(files.values())
     with TemporaryDirectory() as folder:
         for name, text in board_files(window.state.project, "check", now).items():

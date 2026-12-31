@@ -14,14 +14,25 @@ from PySide6.QtCore import QObject, QSettings, Signal
 from ..ai.http import Transport, send
 from ..ai.keys import KeyStore
 from ..ai.limits import Records
-from ..ai.providers import PROVIDERS, QUICK, STRONG, AIError, Connection, Trouble, Usage, automatic_model
+from ..ai.providers import (
+    PROVIDERS,
+    QUICK,
+    SEEING,
+    STRONG,
+    AIError,
+    Connection,
+    Trouble,
+    Usage,
+    automatic_model,
+    seeing_model,
+)
 from ..ai.router import DEFAULT_ROUTES, Candidate, Kind, Step, parse_route
 from ..core import pacing
 
 log = logging.getLogger("circuitforge")
 
 LEAST_DATA, MOST_DATA = 2_000, 400_000
-MODEL_NAMES = {STRONG: "model", QUICK: "model_quick"}  # in the settings file
+MODEL_NAMES = {STRONG: "model", QUICK: "model_quick", SEEING: "model_seeing"}  # in the settings file
 
 
 class Job(QObject):
@@ -142,10 +153,15 @@ class AISettings(QObject):
     def connection(self, provider: str, grade: str = STRONG, with_key: bool = True) -> Connection:
         """``with_key`` False saves a look into the credential storage where only the settings matter."""
         info = PROVIDERS[provider].info
+        model = self.chosen_model(provider, grade)
+        if not model and grade == SEEING:
+            model = seeing_model(info, self.connection(provider, STRONG, False).model, self.offered(provider))
+        elif not model:
+            model = automatic_model(info, grade, self.offered(provider))
         timeout = self._get(f"{provider}/timeout", 90, int)
         return Connection(
             provider,
-            self.chosen_model(provider, grade) or automatic_model(info, grade, self.offered(provider)),
+            model,
             self._get(f"{provider}/url", "", str) if info.url_editable else "",
             self._get(f"{provider}/account", "", str) if info.account_label else "",
             float(min(900, max(5, timeout))),
@@ -160,11 +176,14 @@ class AISettings(QObject):
         """Requests a day that the user entered, 0 when not known."""
         return max(0, self._get(f"{provider}/day_limit", 0, int))
 
-    def store(self, connection: Connection, quick: str, data_limit: int, own_limit: int, paid: bool) -> None:
+    def store(
+        self, connection: Connection, quick: str, data_limit: int, own_limit: int, paid: bool, seeing: str = ""
+    ) -> None:
         """Everything but the key. Empty models leave the choice to the application."""
         info = PROVIDERS[connection.provider].info
         self._set(f"{info.id}/{MODEL_NAMES[STRONG]}", connection.model)
         self._set(f"{info.id}/{MODEL_NAMES[QUICK]}", quick)
+        self._set(f"{info.id}/{MODEL_NAMES[SEEING]}", seeing)
         self._set(f"{info.id}/url", "" if connection.url.rstrip("/") == info.url else connection.url)
         self._set(f"{info.id}/account", connection.account)
         self._set(f"{info.id}/timeout", int(connection.timeout))
@@ -214,6 +233,13 @@ class AISettings(QObject):
             lacks_account = bool(info.account_label) and not link.account
             (unfinished if lacks_key or lacks_account or not link.model else ready).append(found)
         return ready or unfinished[:1]  # one of these says what is missing
+
+    def readers(self, pictures: bool, with_key: bool = True) -> list[Candidate]:
+        """The models for documents. With pictures only those that can see, otherwise the best for text."""
+        found = self.candidates(Kind.READ, with_key)
+        if pictures:
+            return [c for c in found if c.model == self.connection(c.provider, SEEING, False).model]
+        return [c for c in found if c.grade != SEEING] or found
 
     def save_records(self) -> None:
         self._set("records", self.records.dump())

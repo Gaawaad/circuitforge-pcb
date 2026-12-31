@@ -6,8 +6,8 @@ import json
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt
-from PySide6.QtGui import QColor, QFontDatabase, QPainter, QPen
+from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, QSizeF, Qt
+from PySide6.QtGui import QColor, QFontDatabase, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -25,8 +25,9 @@ from PySide6.QtWidgets import (
 
 from ..ai.answers import Change
 from ..ai.context import Context
+from ..ai.drafts import Material
 from ..ai.proposals import Cache, Plan, Step, changed_zones, moved_parts, plan
-from ..ai.providers import Message
+from ..ai.providers import Message, Picture
 from ..core.checks import Severity
 from ..core.model import Board, Layer
 from ..core.schematic import Schematic
@@ -60,23 +61,26 @@ class DataDialog(QDialog):
 
     def __init__(
         self,
-        context: Context,
+        context: Context | Material,
         messages: Sequence[Message],
         receivers: Sequence[Receiver],
         ask: bool,
         parent: QWidget | None = None,
         local_first: bool = False,
     ) -> None:
+        """``context`` is design data, or the pages that the user picked."""
         super().__init__(parent)
+        papers = isinstance(context, Material)
         size = sum(len(m.text) for m in messages)
         receiver = receivers[0].name
         several = ask and (len(receivers) > 1 or local_first)
         self.choices: dict[tuple[str, str], QCheckBox] = {}
+        title = "Send these documents?" if papers else "Send design data?"
         if several:
-            self.setWindowTitle("Send design data?")
+            self.setWindowTitle(title)
             text = f"The services that you tick may get this over the internet: {context.summary}."
         elif ask:
-            self.setWindowTitle("Send design data?")
+            self.setWindowTitle(title)
             text = f"This will be sent to {receiver} over the internet: {context.summary}."
         else:
             self.setWindowTitle("Data for the assistant")
@@ -84,18 +88,35 @@ class DataDialog(QDialog):
         head = QLabel(text, wordWrap=True)
         head.setProperty("role", "heading")
         details = [f"{size:,} characters in all. File names, the title and the author are not included."]
+        if papers:
+            details = [
+                "Only what you see here is sent, with the names of the files. Nothing of your design goes along."
+            ]
         if context.left_out:
             details.append(f"Left out to keep it short: {', '.join(context.left_out)}.")
         if ask:
-            details.append("If a proposed change does not work, the reason is sent back once.")
+            details.append(
+                "If the list has mistakes, it is sent back once."
+                if papers
+                else "If a proposed change does not work, the reason is sent back once."
+            )
         if several:
             details.append("A service that takes less at a time gets a shortened version.")
         note = QLabel(" ".join(details), wordWrap=True)
         note.setProperty("role", "muted")
         tabs = QTabWidget()
-        self.data = reading_pane(json.dumps(context.data, ensure_ascii=False, indent=2))
-        tabs.addTab(self.data, "Design data")
-        everything = "\n\n".join(f"=== {m.role} ===\n{m.text}" for m in messages)
+        if isinstance(context, Material):
+            for picture in context.pictures:
+                tabs.addTab(_Shown(picture), picture.name)
+            tabs.setUsesScrollButtons(True)
+        else:
+            self.data = reading_pane(json.dumps(context.data, ensure_ascii=False, indent=2))
+            tabs.addTab(self.data, "Design data")
+        everything = "\n\n".join(
+            f"=== {m.role} ===\n{m.text}"
+            + "".join(f"\n[picture: {p.name}, {len(p.data) // 1000:,} kB]" for p in m.pictures)
+            for m in messages
+        )
         self.everything = reading_pane(everything)
         tabs.addTab(self.everything, "Whole message")
         who = "these services" if several else receiver
@@ -136,6 +157,24 @@ class DataDialog(QDialog):
 
     def _choice_made(self) -> None:
         self.send.setEnabled(bool(self.chosen) or self._local_first)
+
+
+class _Shown(QWidget):
+    """A picture, as large as there is room."""
+
+    def __init__(self, picture: Picture) -> None:
+        super().__init__()
+        self.image = QImage.fromData(picture.data)
+
+    def paintEvent(self, _event) -> None:
+        room = QRectF(self.rect()).adjusted(4, 4, -4, -4)
+        size = QSizeF(self.image.size()).scaled(room.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        frame = QRectF(QPointF(), size)
+        frame.moveCenter(room.center())
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawImage(frame, self.image)
+        p.end()
 
 
 class BoardPicture(QWidget):

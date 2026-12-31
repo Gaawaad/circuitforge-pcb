@@ -6,6 +6,7 @@ To add a service, write a class with ``models`` and ``_once`` and add it to
 
 from __future__ import annotations
 
+import base64
 import re
 import time
 from abc import ABC, abstractmethod
@@ -32,6 +33,7 @@ class Trouble(Enum):
     ANSWER = auto()
     SETTINGS = auto()
     STOPPED = auto()  # by the user
+    BLIND = auto()  # the model cannot see pictures
 
 
 class AIError(Exception):
@@ -59,6 +61,8 @@ class ProviderInfo:
     #: Models that "Automatic" looks for, the best first: for difficult questions, and for short and fast answers.
     strong: tuple[str, ...] = ()
     quick: tuple[str, ...] = ()
+    seeing: tuple[str, ...] = ()  # and for pictures
+    most_pictures: int = 6  # in one request
     account_label: str = ""  # set when the address contains {account}
     day_zone: str = "UTC"  # where a new day begins for daily limits
     #: What a new day allows, where the service publishes one number that it does not report with its answers.
@@ -88,9 +92,21 @@ class Connection:
 
 
 @dataclass(frozen=True, slots=True)
+class Picture:
+    name: str
+    data: bytes = field(repr=False)
+    mime: str = "image/png"
+
+    @property
+    def base64(self) -> str:
+        return base64.b64encode(self.data).decode("ascii")
+
+
+@dataclass(frozen=True, slots=True)
 class Message:
     role: str  # "system", "user" or "assistant"
     text: str
+    pictures: tuple[Picture, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +142,7 @@ class Provider(ABC):
     def __init__(self, connection: Connection, transport: Transport = send) -> None:
         self.connection, self.transport = connection, transport
         self.gauges: tuple[Gauge, ...] = ()  # what the last answer said about limits
+        self.longest = LONGEST_REPLY  # tokens of an answer
         self.day_over = False  # the last refusal was about a daily limit
 
     # -- for the application ----------------------------------------------
@@ -137,16 +154,32 @@ class Provider(ABC):
     def complete(self, messages: list[Message], schema: Mapping[str, Any]) -> Reply:
         if not self.connection.model:
             raise AIError(Trouble.SETTINGS, f"Choose a model for {self.info.name} in the AI settings.")
+        self._check(messages)
         last = len(self.formats) - 1
         known = (self.connection.address, self.connection.model)
         for number in range(_formats.get(known, 0), last + 1):
             response = self._send(self._request(messages, schema, self.formats[number]))
+            if response.status in (400, 422) and any(m.pictures for m in messages) and self._about_pictures(response):
+                raise self._blind()
             if response.status == 400 and number < last and self._about_format(response):
                 continue
             if response.status == 200:
                 _formats[known] = number  # saves the refused attempts next time
             return self._read(self._good(response))
         raise AssertionError("unreachable")
+
+    def _check(self, messages: list[Message]) -> None:  # noqa: B027 - most services need no such check
+        """Raises when it is known before asking that the model cannot take the request."""
+
+    def _blind(self) -> AIError:
+        text = f"The model “{self.connection.model}” of {self.info.name} cannot see pictures. Choose another one for pictures in the AI settings."
+        return AIError(Trouble.BLIND, text)
+
+    def _about_pictures(self, response: HttpResponse) -> bool:
+        """Whether a refusal says that the model takes text only."""
+        said = self._said(response).lower()
+        about = re.search(r"image|vision|multimodal|multi-modal|content must be a string|content.*valid string", said)
+        return bool(about) and not re.search(r"too (?:large|big|many)|at most|exceed|size|maximum", said)
 
     def look_up_limits(self) -> tuple[Gauge, ...]:
         """Ask about limits that answers do not mention. Sends no design data."""
@@ -332,8 +365,8 @@ class OpenAIFormat(Provider):
     def _request(self, messages: list[Message], schema: Mapping[str, Any], style: str) -> HttpRequest:
         body: dict[str, Any] = {
             "model": self.connection.model,
-            "messages": [{"role": m.role, "content": m.text} for m in messages],
-            self.limit_field: LONGEST_REPLY,
+            "messages": [{"role": m.role, "content": self._content(m)} for m in messages],
+            self.limit_field: self.longest,
             "temperature": 0.2,
             "stream": False,
         }
@@ -343,6 +376,14 @@ class OpenAIFormat(Provider):
         elif style == "json":
             body["response_format"] = {"type": "json_object"}
         return self._http("POST", "/chat/completions", body)
+
+    def _content(self, message: Message) -> Any:
+        if not message.pictures:
+            return message.text
+        shown = [
+            {"type": "image_url", "image_url": {"url": f"data:{p.mime};base64,{p.base64}"}} for p in message.pictures
+        ]
+        return [{"type": "text", "text": message.text}, *shown]
 
     def _read(self, response: HttpResponse) -> Reply:
         body = self._json(response)
@@ -380,7 +421,15 @@ class Groq(OpenAIFormat):
         "per minute, so little design data is sent at a time.",
         strong=("openai/gpt-oss-120b",),
         quick=("openai/gpt-oss-20b",),
+        seeing=("qwen/qwen3.8-27b",),
+        most_pictures=3,
     )
+
+    def _request(self, messages: list[Message], schema: Mapping[str, Any], style: str) -> HttpRequest:
+        request = super()._request(messages, schema, style)
+        if "qwen3" in self.connection.model:  # long thoughts would use up the few tokens a minute
+            return replace(request, body=request.body | {"reasoning_effort": "none"})
+        return request
 
 
 class Nvidia(OpenAIFormat):
@@ -397,6 +446,8 @@ class Nvidia(OpenAIFormat):
         trains_paid=True,
         strong=("openai/gpt-oss-120b", "meta/llama-3.3-70b-instruct"),
         quick=("openai/gpt-oss-20b", "meta/llama-3.1-8b-instruct"),
+        seeing=("mistralai/mistral-medium-3.5-128b", "mistralai/mistral-small-4-119b-2603"),
+        most_pictures=5,
     )
 
 
@@ -412,6 +463,7 @@ class Gemini(Provider):
         trains=True,
         strong=("gemini-flash-latest",),
         quick=("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"),
+        seeing=("gemini-flash-latest",),
         day_zone="Pacific",
     )
 
@@ -434,19 +486,23 @@ class Gemini(Provider):
         return sorted({m for m in found if not re.search(r"image|tts|audio|embed|live|robotics|veo|lyria", m)})
 
     def _request(self, messages: list[Message], schema: Mapping[str, Any], style: str) -> HttpRequest:
-        settings: dict[str, Any] = {"maxOutputTokens": 4 * LONGEST_REPLY, "temperature": 0.2}  # includes its thoughts
+        settings: dict[str, Any] = {"maxOutputTokens": 4 * self.longest, "temperature": 0.2}  # includes its thoughts
         if style == "schema":
             settings["responseFormat"] = {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}
         elif style == "json":
             settings["responseMimeType"] = "application/json"
         roles = {"user": "user", "assistant": "model"}
         body: dict[str, Any] = {
-            "contents": [{"role": roles[m.role], "parts": [{"text": m.text}]} for m in messages if m.role in roles],
+            "contents": [{"role": roles[m.role], "parts": self._parts(m)} for m in messages if m.role in roles],
             "generationConfig": settings,
         }
         if system := "\n\n".join(m.text for m in messages if m.role == "system"):
             body["systemInstruction"] = {"parts": [{"text": system}]}
         return self._http("POST", f"/models/{quote(self.connection.model, safe='')}:generateContent", body)
+
+    def _parts(self, message: Message) -> list[dict[str, Any]]:
+        shown = [{"inlineData": {"mimeType": p.mime, "data": p.base64}} for p in message.pictures]
+        return [*shown, {"text": message.text}]
 
     def _read(self, response: HttpResponse) -> Reply:
         body = self._json(response)
@@ -510,6 +566,7 @@ class Ollama(Provider):
         data_limit=20_000,
         note="Models run on your own computer, and nothing is sent elsewhere. Install Ollama and get a model first, "
         "for example with “ollama pull” in a terminal. Small models make more mistakes.",
+        most_pictures=4,
     )
     window = 16_384  # tokens the model may see; Ollama cuts longer requests without a word
 
@@ -524,12 +581,27 @@ class Ollama(Provider):
             raise AIError(Trouble.MODEL, "Ollama is running but has no model yet. Get one with “ollama pull” first.")
         return found
 
+    def _check(self, messages: list[Message]) -> None:
+        """Ollama drops pictures without a word when a model cannot see, and the model then makes something up."""
+        if not any(m.pictures for m in messages):
+            return
+        response = self._send(self._http("POST", "/api/show", {"model": self.connection.model}))
+        body = response.json() if response.status == 200 else None
+        able = body.get("capabilities") if isinstance(body, dict) else None
+        if isinstance(able, list) and "vision" not in able:
+            text = f"The model “{self.connection.model}” in Ollama cannot see pictures. Get one that can, for example with “ollama pull gemma4:e4b”, and choose it for pictures in the AI settings."
+            raise AIError(Trouble.BLIND, text)
+
     def _request(self, messages: list[Message], schema: Mapping[str, Any], style: str) -> HttpRequest:
+        def said(m: Message) -> dict[str, Any]:
+            shown = {"images": [p.base64 for p in m.pictures]} if m.pictures else {}
+            return {"role": m.role, "content": m.text, **shown}
+
         body: dict[str, Any] = {
             "model": self.connection.model,
-            "messages": [{"role": m.role, "content": m.text} for m in messages],
+            "messages": [said(m) for m in messages],
             "stream": False,
-            "options": {"num_ctx": self.window, "num_predict": LONGEST_REPLY, "temperature": 0.2},
+            "options": {"num_ctx": self.window, "num_predict": self.longest, "temperature": 0.2},
         }
         if style != "plain":
             body["format"] = schema if style == "schema" else "json"
@@ -555,6 +627,7 @@ class Zai(OpenAIFormat):
         "publish their limits.",
         strong=("glm-4.7-flash", "glm-4.5-flash"),
         quick=("glm-4.7-flash", "glm-4.5-flash"),
+        seeing=("glm-4.6v-flash", "glm-5.3-flash"),
     )
 
     def models(self) -> list[str]:
@@ -564,7 +637,7 @@ class Zai(OpenAIFormat):
             if exc.trouble is not Trouble.MODEL:  # there is no list to ask for
                 raise
             found = []
-        return sorted({*found, *self.info.strong})
+        return sorted({*found, *self.info.strong, *self.info.seeing[:1]})
 
     def _request(self, messages: list[Message], schema: Mapping[str, Any], style: str) -> HttpRequest:
         request = super()._request(messages, schema, style)
@@ -590,6 +663,7 @@ class Cloudflare(OpenAIFormat):
         "what you send to train models. Make a token with the Workers AI permission.",
         strong=("@cf/openai/gpt-oss-120b",),
         quick=("@cf/openai/gpt-oss-20b",),
+        seeing=("@cf/qwen/qwen3.8-27b",),
         account_label="account ID",
         daily_units=(10_000, "neurons"),
     )
@@ -624,6 +698,7 @@ class Mistral(OpenAIFormat):
         trains_paid=True,
         strong=("mistral-medium-latest", "mistral-large-latest"),
         quick=("mistral-small-latest",),
+        seeing=("mistral-medium-latest", "mistral-large-latest", "mistral-small-latest"),
     )
 
 
@@ -640,6 +715,7 @@ class OpenRouter(OpenAIFormat):
         trains_paid=True,
         strong=("openrouter/free",),
         quick=("openrouter/free",),
+        seeing=("openrouter/free",),
     )
 
     def models(self) -> list[str]:
@@ -655,7 +731,7 @@ class OpenRouter(OpenAIFormat):
         return (Gauge("requests", "day", most, left, end_of_day("UTC")),) if left is not None else ()
 
 
-STRONG, QUICK = "strong", "quick"
+STRONG, QUICK, SEEING = "strong", "quick", "seeing"
 PROVIDERS: dict[str, type[Provider]] = {
     p.info.id: p for p in (Ollama, Groq, Gemini, Zai, Cloudflare, Mistral, Nvidia, OpenRouter)
 }
@@ -663,12 +739,33 @@ PROVIDERS: dict[str, type[Provider]] = {
 
 def automatic_model(info: ProviderInfo, grade: str, offered: list[str]) -> str:
     """The model to use when the user leaves the choice open, or nothing when none is known to fit."""
-    wanted = info.quick if grade == QUICK else info.strong
+    wanted = {QUICK: info.quick, SEEING: info.seeing}.get(grade, info.strong)
+    if grade == SEEING and offered:
+        return next((m for m in (*wanted, *offered) if m in offered and (m in wanted or can_see(m))), "")
     if not offered:
         return wanted[0] if wanted else ""
     if not wanted:
         return offered[0]
     return next((m for m in wanted if m in offered), "")
+
+
+#: Families whose models take pictures, as far as their names tell.
+_SEES = re.compile(
+    r"gemma-?[34]|vision|[-_:/]vl\b|\dvl\b|vl[-:]|glm-\d(?:\.\d)?v|qwen3\.[5-9]|llama-?4|llava|pixtral|moondream|minicpm-v|"
+    r"gemini|mistral-(?:small|medium|large)|mistral-small3|ministral-3|granite.*vision",
+    re.I,
+)
+_SMALL_GEMMA = re.compile(r"gemma-?3:(?:270m|1b)|gemma-?3n", re.I)  # these read text only
+
+
+def can_see(model: str) -> bool:
+    """Whether a model is known to take pictures. Others may as well."""
+    return bool(_SEES.search(model)) and not _SMALL_GEMMA.search(model)
+
+
+def seeing_model(info: ProviderInfo, best: str, offered: list[str]) -> str:
+    """The model for pictures while the choice is open: the one for difficult questions, when it can see."""
+    return best if can_see(best) else automatic_model(info, SEEING, offered)
 
 
 def connect(connection: Connection, transport: Transport = send) -> Provider:

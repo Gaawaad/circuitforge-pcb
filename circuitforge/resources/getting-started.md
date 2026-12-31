@@ -154,6 +154,14 @@ To solve reported problems, choose **Fix problems**, or type something like "sol
 
 The assistant can be wrong. The rule checks are exact; its opinions are not.
 
+## 12. Draft a circuit from a document (optional)
+
+1. Choose **Assistant > Circuit from a document or picture**, or drop a PDF or a picture on the chat. Without a document, describe the circuit in your own words.
+2. Tick the pages to send. Drag over the circuit to send only that part.
+3. Look at what is sent, then choose **Send**. Pictures need a model that can see; AI settings has a choice for it under **Pictures**. For Ollama, gemma4:e4b is one.
+4. Compare the draft with its source. **To check** lists what was hard to read. Change values and connections in the lists, untick parts, or write what is wrong and choose **Correct with AI**.
+5. Choose **Add to the schematic**. **Ctrl+Z** takes it back.
+
 ## Working without a schematic
 
 You can also build a board directly. On the **PCB** tab, place footprints from the Library panel, press **C** and click two pads that belong together. The Nets panel renames nets. Press **B** or **P** to draw a rectangular or free board outline.

@@ -189,8 +189,11 @@ def apply_style(app: QApplication, theme: Theme) -> None:
         QHeaderView::section {{ background: {theme.panel}; color: {theme.muted}; border: none; padding: 4px 6px;
                                 border-bottom: 1px solid {theme.border}; }}
         QTreeView, QTableView {{ border: none; }}
-        QTreeView::indicator {{ width: 12px; height: 12px; border: 1px solid {theme.muted}; border-radius: 3px; }}
+        QTreeView::indicator, QListView::indicator, QTableView::indicator {{ width: 12px; height: 12px; border: 1px solid {theme.muted}; border-radius: 3px; }}
         QTreeView::indicator:checked {{ background: {theme.muted}; }}
+        QListView::indicator:checked, QTableView::indicator:checked {{ background: {theme.text}; }}
+        QListView::indicator:selected, QTableView::indicator:selected {{ border-color: {theme.window}; }}
+        QListView::indicator:checked:selected, QTableView::indicator:checked:selected {{ background: {theme.window}; }}
         QLineEdit[invalid="true"] {{ border: 1px solid {theme.error}; }}
         QMainWindow::separator {{ background: {theme.border}; width: 3px; height: 3px; }}
         QLabel[role="muted"] {{ color: {theme.muted}; }}

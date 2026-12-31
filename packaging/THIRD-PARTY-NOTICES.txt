@@ -24,6 +24,12 @@ ngspice (in the folder ngspice, started as a program of its own)
   libsndfile (GNU Lesser General Public License version 2.1, https://github.com/libsndfile/libsndfile)
   and libsamplerate (BSD 2-Clause License), as separate files that may be replaced.
 
+pypdfium2
+  Apache License 2.0 or BSD 3-Clause License  https://pypi.org/project/pypdfium2/
+
+PDFium (pdfium.dll, used through pypdfium2) and the libraries in it
+  BSD 3-Clause License and Apache License 2.0  https://pdfium.googlesource.com/pdfium/
+
 keyring, jaraco.classes, jaraco.context, jaraco.functools, more-itertools
   MIT License  https://pypi.org/project/keyring/
 

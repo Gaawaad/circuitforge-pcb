@@ -20,6 +20,10 @@ Version 2.5 covers the path from a circuit to manufacturing files: draw the sche
 
 *The answer in this picture is a made-up sample, not the output of a real model.*
 
+![A draft from a PDF, beside the page that it came from](docs/screenshot-draft.png)
+
+*This draft is a made-up sample too.*
+
 ![Design rule violations after a careless change](docs/screenshot-checks.png)
 
 ## Run it
@@ -66,6 +70,7 @@ On first start, choose **Open the example board**, or press **F1** for the [gett
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
+| Circuits from documents (optional, with an AI service) | A draft of the schematic from a PDF, a picture, a Word file or notes, checked by you beside its source before it is added |
 | AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve |
 | Reports | The check results as a web page or a CSV table |
 | Editing | Undo and redo, multi-selection, a selection filter by kind of object and board side, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
@@ -79,6 +84,7 @@ Press **F2** in the application for all shortcuts.
 
 - Nothing is sent until you switch on a service in **Assistant > AI settings** and ask something. Before design data goes to another computer, a window shows all of it.
 - With several services, that window lists all that may get the data, and you tick the ones you allow. A service that you do not tick gets nothing, also when the others cannot answer. If several of them fail in turn, each one that was asked has received the data.
+- Documents and pictures are asked about separately. The window shows the pages, or the parts of them that you marked, as they are sent, with the names of the files. Nothing of your design goes along.
 - The data holds parts, connections, positions, rules and reported problems. It never holds file names, the title or the author. Values, net names and properties that you wrote are part of it.
 - When a proposed change does not work, the result of trying it is sent back once so that the model can correct itself. A request that is too large is sent again with less data.
 - With Ollama on your own computer, nothing leaves it. **Never send design data to other computers** makes sure of that.
@@ -88,7 +94,9 @@ Press **F2** in the application for all shortcuts.
 
 ## Known limitations
 
-- **The assistant can be wrong**, also when it sounds certain. It sees an extract of the design as text, not datasheets or pictures. Treat its answers as hints for an engineer.
+- **The assistant can be wrong**, also when it sounds certain. It sees an extract of the design as text. Treat its answers as hints for an engineer.
+- **A draft from a document needs checking.** Models misread small print and crossing lines, and small models on your own computer do so more often. The checks find open pins and names that do not fit, but not a wrong value or a wrong connection that looks right. This was tested with simulated answers, not with real models.
+- A draft holds 150 parts at most, and takes one circuit at a time. Old Word files (`.doc`) have to be saved as `.docx` or PDF first.
 - The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
 - Automatic routing connects what is missing within the design rules. Unlike **Tidy traces**, it does not move existing traces or parts to make room, and it does not know about current, noise or fast signals. One run stops after 45 seconds; run it again for the rest.

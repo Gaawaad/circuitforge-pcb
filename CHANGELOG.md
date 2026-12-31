@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.6.0
+
+Drafts circuits from documents.
+
+- **Circuit from a document or picture** in the **Assistant** menu (Ctrl+Shift+I) and in the assistant panel. Give it a PDF, a picture, a photo, a Word file, a text, or only your own words, and it drafts a schematic. You can also drop a file on the chat or paste a picture there
+- For a long PDF the program suggests the pages that are likely to show the circuit. You choose the pages, and drag over a drawing to send only that part, which is then sharper
+- **You check the draft beside its source** before anything is added. It lists every part and connection with the place where it was found, what could not be read, what the assistant chose by itself, and what the rule checks say. Entries that it is not sure about are marked. Values and connections can be changed, parts left out, and the assistant can be told what to correct
+- The program draws the schematic itself from the list of connections and compares the drawing with the list. The draft goes beside what is on the sheet already, and Ctrl+Z takes it back
+- Parts that are not in the library get a symbol with the pins from the document
+- Before documents go to a service on the internet, a window shows the pictures and the text exactly as they are sent. This is asked apart from design data, and nothing of the design goes along
+- AI settings has a third model for each service, **Pictures**. When a model cannot see pictures, the assistant says so, and goes on with another one or with the text of the pages
+
 ## 2.5.2
 
 Chooses what a selection takes, and lets the chat edit the design.
