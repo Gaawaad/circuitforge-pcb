@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from collections.abc import Callable, Sequence
@@ -11,6 +12,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QSettings, Signal
 
+from ..ai.answers import LONGEST_NOTE
 from ..ai.http import Transport, send
 from ..ai.keys import KeyStore
 from ..ai.limits import Records
@@ -32,6 +34,7 @@ from ..core import pacing
 log = logging.getLogger("circuitforge")
 
 LEAST_DATA, MOST_DATA = 2_000, 400_000
+MOST_NOTES = 40
 MODEL_NAMES = {STRONG: "model", QUICK: "model_quick", SEEING: "model_seeing"}  # in the settings file
 
 
@@ -41,6 +44,7 @@ class Job(QObject):
     done = Signal(object)
     failed = Signal(object)  # AIError
     said = Signal(str)  # what it is doing at the moment
+    news = Signal(object)  # a part of the result, for work in several steps
 
     def __init__(
         self, work: Callable[[], object], parent: QObject | None = None, doing: str = "asking the AI service"
@@ -110,6 +114,21 @@ class AISettings(QObject):
 
     def _set(self, name: str, value: Any) -> None:
         self._settings.setValue(f"ai/{name}", value)
+
+    # -- what the user wants to be remembered -----------------------------
+
+    @property
+    def notes(self) -> list[str]:
+        """Rules in the user's words that go along with every question."""
+        try:
+            found = json.loads(self._get("notes", "[]", str))
+        except ValueError:
+            return []
+        return [n for n in found if isinstance(n, str)] if isinstance(found, list) else []
+
+    def set_notes(self, notes: Sequence[str]) -> None:
+        short = (" ".join(n.split())[:LONGEST_NOTE] for n in notes)
+        self._set("notes", json.dumps(list(dict.fromkeys(n for n in short if n))[:MOST_NOTES], ensure_ascii=False))
 
     # -- services ---------------------------------------------------------
 

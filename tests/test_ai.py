@@ -359,7 +359,7 @@ def test_wrapped_and_plain_answers(design):
 def test_answers_in_the_wrong_form_are_refused(design, answer, words):
     with pytest.raises(BadAnswer, match=words):
         parse(json.dumps(answer), build_context(design, Scope.ALL, 40_000))
-    assert not problems(GOOD, SCHEMA)
+    assert not problems(GOOD | {"remember": []}, SCHEMA)
 
 
 def test_a_wrong_answer_is_sent_back_once(design):

@@ -150,6 +150,10 @@ Before design data goes to a service on the internet, a window shows exactly wha
 
 To solve reported problems, choose **Fix problems**, or type something like "solve my issues in the PCB". The program first tries its own repairs, which need no AI service, and shows them. Only what is left goes to the service.
 
+For a task that takes more than one answer, type the goal and choose **Work on it in steps** or press **Ctrl+Enter**: "make the LED blink at 2 Hz and check it with a simulation", or "size the supply traces for 2 A". The assistant makes a plan, calculates, simulates, tries changes on a copy and checks them. When it asks something, type the answer. The preview at the end shows all changes; nothing is changed before you choose **Apply**. Each step is one request to the AI service, so on a free plan it may have to pause.
+
+Write "Remember: use 0805 resistors" to have a rule followed from then on. When you correct the assistant, it may suggest such a rule itself. **Assistant > What the assistant remembers** shows all of them, to change or delete.
+
 **Explain** in the Messages panel tells you what a problem means, also without a service.
 
 The assistant can be wrong. The rule checks are exact; its opinions are not.

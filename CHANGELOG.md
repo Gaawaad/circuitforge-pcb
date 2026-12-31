@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.7.0
+
+The assistant works through a task in several steps, and remembers your corrections.
+
+- **Work on it in steps**: give the assistant a goal, such as "make the LED blink at 2 Hz and check it with a simulation". It makes a plan, uses the calculators and the simulation, tries changes on a copy, looks at what the rule checks say, and goes on until it is done. The chat shows the plan and the result of every step. Type the task and choose the button, or press **Ctrl+Enter**. Messages that plainly ask for it, with words such as "and simulate", start it by themselves
+- **Nothing changes before you agree.** At the end the usual preview shows all changes together. You pick the ones you want, and **Ctrl+Z** takes them back
+- Numbers in the steps come from the program's own calculators and from ngspice, not from the AI model
+- When it needs to know something, it asks, and goes on with your answer. **Stop** ends it at any time and offers what was tried so far. When a service is at its limit, you can go on later
+- **It remembers your corrections.** Write "Remember: use 0805 resistors", or accept a rule that it suggests after you correct it. **Assistant > What the assistant remembers** shows the list, to change and delete. The rules hold for all projects and go along with every question
+- The assistant learns within a conversation which of its proposals you applied and which you left out
+- AI settings has an own order of services for tasks in steps, under **Routing**
+
 ## 2.6.0
 
 Drafts circuits from documents.

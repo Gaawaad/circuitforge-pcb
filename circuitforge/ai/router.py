@@ -41,6 +41,7 @@ class Kind(StrEnum):
     EXPLAIN = "explain"
     REVIEW = "review"
     FIX = "fix"
+    TASK = "task"
     READ = "read"
 
 
@@ -49,6 +50,7 @@ KINDS = {
     Kind.EXPLAIN: ("Explain a problem", "Short answers about one reported problem"),
     Kind.REVIEW: ("Reviews", "Whole schematics and boards, so room for much data comes first"),
     Kind.FIX: ("Fixes", "Proposals for problems that the program cannot repair by itself"),
+    Kind.TASK: ("Tasks in steps", "Work in several steps. Each step is one request, so room for many of them helps"),
     Kind.READ: (
         "Documents and pictures",
         "Circuits from datasheets, pictures and notes. Pictures only go to models that can see them",
@@ -105,6 +107,10 @@ DEFAULT_ROUTES: dict[Kind, tuple[Step, ...]] = {
     Kind.FIX: _steps(
         "groq:strong zai:strong cloudflare:strong gemini:strong mistral:strong nvidia:strong gemini:quick "
         "openrouter:strong ollama:strong"
+    ),
+    Kind.TASK: _steps(
+        "groq:strong zai:strong cloudflare:strong gemini:strong mistral:strong nvidia:strong gemini:quick "
+        "mistral:quick openrouter:strong ollama:strong"
     ),
     Kind.READ: _steps(
         "groq:strong groq:seeing zai:strong zai:seeing cloudflare:strong cloudflare:seeing gemini:seeing "
@@ -293,6 +299,7 @@ class Router:
         context: Context,
         history: Sequence[Exchange] = (),
         review: Review | None = None,
+        notes: Sequence[str] = (),
     ) -> Routed:
         """Ask one after the other until one of them answers.
 
@@ -304,7 +311,7 @@ class Router:
             mine = context
             if c.data_limit < most and len(context.text) > c.data_limit:
                 mine = context.shorter(c.data_limit)
-            return converse(provider, task, question, mine, history, review, shrink=shrink)
+            return converse(provider, task, question, mine, history, review, shrink=shrink, notes=notes)
 
         return self.run(work)
 

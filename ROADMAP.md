@@ -189,7 +189,7 @@ Acceptance: a user can open an Altium project and get the same connections and t
 | Boards of CircuitMaker and CircuitStudio | Open, no files to test with | |
 | Long holes, inner layers, keep-out areas, cut-outs | Planned for 3.0 | |
 
-## Version 2.6: circuits from documents (this version)
+## Version 2.6: circuits from documents
 
 Acceptance: a user can give the assistant a PDF, a picture or notes, compare the circuit that it found with the source, correct it, and add it to the schematic.
 
@@ -203,6 +203,21 @@ Acceptance: a user can give the assistant a PDF, a picture or notes, compare the
 | Checking and correcting beside the source, before anything is added | Done | `test_wrong_entries_are_put_back`, `test_a_correction_goes_back_with_the_users_changes` |
 | How often real models read a circuit correctly | Open; needs accounts and sample documents | |
 
+## Version 2.7: the assistant as an agent (this version)
+
+Acceptance: a user can give the assistant a goal, watch it plan, calculate, simulate and try changes on a copy, see the result before anything changes, and have corrections remembered in a list that the user controls.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Several steps with the calculators, the simulation, the edits and the rule checks | Done | `test_the_version_2_7_workflow`, `test_a_task_with_simulation_change_and_check`, `test_calculators`, `test_settings_of_a_simulation`; with simulated answers of a model and the real ngspice |
+| All of it on a copy, and the preview shows exactly what was tried | Done | `test_the_preview_gets_the_changes_as_they_were_tried`, `test_changes_are_taken_back` |
+| New errors are not passed over | Done | `test_new_errors_are_named_before_the_task_ends` |
+| Questions to the user, stopping, and going on after a failure | Done | `test_a_question_waits_for_the_answer`, `test_stop_offers_what_was_tried`, `test_trouble_can_be_continued_or_ended` |
+| A task always ends, and fits services that take little | Done | `test_a_task_always_ends`, `test_long_tasks_fit_small_services` |
+| Only the data that the user shares, after it was shown | Done | `test_only_what_the_user_shares_is_told`, `test_nothing_starts_without_text_service_or_consent` |
+| Corrections remembered, readable, changeable and deletable, and only kept when the user agrees | Done | `test_rules_are_kept_changed_and_deleted`, `test_preferences_go_along`, `test_a_preview_that_was_refused_is_known` |
+| How well real models work through tasks | Open; needs accounts | |
+
 ## Later versions
 
 | Version | Scope |
@@ -213,11 +228,11 @@ Acceptance: a user can give the assistant a PDF, a picture or notes, compare the
 | 2.4 | Done: KiCad projects, Gerber and drill files, recognising files by their content, the 3D view as a tab, speed on large boards, Fix all with live progress, several AI services with limits in view |
 | 2.5 | Done: Altium projects, edits asked for in the chat, a selection filter for the PCB |
 | 2.6 | Done: circuits from documents, pictures and notes |
-| 2.7 (proposed, next) | Assistant as an agent: work through a task in several steps, and learn from corrections |
+| 2.7 | Done: the assistant as an agent, which works through a task in several steps and remembers corrections |
 | 3.0 | Multilayer boards, long holes, keep-out areas, differential pairs, library editors, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 
-The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open. The agent can use the calculators and the simulation of 2.3 as tools.
+The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.
 
 ### Notes for later versions: files of other programs
 

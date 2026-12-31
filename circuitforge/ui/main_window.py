@@ -537,7 +537,13 @@ class MainWindow(QMainWindow):
                 "Ctrl+Shift+I",
             )
         )
+        ai_menu.addAction(
+            add("ai_task", "&Work on a task in steps", lambda: self._ask_assistant(self.assistant.work_typed))
+        )
         ai_menu.addSeparator()
+        ai_menu.addAction(
+            add("ai_notes", "What the assistant &remembers…", lambda: self._ask_assistant(self.assistant.edit_notes))
+        )
         ai_menu.addAction(add("ai_settings", "AI se&ttings…", self.assistant.edit_settings))
 
         help_ = bar.addMenu("&Help")

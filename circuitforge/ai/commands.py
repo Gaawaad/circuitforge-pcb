@@ -30,6 +30,40 @@ def asks_for_edit(text: str) -> bool:
     return bool(re.match(rf"^\W*(?:{_POLITE}\W+)*(?:{_DO})\b", text.casefold()))
 
 
+_CHECKED = (
+    r"simulat\w*|calculat\w*|step by step|in steps|make sure|so that|until|and (?:then|check|verify|test|compare)|"
+    r"then (?:check|verify|test|route|simulate)"
+)
+_GOALS = (
+    r"design|optimi[sz]e|improve|tune|find|work out|work through|dimension|size|choose|check|verify|finish|complete"
+)
+
+
+def wants_steps(text: str) -> bool:
+    """Whether a message is a task whose result has to be tried or calculated, so that one answer is not enough."""
+    low = text.casefold()
+    task = asks_for_edit(text) or re.match(rf"^\W*(?:{_POLITE}\W+)*(?:{_GOALS})\b", low)
+    return bool(task and re.search(rf"\b(?:{_CHECKED})\b", low))
+
+
+def read_note(text: str) -> str:
+    """The rule in a message such as "Remember: use 0805 resistors", or nothing.
+
+    Messages that only might be meant this way go to the model, which can suggest a rule.
+    """
+    said = " ".join(text.split())
+    if said.endswith("?") or len(said) > 200:
+        return ""
+    please = r"^(?:please\W+)?"
+    if found := re.match(rf"{please}remember(?:\s+(?:that|to|this)\b\s*:?|\s*:)\s*(.+)$", said, re.I):
+        note = found[1]
+    elif re.match(rf"{please}(?:from now on|in (?:the )?future|always|never(?! mind))\b.+", said, re.I):
+        note = re.sub(please, "", said, count=1, flags=re.I)
+    else:
+        return ""
+    return note[0].upper() + note[1:]
+
+
 def read_order(text: str, board: Board) -> Change | None:
     """An order to remove copper that leaves nothing to guess, such as "remove the zones not connected to GND".
 

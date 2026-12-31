@@ -210,7 +210,7 @@ def test_without_an_engine_it_says_what_to_do(panel, monkeypatch):
 
 def test_a_wrong_engine_choice_falls_back(panel, tmp_path):
     panel.settings.setValue(ENGINE_SETTING, str(tmp_path / "gone"))
-    assert panel._engine() == find_engine()
+    assert panel.engine_path() == find_engine()
 
 
 @needs_engine

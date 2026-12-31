@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from .quantity import format_quantity as fmt
+from .quantity import parse_quantity
 
 #: Resistivity of copper at 20 °C, and its change per kelvin.
 COPPER = 1.724e-8
@@ -20,6 +21,7 @@ COPPER_CHANGE = 0.00393
 MM = 1e-3
 UM = 1e-6
 MIL = 25.4e-6
+_SCALE = {"mm": MM, "um": UM}
 OUNCE = 34.8e-6  # thickness of 1 oz/ft² of copper
 
 E12 = (1.0, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2)
@@ -46,6 +48,17 @@ class Field:
     tip: str = ""
     choices: tuple[tuple[str, float], ...] = ()  # then it is a list
     zero: bool = False  # whether 0 is allowed
+
+    def read(self, text: str) -> float:
+        """What was typed, in SI units. Raises :class:`InputError`."""
+        try:
+            if self.unit in _SCALE:
+                return float(text.replace(",", ".")) * _SCALE[self.unit]
+            if self.unit in ("K", "K/W"):  # not a prefix
+                return float(text.replace(",", "."))
+            return parse_quantity(text, self.unit)
+        except ValueError as exc:
+            raise InputError(f"{self.label}: type a number such as {self.default}") from exc
 
 
 @dataclass(frozen=True, slots=True)
