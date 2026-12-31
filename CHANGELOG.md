@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Large boards are quick to work on.** Moving around, zooming, pointing, dragging and routing no longer redraw the whole board for every movement of the mouse
+- Zooming out fast on a large board shows the whole board at once, without an empty area around the old picture
 - The rule check of a large board runs in the background, so the window does not freeze after an edit or while a project opens. The Messages panel says when a check is still running
 - Copper zones on large boards are filled several times faster, with the same result
 - The Nets panel no longer takes seconds to fill on boards with hundreds of nets

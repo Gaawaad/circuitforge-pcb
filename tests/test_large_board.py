@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QImage, QWheelEvent
+from PySide6.QtGui import QColor, QImage, QWheelEvent
 from PySide6.QtWidgets import QApplication
 from test_ui import Driver, app  # noqa: F401  (a fixture)
 
@@ -168,6 +168,34 @@ def test_the_wheel_ends_with_the_exact_picture(ui):
     sharp = picture(canvas)
     canvas.restyle()
     assert unlike(sharp, picture(canvas)) == 0
+
+
+def test_zooming_out_fast_leaves_nothing_empty(ui):
+    canvas = ui.canvas
+    canvas.zoom_fit()
+    canvas.zoom(8)
+    picture(canvas)
+    exact = canvas._static.cacheKey()
+    width, height = canvas.width(), canvas.height()
+    middle = QPointF(width / 2, height / 2)
+    empty = QColor(canvas.renderer.palette.theme.canvas).name()
+    checked = 0
+    for _ in range(12):
+        canvas._cost, canvas._painted = 10.0, time.perf_counter()  # as if painting took very long
+        canvas.wheelEvent(
+            QWheelEvent(
+                middle, middle, QPoint(), QPoint(0, -120), Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False,
+            )
+        )  # fmt: skip
+        quick = picture(canvas)
+        assert canvas._static.cacheKey() == exact, "this must be the stretched picture"
+        ratio = quick.width() / width
+        for x, y in ((5, 5), (width - 6, 5), (5, height - 6), (width - 6, height - 6)):
+            if point_in_polygon(canvas.view.to_board(QPointF(x, y)), ui.board.outline.points):
+                assert quick.pixelColor(round(x * ratio), round(y * ratio)).name() != empty
+                checked += 1
+    assert checked >= 8
 
 
 def test_dragging_a_part_takes_its_connections_along(ui):
