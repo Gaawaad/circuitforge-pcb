@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
@@ -21,9 +21,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.meshes import MeshError
+from ..core.meshes import Mesh, MeshError
 from ..core.model import natural_key
 from ..core.output_settings import OUTPUT_ID, ModelRef
+from ..core.part_models import HOST, is_library_path
 from ..core.shapes import ShapeStore, set_model, users
 from .sheet_dialogs import make_table
 from .state import AppState
@@ -37,6 +38,7 @@ AXES = "XYZ"
 
 class View3DWindow(QWidget):
     title = "3D view"
+    modelsWanted = Signal(object)  # library models to fetch
     hint = "Drag to turn, right-drag to move, wheel to zoom, double-click to fit"
 
     def __init__(self, state: AppState, colors: Palette, settings: QSettings, parent: QWidget | None = None) -> None:
@@ -118,6 +120,11 @@ class View3DWindow(QWidget):
             edit.committed.connect(lambda text, k=key: self._edit(k, text))
             form.addRow(label, edit)
             self.fields[key] = edit
+        self.get = QPushButton()
+        self.get.clicked.connect(self.get_models)
+        self.get.setToolTip(f"The models are in KiCad's library on {HOST}. Only the names of the model files are sent.")
+        self._fetching: set[str] = set()
+        layout.addWidget(self.get)
         for widget in (self.summary, self.table):
             layout.addWidget(widget, 1 if widget is self.table else 0)
         layout.addLayout(row)
@@ -198,6 +205,13 @@ class View3DWindow(QWidget):
         unknown = [n for n in names if self.shapes[n].problem]
         count = sum(len(users(self.state.board, n)) for n in unknown)
         self.summary.setText(f"{plural(count, 'part')} without a shape" if unknown else "Every part has a shape")
+        wanted = self._wanted()
+        if self._fetching:
+            self.get.setText(f"Getting {plural(len(self._fetching), '3D model')}…")
+        else:
+            self.get.setText(f"Get {plural(len(wanted), '3D model')} from {HOST}")
+        self.get.setVisible(bool(wanted))
+        self.get.setEnabled(not self._fetching)
         self.table.blockSignals(True)
         self.table.setRowCount(len(names))
         for row, name in enumerate(names):
@@ -220,9 +234,10 @@ class View3DWindow(QWidget):
 
     def _show_model(self) -> None:
         name = self.current()
-        ref = self.state.board.output.model(name) if name else None
+        ref = self._ref(name)
+        chosen = bool(name) and self.state.board.output.model(name or "") is not None
         self.choose.setEnabled(name is not None)
-        self.typical.setEnabled(ref is not None)
+        self.typical.setEnabled(chosen)
         self.form_box.setEnabled(ref is not None)
         for key, edit in self.fields.items():
             edit.show_text(f"{self._value(ref, key):g}" if ref else "")
@@ -230,6 +245,10 @@ class View3DWindow(QWidget):
             self.note.setText("")
         elif self.shapes[name].problem:
             self.note.setText(self.shapes[name].problem)
+        elif self.shapes[name].wanted:
+            self.note.setText("The box has the size of the part. Its 3D model is not on this computer yet.")
+        elif ref and is_library_path(ref.path):
+            self.note.setText(f"Model of the parts library: {self.store.locate(ref.path).name}")
         elif ref:
             self.note.setText(f"Model: {self.store.locate(ref.path)}")
         else:
@@ -248,6 +267,31 @@ class View3DWindow(QWidget):
 
     # -- models -----------------------------------------------------------
 
+    def _wanted(self) -> list[str]:
+        return sorted({s.wanted for s in self.shapes.values() if s.wanted})
+
+    def get_models(self) -> None:
+        """Fetch the library models that are not on this computer yet."""
+        wanted = self._wanted()
+        self._fetching = set(wanted)
+        self._fill_table()
+        self.modelsWanted.emit(wanted)
+
+    def model_arrived(self, path: str, mesh: object, problem: str) -> None:
+        self._fetching.discard(path)
+        if isinstance(mesh, Mesh):
+            self.store.remember(path, mesh)
+        if problem:
+            self.state.message.emit(problem, True)
+        self._changed()
+
+    def _ref(self, name: str | None) -> ModelRef | None:
+        """The model of a footprint: the one chosen for this board, else the one of its library."""
+        if name is None:
+            return None
+        own = next((c.footprint.model for c in self.state.board.components if c.footprint.name == name), None)
+        return self.state.board.output.model(name) or own
+
     def choose_model(self) -> None:
         folder = str(self.store.folder or Path.home())
         name, _ = QFileDialog.getOpenFileName(self, "Choose a 3D model", folder, "3D models (*.step *.stp *.stl)")
@@ -256,7 +300,7 @@ class View3DWindow(QWidget):
 
     def use_file(self, path: Path) -> None:
         name = self.current()
-        old = self.state.board.output.model(name) if name else None
+        old = self._ref(name)
         base = old or ModelRef("")
         self._store_model(replace(base, path=self.store.stored_path(path)))
 
@@ -279,7 +323,7 @@ class View3DWindow(QWidget):
 
     def _edit(self, key: str, text: str) -> None:
         name = self.current()
-        ref = self.state.board.output.model(name) if name else None
+        ref = self._ref(name)
         if ref is None:
             return
         try:

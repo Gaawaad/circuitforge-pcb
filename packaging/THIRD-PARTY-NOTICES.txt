@@ -30,6 +30,11 @@ pypdfium2
 PDFium (pdfium.dll, used through pypdfium2) and the libraries in it
   BSD 3-Clause License and Apache License 2.0  https://pdfium.googlesource.com/pdfium/
 
+KiCad libraries 10.0.9 (the parts collection, circuitforge/resources/parts/kicad.zip), in a converted form
+  Creative Commons Attribution-ShareAlike 4.0 with the exception of the KiCad libraries for electronic designs.
+  Copyright: the KiCad library contributors. Changes and licence: circuitforge/resources/parts/LICENSE.md
+  Source: https://gitlab.com/kicad/libraries
+
 keyring, jaraco.classes, jaraco.context, jaraco.functools, more-itertools
   MIT License  https://pypi.org/project/keyring/
 

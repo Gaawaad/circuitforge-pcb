@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.6.0
+
+Thousands of parts to search, each with its symbol, footprint and 3D model.
+
+- **Library > Find parts** (**Ctrl+Shift+P**) searches 22,445 parts and 15,234 footprints while you type, by name or by purpose, such as `lm358`, `buck converter` or `usb c`. The parts come with the program, so searching needs no internet connection
+- One window shows the symbol, the footprint and the part in 3D. The footprints on offer have a pad for every pin of the symbol. **Other footprints** searches all that fit
+- **Place in schematic** puts the part on the sheet with its footprint and the address of its datasheet, and it reaches the PCB as usual. **Place on board** does the same for a footprint alone. **Add to my library** keeps a part for all projects
+- **3D models** are fetched one by one from KiCad's library on gitlab.com, because all of them take 3.4 GB. The program asks before the first one, and sends only the name of the file. Until a model is there, the 3D view shows a box of the right size, and the checks for height and collisions use that size. **Get 3D models** in the 3D view fetches those that a board lacks
+- **Library > Import parts** reads parts for KiCad that you downloaded from a website: symbol, footprint and 3D model from one ZIP file, or single `.kicad_sym` and `.kicad_mod` files
+- The list of footprints in the Properties panel ends with **Find another footprint**
+- KiCad projects use the collection for footprints and 3D models that are not on this computer
+- The parts come from the [KiCad libraries](https://www.kicad.org/libraries/license/) 10.0.9 under CC BY-SA 4.0. Your own designs are free of that licence
+
 ## 3.1.0
 
 Boards with 4 and more copper layers.

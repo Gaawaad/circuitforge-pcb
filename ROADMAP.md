@@ -289,7 +289,8 @@ Acceptance: a user can draw a footprint and a symbol, keep them in a library of 
 | Projects do not depend on the library | Done | `test_a_project_brings_its_own_footprints_along`, `test_projects_without_own_parts_are_saved_as_before` |
 | Changed parts reach the open design only after a question | Done | `test_changed_parts_are_brought_to_a_design`, `test_a_changed_symbol_says_which_wires_to_check` |
 | Parts can be passed on | Done | `test_exchanging_parts`, `test_importing_never_replaces_anything` |
-| Parts from KiCad and Altium libraries | Open | |
+| Parts from KiCad libraries | Done with 3.6 | `test_a_download_brings_symbol_footprint_and_model` |
+| Parts from Altium libraries | Open | |
 
 ## Version 3.1: boards with 4 and more copper layers
 
@@ -306,6 +307,23 @@ Acceptance: a user can give a board inner layers, route on them, use them as pla
 | Older projects open | Done | `test_older_files_have_two_layers_and_odd_ones_are_refused` |
 | Blind and buried vias | Open; they become normal vias | |
 | Thickness and material of each layer, impedance | Open | |
+
+## Version 3.6: a collection of parts
+
+> we need to improve a way to add the most components available with schematic pinout in pcb and the 3 model and easy to search and import the components
+
+Acceptance: a user finds a common part by typing its name or purpose, sees its symbol, footprint and 3D model, and places it so that every pin has its pad.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Thousands of parts that may be passed on, with their licence | Done | `test_the_collection_is_large_and_names_its_licence` |
+| Search by name and purpose | Done | `test_the_part_that_is_meant_comes_first`, `test_searching_by_purpose_group_and_pins`, `test_nothing_found_leads_on` |
+| Every pin of a symbol has a pad in the footprints that are suggested | Done | `test_every_suggested_footprint_has_a_pad_for_every_pin`; for all parts by `packaging/make_parts.py` |
+| From the search to schematic and board | Done | `test_a_part_goes_from_the_search_to_the_board`, `test_a_footprint_is_placed_without_a_schematic` |
+| 3D models, fetched after a question and checked | Done | `test_models_are_only_fetched_after_consent`, `test_models_are_fetched_once_and_checked`, `test_a_model_has_its_size_before_it_is_fetched` |
+| Import of parts from websites | Done with made-up files | `test_a_download_brings_symbol_footprint_and_model`, `test_a_downloaded_part_is_imported_and_picked` |
+| Real downloads of SnapMagic, Ultra Librarian and Component Search Engine | Open; needs accounts there | |
+| Prices, stock and order numbers | Open | |
 
 ## Later versions
 
@@ -324,6 +342,7 @@ Acceptance: a user can give a board inner layers, route on them, use them as pla
 | 2.11 | Done: the assistant learns from what the user keeps, changes, undoes and leaves out |
 | 3.0 | Done: editors for symbols and footprints, with a library of the user's own parts |
 | 3.1 | Done: boards with 2 to 32 copper layers |
+| 3.6 | Done: a collection of parts with symbol, footprint and 3D model, and the import of downloaded parts |
 | 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |
 

@@ -26,7 +26,7 @@ SUFFIX = ".cflib"
 FILE_NAME = f"my-parts{SUFFIX}"
 #: Category of parts whose author did not choose one.
 CATEGORY = "My parts"
-LONGEST_NAME = 60
+LONGEST_NAME = 120  # some footprints of KiCad need that many
 
 Part = SymbolDef | FootprintDef
 

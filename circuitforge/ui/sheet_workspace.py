@@ -59,6 +59,7 @@ class SheetWorkspace(Workspace):
         self.canvas.toolChanged.connect(self._tool_changed)
         self.canvas.menuRequested.connect(self.context_menu)
         self.library.placeRequested.connect(self.place_symbol)
+        self.properties.findRequested.connect(lambda ids: self.window.finder.choose_for(ids))
         self.explorer.showRequested.connect(self._show_from_explorer)
         self.messages.showRequested.connect(self.show_issue)
         self.messages.acceptRequested.connect(self.accept_issue)
@@ -233,8 +234,10 @@ class SheetWorkspace(Workspace):
             return
         self.canvas.set_tool(tool)
 
-    def place_symbol(self, symbol: SymbolDef) -> None:
-        self.canvas.set_tool(SymbolTool(self.canvas, symbol))
+    def place_symbol(self, symbol: SymbolDef, properties: tuple[tuple[str, str], ...] = ()) -> None:
+        if symbol.footprints:
+            self.state.ensure_footprint(symbol.footprints[0])
+        self.canvas.set_tool(SymbolTool(self.canvas, symbol, properties))
         self.canvas.setFocus()
 
     def place_power(self, name: str) -> None:

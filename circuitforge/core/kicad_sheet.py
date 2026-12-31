@@ -27,7 +27,7 @@ from .units import mm
 
 CATEGORY = "KiCad"
 _MOST_SHEETS = 500
-_PIN_TYPES = {
+PIN_TYPES = {
     "input": PinType.INPUT,
     "output": PinType.OUTPUT,
     "bidirectional": PinType.BIDIRECTIONAL,
@@ -567,7 +567,7 @@ class SheetReader:
                     shown += "'"
             drawn.setdefault(number, member)
             text = readable(name) if not extra else ""
-            pin_type = _PIN_TYPES.get(kind, PinType.UNSPECIFIED if kind == "unspecified" else PinType.PASSIVE)
+            pin_type = PIN_TYPES.get(kind, PinType.UNSPECIFIED if kind == "unspecified" else PinType.PASSIVE)
             pins.append(PinDef(shown, text, node[0], node[1], angle, 0 if hide else max(0, length), pin_type))
             self.target.connections.append(Connection(key, shown, at, member, 0))
         if hide and kind == "power_in" and name not in ("", "~"):

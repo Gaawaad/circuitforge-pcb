@@ -29,13 +29,16 @@ from ..core.schematic import Junction, Label, NoConnect, Symbol, SymbolDef, Wire
 from ..core.symbols import own_symbols, search_symbols, symbol_library
 from ..core.units import mm
 from .issue_panel import IssuePanel
-from .panels import GROUP_ROLE, ID_ROLE, FormPanel, OwnPartsRow, refill
+from .panels import GROUP_ROLE, ID_ROLE, FormPanel, OwnPartsRow, more_parts, refill
 from .render import View
 from .sheet_render import SheetRenderer
 from .sheet_state import SheetState
 from .state import AppState
 from .theme import Palette
 from .widgets import plural
+
+#: Stands for the search in the list of footprints.
+FIND = object()
 
 
 class SheetExplorer(QTreeWidget):
@@ -141,6 +144,7 @@ class SymbolLibrary(QWidget):
     newRequested = Signal()
     editRequested = Signal(object)
     deleteRequested = Signal(object)
+    findRequested = Signal(str)
     kind = SymbolDef
     wanted = ""
 
@@ -161,6 +165,7 @@ class SymbolLibrary(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.addWidget(self.search)
         layout.addWidget(self.tree, 1)
+        layout.addWidget(more_parts(self))
         layout.addWidget(self.preview)
         layout.addWidget(self.details)
         layout.addWidget(self.button)
@@ -210,6 +215,8 @@ class SymbolLibrary(QWidget):
 
 class SheetProperties(FormPanel):
     """Edits the selected symbols, labels or marks."""
+
+    findRequested = Signal(object)  # ids of the parts that want another footprint
 
     def __init__(self, state: AppState) -> None:
         self.sheet: SheetState = state.sheet
@@ -291,17 +298,26 @@ class SheetProperties(FormPanel):
         for name in chosen - {None}:
             if name not in options.values():
                 options[f"{name}  (not in the library)"] = name
+        options["Find another footprint…"] = FIND
         combo = self._choice(
             "Footprint",
             options,
             chosen.pop() if len(chosen) == 1 else "several",
-            lambda name: self._run(
-                "Change footprint", lambda: sheet_ops.set_footprint(self.sheet.design, [p.id for p in parts], name)
-            ),
+            lambda name: self._change_footprint(parts, name),
         )
         combo.setMaxVisibleItems(24)
         combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         combo.setMinimumContentsLength(10)
+
+    def _change_footprint(self, parts: list[Symbol], name: object) -> None:
+        ids = [p.id for p in parts]
+        if name is FIND:
+            self.rebuild()  # the box shows the footprint again, whatever is chosen in the other window
+            self.findRequested.emit(ids)
+            return
+        if isinstance(name, str):
+            self.state.ensure_footprint(name)
+        self._run("Change footprint", lambda: sheet_ops.set_footprint(self.sheet.design, ids, name))
 
     def _pins(self, part: Symbol) -> None:
         footprint = self.sheet.library().get(part.footprint or "")

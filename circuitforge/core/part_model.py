@@ -28,6 +28,7 @@ from .model import (
     natural_key,
 )
 from .ops import OperationError
+from .output_settings import ModelRef
 from .schematic import GRID, PinDef, SymbolDef, SymbolShape
 from .strokes import swept
 from .units import mm
@@ -48,6 +49,7 @@ class FootprintInfo:
     description: str = ""
     prefix: str = "U"
     courtyard: BBox | None = None  # None: worked out from what is drawn
+    model: ModelRef | None = None  # goes along unchanged
     id: str = INFO
 
 
@@ -175,7 +177,7 @@ class FootprintModel(PartModel):
         model = cls()
         items: list[Item] = [PadItem("", p) for p in fp.pads]
         items += [DrawItem("", s.points, s.radius) for s in fp.silk]
-        model._fill(FootprintInfo(fp.name, fp.category, fp.description, fp.prefix), items)
+        model._fill(FootprintInfo(fp.name, fp.category, fp.description, fp.prefix, model=fp.model), items)
         if model.courtyard() != fp.courtyard:
             model.objects[INFO] = replace(model.info, courtyard=fp.courtyard)
         return model
@@ -207,6 +209,7 @@ class FootprintModel(PartModel):
             tuple(i.pad for i in self.pads),
             tuple(SilkShape(d.points, d.radius) for d in self.drawings),
             self.courtyard(),
+            info.model,
         )
 
     def problems(self) -> list[Problem]:
@@ -353,7 +356,8 @@ class SymbolModel(PartModel):
             if number and len(ids) > 1:
                 found.append(Problem(Severity.ERROR, f"{len(ids)} pins have the number {number}", tuple(ids)))
         for items in by_place.values():
-            if len(items) > 1:
+            # Libraries draw the supply pins of large parts on top of each other. That joins them, which is meant.
+            if len({i.pin.name for i in items}) > 1 or (len(items) > 1 and not items[0].pin.name):
                 called = " and ".join(i.pin.number for i in items)
                 found.append(
                     Problem(Severity.ERROR, f"Pins {called} are at the same place", tuple(i.id for i in items))

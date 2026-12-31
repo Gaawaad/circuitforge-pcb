@@ -19,7 +19,7 @@ from typing import Any
 
 from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points, rotate_about
 from .lettering import text_strokes, text_width
-from .output_settings import OUTPUT_ID, OutputSettings
+from .output_settings import OUTPUT_ID, ModelRef, OutputSettings
 from .pacing import breathe
 from .rules import INHERIT, RULES_ID, DesignRules, NetLimits
 
@@ -175,6 +175,8 @@ class FootprintDef:
     pads: tuple[PadDef, ...]
     silk: tuple[SilkShape, ...]
     courtyard: BBox
+    #: The 3D model that its library gives it. A model chosen for the board comes first.
+    model: ModelRef | None = None
 
     @property
     def pad_numbers(self) -> list[str]:

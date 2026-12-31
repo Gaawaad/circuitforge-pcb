@@ -194,12 +194,18 @@ class SheetRenderer:
     def _pin_texts(self, p: QPainter, view: View, s: Symbol) -> None:
         name_color, number_color = self.color("name"), QColor(self.palette.theme.muted)
         named = s.symbol.names_shown
+        seen: set[tuple[int, int]] = set()
         for pin in s.symbol.pins:
+            if (pin.x, pin.y) in seen:
+                continue  # supply pins on top of each other: the first one speaks for all
+            seen.add((pin.x, pin.y))
             dx, dy = pin_direction(s, pin)
             x, y = s.pin_position(pin)
             middle = (x + dx * pin.length // 2, y + dy * pin.length // 2)
             gap = mm(0.35)
-            if dy:
+            if not pin.length and pin.name:
+                pass  # a pin that its library hides has no line on which a number could stand
+            elif dy:
                 self.text(p, view, (middle[0] - gap, middle[1]), pin.number, SMALL, number_color, "center", "above", 90)
             else:
                 self.text(p, view, (middle[0], middle[1] + gap), pin.number, SMALL, number_color, "center", "above")
