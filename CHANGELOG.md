@@ -9,6 +9,33 @@ The board edge can follow the parts.
 - Parts, traces and cut-outs stay where they are. A connector that reaches over the edge on purpose keeps its edge, and copper zones that covered the whole board get its new shape
 - The assistant can do it too: "fit the board to the components"
 
+## 3.3.0
+
+A new look for the chat with the assistant.
+
+- **The chat is a rounded window above the design.** Move it by its head, and drag its edges to change its size. One button pins it to the side like the other panels. Its place is remembered
+- **A small chip** in the corner of the design opens the chat. It looks around while the assistant works, so you can close the chat meanwhile. **Assistant > Show the character on the design** hides it
+- Your messages and the answers are bubbles. Each step of a task is a card with what was done and why, and a click shows its result
+- Below an answer: whether it was written on this computer or online, by which service and model, how long it took, and **What was used**
+- **Copy**, **Read aloud**, **Ask again**, and thumbs up or down. The assistant hears with your next question what you thought of the answer
+- **Earlier chats** can be opened again, searched and deleted. They are stored on your computer only, and a switch in their list turns that off
+- **Speak instead of typing.** Groq, Mistral or Google Gemini writes down what you say, and the text waits in the message until you send it. You are asked before the first recording goes out
+- Reading aloud uses a voice of your computer and sends nothing
+
+## 3.2.2
+
+The window fits the screen again when you go from the schematic to the PCB and back.
+
+- With many panels open, the PCB asked for more height than many screens have. The window then became larger than the screen, and its lowest rows were hidden behind the taskbar. Panels now become as low as the screen needs, and scroll when their buttons have no room
+- Every panel has the size again that you gave it when you come back from the other view, the 3D view or the production files. Before, some became a little lower or higher with every change
+
+## 3.2.1
+
+Find a part on the other side.
+
+- Right-click a part on the PCB and choose **Show in schematic**, or a part in the schematic and choose **Show in PCB**. **Ctrl+Shift+P** does the same in both directions. The view goes to the part and dims everything else until you click, edit or press **Esc**
+- It works for several selected parts at once, and names those that are on one side only
+
 ## 3.2.0
 
 Board edges that are easy to draw, with rounded corners and cut-outs.

@@ -65,6 +65,8 @@ class BoardCanvas(BaseCanvas):
         for signal in (state.boardChanged, state.analysisChanged, state.selectionChanged, state.optionsChanged):
             signal.connect(self.update)
         state.viewChanged.connect(self.restyle)
+        for signal in (state.boardChanged, state.selectionChanged, state.viewChanged):
+            signal.connect(self.end_spotlight)
         # The whole board, to put around the stretched picture while zooming out.
         self._overview: tuple[object, object, View, QPixmap] | None = None  # place, contents, view, picture
         self._rest = QTimer(self, singleShot=True, interval=400)
@@ -441,6 +443,18 @@ class BoardCanvas(BaseCanvas):
             )
             self._paint_moving_rats(p, preview)
         objects = state.board.objects
+        if self.lit:
+            self.dim(p, self.renderer.palette.theme.canvas)
+            self.renderer.draw_objects(
+                p,
+                self.view,
+                [objects[k] for k in self.lit if k in objects],
+                state.visible,
+                state.active_layer,
+                self.view.visible_box(self.width(), self.height()),
+                net_names=self.scene.names,
+                layers=state.board.layers,
+            )
         chosen = [preview.get(k) or objects.get(k) for k in state.selection]
         self.renderer.draw_selection(p, self.view, [o for o in chosen if o is not None])
         self.tool.paint(p)

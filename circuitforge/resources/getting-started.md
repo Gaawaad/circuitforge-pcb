@@ -142,25 +142,27 @@ Before you order, open the ZIP in the board maker's online preview and compare i
 
 ## 11. Ask the assistant (optional)
 
-Press **Ctrl+4**. The assistant uses an AI service with your own account, or a model on your own computer.
+Press **Ctrl+4**, or click the small chip in the corner of the design. The chat opens in a window that you can move by its head and size at its edges. A button in its head pins it to the side. The assistant uses an AI service with your own account, or a model on your own computer.
 
 1. Choose **AI settings** and paste a key for one or more services. **Get a key** opens the page where you make one. For Ollama, install it, get a model and switch it on; it needs no key.
 2. Try **Test**. The models are chosen for you; **Load list** shows what else you can use.
 3. Ask a question or for a change ("add a 100n capacitor at U1", "delete the zones without a net", "make the board 80 by 50 mm"), or choose **Review schematic** or **Review PCB**. To ask about a few parts, select them first.
 
-With several services, the assistant goes on with the next one when one reaches its limit. The **Routing** tab sets the order. Above the buttons, **Limits** shows what each service still allows.
+With several services, the assistant goes on with the next one when one reaches its limit. The **Routing** tab sets the order. Above the message, **Limits** shows what each service still allows.
 
 Before design data goes to a service on the internet, a window shows exactly what will be sent and to whom. Untick the services that must not get it. When you ask for a change, a preview opens. Changes that come with other answers have a link to it. It shows the board before and after, and what the rules check says. Nothing changes until you choose **Apply**, and **Ctrl+Z** takes it back.
 
 To solve reported problems, choose **Fix problems**, or type something like "solve my issues in the PCB". The program first tries its own repairs, which need no AI service, and shows them. Only what is left goes to the service.
 
-For a task that takes more than one answer, type the goal and choose **Work on it in steps** or press **Ctrl+Enter**: "make the LED blink at 2 Hz and check it with a simulation", or "size the supply traces for 2 A". The assistant makes a plan, calculates, simulates, tries changes on a copy and checks them. When it asks something, type the answer. The preview at the end shows all changes; nothing is changed before you choose **Apply**. Each step is one request to the AI service, so on a free plan it may have to pause.
+For a task that takes more than one answer, type the goal and choose **Work in steps** or press **Ctrl+Enter**: "make the LED blink at 2 Hz and check it with a simulation", or "size the supply traces for 2 A". The assistant makes a plan, calculates, simulates, tries changes on a copy and checks them. When it asks something, type the answer. The preview at the end shows all changes; nothing is changed before you choose **Apply**. Each step is one request to the AI service, so on a free plan it may have to pause.
 
 Write "Remember: use 0805 resistors" to have a rule followed from then on. When you correct the assistant, it may suggest such a rule itself. **Assistant > What the assistant remembers** shows all of them, to change or delete.
 
 The assistant also learns from what you do with its proposals. When you correct the same thing twice after applying a proposal, for example the footprint of resistors, it keeps to your choice from then on, in all projects. It also learns which kinds of changes you seldom keep. The same window shows what it learned and why. Remove a tick to stop using an entry, or choose **Forget selected** to delete it.
 
 **Explain** in the Messages panel tells you what a problem means, also without a service.
+
+The clock in the head of the chat lists earlier chats, to go on with one or to delete it. Click the microphone to speak instead of typing, and again when you are done. Below an answer you can copy it, have it read aloud, ask again, or say with a thumb whether it helped.
 
 The assistant can be wrong. The rule checks are exact; its opinions are not.
 
@@ -249,6 +251,7 @@ The files are only shown. They hold shapes, not parts, so they cannot be edited 
 
 - Wires and traces attached to a part follow it when it moves. Turn this off under **Edit > Traces and wires follow moved parts**.
 - **Ctrl+1** shows the schematic and **Ctrl+2** the PCB, **Ctrl+3** the 3D view, **Ctrl+4** the assistant, **Ctrl+5** the simulation, **Ctrl+6** the calculators and **Ctrl+7** the production files. The same parts stay selected.
+- To find a part on the other side, right-click it and choose **Show in schematic** or **Show in PCB**, or press **Ctrl+Shift+P**. The view goes to the part and dims everything else until you click or press **Esc**. This works for several selected parts, too.
 - Drag a selection box to the right to select what is fully inside it, or to the left to select everything it touches.
 - **Select** below the board sets what can be selected on the PCB: everything, only components, traces, vias or zones, or only the copper of one side. The buttons beside it switch each kind and side by itself. It works on what is selected already, too: press **Ctrl+A**, then choose **Traces only**. Vias belong to both sides, so they are left out when only one side is on.
 - Click the same spot again to reach an object underneath.

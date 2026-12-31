@@ -306,6 +306,7 @@ Acceptance: a user can give a board inner layers, route on them, use them as pla
 | Older projects open | Done | `test_older_files_have_two_layers_and_odd_ones_are_refused` |
 | Blind and buried vias | Open; they become normal vias | |
 | Thickness and material of each layer, impedance | Open | |
+
 ## Version 3.2: board edge and cut-outs
 
 Asked for by the user on 2026-12-31: "we need easy to create the board edge and the rounded edges and the empty parts in the boards".
@@ -322,6 +323,23 @@ Acceptance: a user can make a board of any size with rounded corners and cut-out
 | Cut-outs and curves of Altium, KiCad and Proteus projects | Done | `test_curves_of_other_programs_become_round_corners`, `test_cutouts_come_along` |
 | Edits asked for in the chat | Done with simulated answers | `test_corners_and_cutouts` |
 | Slots with copper on their wall | Open | |
+
+## Version 3.3: a new look for the chat
+
+> we want to make the ai chat some thing like this (with a picture of a rounded chat window)
+
+Acceptance: the chat looks like a conversation, shows what each step did and who answered, stays out of the way of the design, and can be used by voice.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| A window above the design that moves, changes its size and can be pinned | Done | `test_the_window_opens_moves_pins_and_is_remembered` |
+| Step cards with their results | Done | `test_steps_are_cards_that_open_and_stay_open` |
+| Service, model, time and what was used below each answer | Done | `test_an_answer_says_who_wrote_it_and_what_was_used` |
+| Copy, ask again, thumbs | Done | `test_thumbs_reach_the_model_with_the_next_question`, `test_asking_again_leaves_out_the_answer_before` |
+| Voice input, only to services that the user agreed to | Done with simulated services and a simulated microphone | `test_speech_goes_into_the_message_and_is_not_sent`, `test_the_user_is_asked_before_a_recording_goes_out` |
+| Answers read aloud | Done | `test_answers_are_read_aloud_when_wanted` |
+| Earlier conversations kept and opened again | Done | `test_an_earlier_chat_is_opened_again`, `test_chats_are_searched_deleted_and_not_kept_when_unwanted` |
+| Talking hands-free | Open | |
 
 ## Version 3.4: a board edge that follows the parts
 
@@ -354,6 +372,7 @@ Asked for by the user on 2026-12-31: "fit the board on the component removing th
 | 3.0 | Done: editors for symbols and footprints, with a library of the user's own parts |
 | 3.1 | Done: boards with 2 to 32 copper layers |
 | 3.2 | Done: rounded corners, cut-outs and an easier way to draw the board edge |
+| 3.3 | Done: a new look for the chat, earlier chats, voice input and answers read aloud |
 | 3.4 | Done: a board edge that follows the parts |
 | 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
 | 3.x (proposed) | Further import formats, one at a time |

@@ -111,6 +111,7 @@ circuitforge/
     answers.py        the form of an answer, and its check
     proposals.py      tries proposed changes on a copy
     edits.py          the edits by hand that can be proposed: copper, board, rules, names, drawing
+    hearing.py        turns a recording into text
     drafts.py         asks for the circuit in documents, and checks the list that comes back
     agent.py          tasks in several steps, with the tools of the program
     experience.py     what the user's decisions about proposals teach
@@ -152,7 +153,13 @@ circuitforge/
     view3d.py, view3d_window.py
                       the OpenGL view and its tab
     fab_view.py       the tab for Gerber and drill files
-    assistant.py      the conversation
+    assistant.py      what the chat does
+    chat.py           how a conversation looks: bubbles, step cards, the line below an answer
+    chat_window.py    the window above the design, and pinning to the side
+    chat_character.py, chat_icons.py
+                      the small chip, and the icons of the chat
+    earlier_chats.py  conversations kept as files, and their list
+    voice.py          the microphone, and reading aloud
     task.py           tasks in several steps, as the conversation shows them
     notes_dialog.py   what the assistant remembers and learned
     learning.py       watches what becomes of proposals

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QInputDialog, QLineEdit, QWidget
+from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtWidgets import QComboBox, QInputDialog, QLineEdit, QScrollArea, QWidget
 
 from .state import AppState
 
@@ -14,6 +14,58 @@ NEW_NET = "New net…"
 
 def plural(count: int, noun: str) -> str:
     return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+class Shrinkable(QScrollArea):
+    """Lets its content become smaller than it needs, and scrolls it then.
+
+    The panels of a window need their sizes one beside the other. Without this they could ask for more than the
+    screen has, and Qt then makes the window larger than the screen.
+    """
+
+    LEAST_WIDTH = 300
+
+    def __init__(self, content: QWidget, least_height: int) -> None:
+        super().__init__()  # not resizable by Qt, which would scroll as soon as the content has less than it likes
+        self._least_height = least_height
+        self.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setWidget(content)
+
+    def sizeHint(self) -> QSize:
+        return self.widget().sizeHint() + QSize(self._bars()[0], 0)
+
+    def minimumSizeHint(self) -> QSize:
+        least = self._content_minimum()
+        width = least.width() + self._bars()[0]
+        return QSize(min(width, self.LEAST_WIDTH), min(least.height(), self._least_height))
+
+    def _content_minimum(self) -> QSize:
+        return self.widget().minimumSizeHint().expandedTo(self.widget().minimumSize())
+
+    def _bars(self) -> tuple[int, int]:
+        """Width and height that the scroll bars take from the content now."""
+        room, least = self.maximumViewportSize(), self._content_minimum()
+        wide, high = self.verticalScrollBar().sizeHint().width(), self.horizontalScrollBar().sizeHint().height()
+        right = wide if least.height() > room.height() else 0
+        below = high if least.width() + right > room.width() else 0
+        if below and least.height() + below > room.height():
+            right = wide
+        return right, below
+
+    def _fit(self) -> None:
+        room, (right, below) = self.maximumViewportSize(), self._bars()
+        self.widget().resize(QSize(room.width() - right, room.height() - below).expandedTo(self._content_minimum()))
+        self.updateGeometry()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit()
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.widget() and event.type() == QEvent.Type.LayoutRequest:
+            self._fit()
+        return super().eventFilter(watched, event)
 
 
 class CommitEdit(QLineEdit):

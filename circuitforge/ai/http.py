@@ -28,7 +28,7 @@ class HttpRequest:
     method: str
     url: str
     headers: Mapping[str, str] = field(default_factory=dict, repr=False)  # may hold a key, so never printed
-    body: Any = None  # sent as JSON
+    body: Any = None  # sent as JSON, except for bytes, whose kind the headers name
     timeout: float = 60.0
 
 
@@ -56,9 +56,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def send(request: HttpRequest) -> HttpResponse:
-    data = None if request.body is None else json.dumps(request.body).encode("utf-8")
+    raw_body = isinstance(request.body, bytes)
+    data = request.body if raw_body or request.body is None else json.dumps(request.body).encode("utf-8")
     headers = {"Accept": "application/json", "User-Agent": "CircuitForge", **request.headers}
-    if data is not None:
+    if data is not None and not raw_body:
         headers["Content-Type"] = "application/json"
     raw = urllib.request.Request(request.url, data=data, headers=headers, method=request.method)
     handlers: list[Any] = [_NoRedirect()]

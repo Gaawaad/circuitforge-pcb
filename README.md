@@ -86,7 +86,7 @@ The pictures show the example that comes with the program, sample files made for
 
 ![The assistant beside the board](docs/screenshot-assistant.png)
 
-*The assistant. The answer in this picture is a made-up sample, not the output of a real model.*
+*The assistant in its window above the design. The words are a made-up sample, not the output of a real model.*
 
 ## Run it
 
@@ -121,6 +121,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Electrical rules | 19 rules, checked while you draw. Each can be an error, a warning, information or off. Single violations can be accepted with a written reason |
 | Schematic to PCB | Parts and connections appear on the PCB when its tab opens. Footprint and pin-to-pad assignment per part, a list of every difference before anything changes, renamed nets keep their traces, one undo step |
 | PCB to schematic | References and values changed on the board can be taken back |
+| Finding parts | **Show in schematic** and **Show in PCB** go from the selected parts to the same parts on the other side and highlight them |
 | Board | 2 to 32 copper layers with names of your own; rectangular, round and free outlines with rounded corners; cut-outs as rectangles, circles, slots or any shape; sides, corners and radii that can be dragged or typed; an edge that follows the parts and leaves out empty areas |
 | Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
@@ -136,7 +137,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
 | Circuits from documents (optional, with an AI service) | A draft of the schematic from a PDF, a picture, a Word file or notes, checked by you beside its source before it is added |
-| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve; work in several steps with the calculators, the simulation and the rule checks; a list of your preferences and corrections that it keeps to; rules that it learns from the proposals you keep, change, undo or leave out |
+| AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve; work in several steps with the calculators, the simulation and the rule checks; a list of your preferences and corrections that it keeps to; rules that it learns from the proposals you keep, change, undo or leave out; a chat window above the design or at the side, with voice input and answers read aloud |
 | Reports | The check results as a web page or a CSV table |
 | Editing | Undo and redo, multi-selection, a selection filter by kind of object and board side, move, rotate, flip, duplicate, delete, nudge; attached traces follow parts |
 | View | Zoom, pan, fit, grid and snapping, mm and mil, measuring, layer visibility and colours, dark and light themes |
@@ -153,6 +154,8 @@ Press **F2** in the application for all shortcuts.
 - The data holds parts, connections, positions, rules and reported problems. It never holds file names, the title or the author. Values, net names and properties that you wrote are part of it.
 - When a proposed change does not work, the result of trying it is sent back once so that the model can correct itself. A request that is too large is sent again with less data.
 - When the assistant works in steps, every step sends the design with the changes tried so far, and the results of checks, calculations and simulations. The window at the start says so, and the same services get it.
+- Voice input sends your recording, and nothing of your design, to Groq, Mistral or Google Gemini, whichever you have switched on. You are asked before the first one. The recording is deleted from your computer right after it was read. Reading aloud uses a voice of your computer and sends nothing.
+- Your chats are stored on your computer, apart from the project, until you delete them under **Assistant > Earlier chats** or switch that off there. The last 100 are kept. Going on with one sends its last questions and answers along with the next question, and you see that first.
 - What the assistant remembers is stored in the settings of the program, not in the project, and goes along with every question.
 - What it learns from your decisions is kept in the same place, on your computer. It consists of fixed sentences of the program, such as "For the symbol Resistor, use the footprint R_0805". They name no part, net or project. You can read, switch off and delete each one, or switch learning off.
 - With Ollama on your own computer, nothing leaves it. **Never send design data to other computers** makes sure of that.
@@ -165,6 +168,7 @@ Press **F2** in the application for all shortcuts.
 - **The assistant can be wrong**, also when it sounds certain. It sees an extract of the design as text. Treat its answers as hints for an engineer.
 - **A draft from a document needs checking.** Models misread small print and crossing lines, and small models on your own computer do so more often. The checks find open pins and names that do not fit, but not a wrong value or a wrong connection that looks right. This was tested with simulated answers, not with real models.
 - **Work in steps** was tested with simulated answers and the real simulator, not with real models. Small models may plan badly or give up early. A task ends after 15 steps and can then be continued.
+- **Voice input and reading aloud** were tested with simulated services and a simulated microphone. They use the recorder and the voices of Windows. On Linux they need `arecord` and `espeak-ng`, and on macOS there is no voice input.
 - A draft holds 150 parts at most, and takes one circuit at a time. Old Word files (`.doc`) have to be saved as `.docx` or PDF first.
 - The connections to the AI services were tested with simulated servers built from their documentation, not with real accounts. If a service answers differently, the error message says so.
 - Repairs handle what has a clear answer. Whether an open input belongs to one net or another, or how two outputs that work against each other should be separated, stays your decision.
