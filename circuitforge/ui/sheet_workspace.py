@@ -306,6 +306,9 @@ class SheetWorkspace(Workspace):
         if not self.tool_takes("select_all"):
             self.sheet.select(self.sheet.design.objects)
 
+    def invert_selection(self) -> None:
+        self.sheet.select(set(self.sheet.design.objects) - self.sheet.selection)
+
     def _selected_net(self):
         by_object, by_pin = self.sheet.netlist.by_object, self.sheet.netlist.by_pin
         for key in sorted(self.sheet.selection):
