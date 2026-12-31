@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.5.2
+
+Chooses what a selection takes, and lets the chat edit the design.
 
 - **Selection filter for the PCB**, in a bar below the board and in the **Board** and right-click menus: select only components, traces, vias, zones, the top copper or the bottom copper, or switch each kind and side by itself. It applies to clicks, selection boxes, **Select all** and **Select whole net**, and narrows what is selected already. With **Everything** the whole selection comes back
 - Panels and toolbars start in their default places once, because there is a new bar
