@@ -131,6 +131,7 @@ circuitforge/
     calculators_window.py
                       the calculators
     fixing.py         repairs and proposals: work beside the window, preview, applying
+    fix_bar.py        the bar above the list of problems that shows how far that work is
     import_report.py  what an import changed or left out
     recovery.py       autosave and crash recovery
   app.py              start-up, logging, unexpected-error handling
@@ -193,7 +194,9 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Proposals are judged by the rule checks.** `plan` accepts a fixed list of edits, checks what it is given, and applies them to a copy with the same operations the tools use. The preview compares both rule checks before and after. A plan with errors is described to the model once, which may answer with a better one. Approval submits ordinary changes, which can be undone.
 
-**Repairs never guess.** For each rule, `repairs.py` lists ways to solve a problem. Each way is tried on a copy and both checks run again. It counts only if the problem is gone and no error is new; the way with the fewest new warnings wins. Rules without an entry need a decision by the user.
+**Repairs never guess.** For each rule, `repairs.py` lists ways to solve a problem. Each way is tried on a copy and both checks run again. It counts only if the problem is gone and no error is new; the way with the fewest new warnings wins. Rules without an entry need a decision by the user. Many problems of one kind are first repaired together, with one check for all of them; what does not fit is left to the single repairs.
+
+**Repairs outlive edits.** The search works on a snapshot while the user goes on. Each repair, or each piece of a large one, knows the objects that it changes as they were. `refit` makes them again on the design as it is now and drops those whose objects were edited, whose problem is gone, or that would cause a new problem.
 
 **The simulator is a separate program.** ngspice runs as its own process in a temporary folder, with a time limit, and can be stopped. A crash or an endless calculation cannot harm the window. Nets and parts get neutral names in its input, so no name in a design can be read as a command. Its start file is replaced, so results do not depend on the user's own settings.
 
