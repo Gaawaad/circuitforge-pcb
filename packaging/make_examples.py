@@ -12,18 +12,23 @@ from __future__ import annotations
 import sys
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from pathlib import Path
+
+from advanced_examples import ADVANCED, SMALLER
+from example_form import CP5, CP6, CP8, T2, T3, Example, Parts, header, round_cap, small
+from example_routes import draw_pairs, draw_traces, place_names, route, widen
 
 from circuitforge.core import ops
 from circuitforge.core.arrange import arrange, difference
+from circuitforge.core.collection import collection
 from circuitforge.core.connectivity import analyse
 from circuitforge.core.document import Document
 from circuitforge.core.drafting import Circuit, DraftNet, DraftPart, _Drawing, _matches, _put, _Tip
 from circuitforge.core.drc import run_drc
 from circuitforge.core.erc import run_erc
 from circuitforge.core.library import builtin_library
-from circuitforge.core.model import BoardInfo, Component, Layer, new_id
+from circuitforge.core.model import BoardInfo, Component, PadConnection, new_id
 from circuitforge.core.project import Project, save
 from circuitforge.core.repairs import repair_all
 from circuitforge.core.rules import RULES_ID, AcceptedIssue, DesignRules, NetClass, NetLimits
@@ -199,46 +204,6 @@ Ro oc co 400
 
 
 # -- circuits --------------------------------------------------------------------
-
-#: ref: (symbol, value, footprint)
-Parts = dict[str, tuple[str | SymbolDef, str, str]]
-Place = tuple[float, float, float]  # x mm, y mm, rotation
-
-R, C = "R_0805", "C_0805"
-CP5, CP6, CP8 = "CP_Radial_D5.0_P2.00", "CP_Radial_D6.3_P2.50", "CP_Radial_D8.0_P3.50"
-T2, T3 = "TerminalBlock_2P_P5.08", "TerminalBlock_3P_P5.08"
-
-
-def header(pins: int) -> str:
-    return f"PinHeader_1x{pins:02d}_P2.54"
-
-
-def small(value: str) -> tuple[str, str, str]:
-    """A chip resistor or a ceramic capacitor."""
-    return ("Capacitor", value, C) if value[-1] in "pnu" else ("Resistor", value, R)
-
-
-def round_cap(value: str, footprint: str) -> tuple[str, str, str]:
-    return "Capacitor_Polarised", value, footprint
-
-
-@dataclass
-class Example:
-    title: str
-    size: tuple[float, float]  # mm
-    parts: Parts
-    nets: dict[str, str]  # name: pins
-    drawn: dict[str, tuple]  # place in the schematic in steps of 50 mil: x, y, turn, mirrored
-    places: dict[str, Place]  # what has its place on the board; the rest is arranged
-    level: str = ""  # connectors with their supply symbols pointing away, because the pins are close together
-    labels: str = ""  # nets and single pins that get a label instead of a wire
-    unused: str = ""
-    sim: dict = field(default_factory=dict)
-    probes: str = ""  # such as "U1.3 i:R3.1"
-    models: dict[str, tuple[str, str]] = field(default_factory=dict)  # ref: (model, pin order)
-    model_text: str = ""
-    wide: dict[str, float] = field(default_factory=dict)  # net: trace width in mm
-    holes: bool = True
 
 
 def power_supply() -> Example:
@@ -840,6 +805,7 @@ EXAMPLES: dict[str, Callable[[], Example]] = {
     "arduino-board": arduino,
     "low-pass-filter": lowpass,
     "level-shifter": level_shifter,
+    **ADVANCED,
 }
 
 # -- making them -----------------------------------------------------------------
@@ -855,6 +821,7 @@ class _Drawn(_Drawing):
     def __init__(self, circuit: Circuit, example: Example) -> None:
         self.example = example
         self.labels = set(example.labels.split())
+        self.signed: set[tuple[int, int]] = set()
         super().__init__(circuit, wired=True)
 
     def _place_all(self, spread: bool) -> None:
@@ -863,7 +830,10 @@ class _Drawn(_Drawing):
             self._take(self._symbol(part, (x, y), *more))
 
     def _sign(self, net: int, tip: _Tip) -> None:
-        way = self._stub(net, tip, 2) if tip.ref in self.example.level.split() else None
+        if tip.at in self.signed:
+            return None
+        self.signed.add(tip.at)
+        way = self._stub(net, tip, 2) if tip.out[0] and tip.ref in self.example.level.split() else None
         if way is None:
             return super()._sign(net, tip)
         name = self.circuit.nets[net].name
@@ -877,22 +847,29 @@ class _Drawn(_Drawing):
         self.signs.append((min(at[0], far), at[1] - 1, max(at[0], far), at[1] + 1))
 
     def _wire_up(self, net: int, tips: list[_Tip]) -> list[list[_Tip]]:
-        if self.circuit.nets[net].name in self.labels:
-            return [[t] for t in tips]
+        name, wired = self.circuit.nets[net].name, self.example.wired.split()
+        if name in self.labels or (wired and name not in wired):
+            return [[t] for t in {t.at: t for t in tips}.values()]  # some pins of a symbol lie on each other
         alone = [t for t in tips if f"{t.ref}.{t.number}" in self.labels]
         return super()._wire_up(net, [t for t in tips if t not in alone]) + [[t] for t in alone]
 
 
 def make(example: Example) -> tuple[Project, list[str]]:
     """The project, and what is wrong with it."""
-    symbols, footprints = symbol_library(), builtin_library()
+    symbols, footprints = symbol_library(), dict(builtin_library())
+    for _, _, name in example.parts.values():
+        if name and name not in footprints and (found := collection().footprint_named(name)):
+            footprints[name] = SMALLER.get(name, lambda f: f)(found)
+    parts = [
+        DraftPart(ref, symbols[symbol] if isinstance(symbol, str) else symbol, value, footprint or None)
+        for ref, (symbol, value, footprint) in example.parts.items()
+    ]
+    used = {pin for text in example.nets.values() for pin in _pins(text)}
+    spare = [(p.ref, pin.number) for p in parts if p.ref in example.spare.split() for pin in p.symbol.pins]
     circuit = Circuit(
-        [
-            DraftPart(ref, symbols[symbol] if isinstance(symbol, str) else symbol, value, footprint or None)
-            for ref, (symbol, value, footprint) in example.parts.items()
-        ],
+        parts,
         [DraftNet(name, _pins(text)) for name, text in example.nets.items()],
-        list(_pins(example.unused)),
+        [*_pins(example.unused), *(pin for pin in spare if pin not in used)],
     )
     project = Project(editor={"grid": mm(0.5), "units": "mm", "workspace": "schematic"})
     sheet = project.schematic
@@ -920,7 +897,7 @@ def make(example: Example) -> tuple[Project, list[str]]:
     width, height = example.size
     doc.execute("Info", {"info": BoardInfo(example.title, "A", "")})
     doc.execute("Outline", ops.set_outline(ops.rectangle((0, 0), (mm(width), mm(height)))))
-    plan = plan_board_update(sheet, doc.design)
+    plan = plan_board_update(sheet, doc.design, library=footprints)
     if plan.problems:
         return project, plan.problems
     doc.execute("Parts", plan.changes)
@@ -938,24 +915,51 @@ def make(example: Example) -> tuple[Project, list[str]]:
             )
             doc.execute("Hole", changes)
     nets = {n.name: n for n in doc.design.nets}
+    if example.inner:
+        doc.execute("Layers", ops.set_layers(doc.design, [(None, name) for name in example.inner]))
+    doc.execute("Rules", {RULES_ID: DesignRules(limits=example.limits)})
     if example.wide:
         classes = tuple(
             NetClass(f"w{int(w * 100)}", f"{w:g} mm wide", NetLimits(trace_width=mm(w)))
             for w in sorted(set(example.wide.values()))
         )
-        doc.execute("Classes", {RULES_ID: DesignRules(classes=classes)})
+        doc.execute("Classes", {RULES_ID: replace(doc.design.rules, classes=classes)})
         for name, w in example.wide.items():
             doc.execute("Class", {nets[name].id: replace(nets[name], net_class=f"w{int(w * 100)}")})
-    _, changes = ops.board_zone(doc.design, Layer.BOTTOM, nets["GND"].id)
-    doc.execute("Ground plane", changes)
+    for layer, name in example.planes.items():
+        _, changes = ops.board_zone(doc.design, layer, nets[name].id)
+        if area := example.plane_area:
+            corners = ops.rectangle((mm(area[0]), mm(area[1])), (mm(area[2]), mm(area[3])))
+            _, changes = ops.add_zone(corners, layer, nets[name].id)
+        doc.execute("Plane", changes)
+    for layer, name, (x0, y0, x1, y1) in example.pours:
+        key, changes = ops.add_zone(ops.rectangle((mm(x0), mm(y0)), (mm(x1), mm(y1))), layer, nets[name].id)
+        doc.execute("Area", {key: replace(changes[key], connection=PadConnection.SOLID, priority=1)})
+    if example.traces:
+        doc.execute("Traces", difference(doc.design, draw_traces(doc.design, example.traces)))
+    if example.pairs:
+        doc.execute("Pairs", difference(doc.design, draw_pairs(doc.design, example.pairs)))
     loose = {
         c.id for c in doc.design.components if isinstance(c, Component) and c.ref not in example.places and c.pad_nets
     }
     if loose:
-        doc.execute("Arrange", arrange(doc.design, sheet, only=loose, seconds=15).changes)
-    found = repair_all(doc.design, sheet, seconds=30, sides=("pcb",))
-    doc.execute("Route", difference(doc.design, found.board))
-    if example.unused:  # the outputs that are left open are open on purpose
+        changes = arrange(doc.design, sheet, only=loose, seconds=15).changes
+        doc.execute("Arrange", {i: o for i, o in changes.items() if isinstance(o, Component)})  # traces come later
+    if example.inner:
+        doc.execute(
+            "Traces",
+            difference(
+                doc.design,
+                route(doc.design, mm(example.signal), example.seconds, example.belly.split(), example.strong.split()),
+            ),
+        )
+        for name, w in example.heavy.items():
+            doc.execute("Widths", widen(doc.design, nets[name].id, mm(w)))
+        doc.execute("Names", difference(doc.design, place_names(doc.design)))
+    else:
+        found = repair_all(doc.design, sheet, seconds=30, sides=("pcb",))
+        doc.execute("Route", difference(doc.design, found.board))
+    if example.unused or example.spare:  # the outputs that are left open are open on purpose
         rules = doc.design.rules
         known = tuple(
             AcceptedIssue(i.key, i.text, "Not needed in this circuit")
@@ -964,7 +968,7 @@ def make(example: Example) -> tuple[Project, list[str]]:
         )
         doc.execute("Accept", {RULES_ID: replace(rules, accepted=known)})
     project.board.revision = sheet.revision = 0
-    problems = [f"schematic: {i.text}" for i in run_erc(sheet).issues]
+    problems = [f"schematic: {i.text}" for i in run_erc(sheet, footprints=footprints).issues]
     problems += [f"board: {i.text}" for i in run_drc(project.board).issues]
     problems += [f"{len(analyse(project.board).rats)} connections are missing"] * bool(analyse(project.board).rats)
     return project, problems

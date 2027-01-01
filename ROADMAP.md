@@ -427,6 +427,19 @@ Acceptance: a user sees several different placements of the whole board that sui
 | Parts on both sides of the board | Open | |
 | Connectors at angles other than 90° on round boards | Open | |
 
+## Version 3.9: examples with more than two layers
+
+Acceptance: a user can open finished boards with 4 and 6 copper layers and see how planes, vias below chips and differential pairs are used. Every example passes both rule checks.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Four circuits with 4 layers and one with 6, with schematic and routed board, without rule violations | Done | `test_an_example_has_no_problems`, `test_boards_with_inner_layers_use_them` |
+| A simulation of the step-down converter that holds 5 V | Done | `test_the_converter_holds_its_voltage` |
+| USB and Ethernet as differential pairs | Done | `test_the_network_lines_are_pairs` |
+| A sheet that grows with a large schematic | Done | `test_a_large_drawing_gets_a_larger_sheet` |
+| Pictures of these boards on the project page | Done | |
+| The boards built and measured | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -451,6 +464,7 @@ Acceptance: a user sees several different placements of the whole board that sui
 | 3.6 | Done: differential pairs with impedance |
 | 3.7 | Done: text on the top and bottom silkscreen, in several fonts |
 | 3.8 | Done: several placements of the whole board from its inputs, outputs and shape, with a recommendation |
+| 3.9 | Done: five advanced examples with 4 and 6 copper layers |
 | 3.x | Schematics with several sheets, variants, board panels, KiCad export, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |
 

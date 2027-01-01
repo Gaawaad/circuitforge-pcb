@@ -87,7 +87,8 @@ circuitforge/
     part_updates.py   brings a changed part to the designs that use it
     project.py        file format, validation, migration, atomic saving
     example.py        the first example project, the 555 blinker
-    examples.py       the list of all examples; packaging/make_examples.py makes their files
+    examples.py       the list of all examples; packaging/make_examples.py makes their files. The boards with inner
+                      layers are in advanced_examples.py beside it, and example_routes.py routes their fine pins
     importers.py      the list of programs whose projects can be opened
     imported.py       result and report of an import
     kicad.py          reads KiCad's text files

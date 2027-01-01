@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.9.0
+
+Five advanced examples with more than two copper layers, under **File > Open an example**.
+
+- **12 V to 5 V converter for 3 A**, 4 layers, with a simulation. Press **F9** to see it start and take a jump of the load
+- **Quiet stepper motor driver** with a TMC2209, 4 layers
+- **RP2040 board** with USB-C and 16 MB of memory, 4 layers
+- **ESP32 Wi-Fi board** with USB-C and automatic reset, 4 layers
+- **STM32 board** with Ethernet, microSD and USB-C, 6 layers. USB and the network lines are differential pairs
+- A large schematic gets a larger sheet by itself, from A4 up to A0
+- All of them pass both rule checks. None has been built as real hardware yet, so check one against the datasheets before you order it
+- New pictures of these boards on the project page
+
 ## 3.8.0
 
 Several placements of the whole board to choose from, with a recommendation.

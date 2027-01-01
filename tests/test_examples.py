@@ -11,9 +11,12 @@ from test_ui import app, ui  # noqa: F401
 from circuitforge.core.connectivity import analyse
 from circuitforge.core.drc import run_drc
 from circuitforge.core.erc import run_erc
-from circuitforge.core.examples import BLINKER, EXAMPLES, open_example
+from circuitforge.core.examples import BLINKER, EXAMPLES, find, open_example
+from circuitforge.core.library import footprint_library
+from circuitforge.core.schematic import SHEETS, sheet_for
 from circuitforge.core.simulation import SIM_ID
 from circuitforge.core.sync import plan_board_update
+from circuitforge.core.units import mm
 from circuitforge.sim.engine import find_engine
 from circuitforge.sim.simulate import measure, simulate
 from circuitforge.ui import main_window
@@ -32,7 +35,8 @@ def test_the_list_and_the_files_agree():
 @pytest.mark.parametrize("key", KEYS)
 def test_an_example_has_no_problems(key):
     project = open_example(key)
-    assert run_erc(project.schematic).issues == []
+    footprints = footprint_library() | project.board.footprints  # as the program does it
+    assert run_erc(project.schematic, footprints=footprints).issues == []
     assert run_drc(project.board).issues == []
     conn = analyse(project.board)
     assert not conn.rats and not conn.shorts and project.board.traces
@@ -115,6 +119,29 @@ def test_the_shifter_reaches_both_levels():
     assert min(found["HIGH1"].y[-20:]) < 0.1
 
 
+@needs_engine
+def test_the_converter_holds_its_voltage():
+    out = curves("step-down-converter")["+5V"]
+    late = [y for x, y in zip(out.x, out.y, strict=True) if x > 0.9 * out.x[-1]]
+    assert sum(late) / len(late) == pytest.approx(5, rel=0.03) and max(out.y) < 5.5
+
+
+@pytest.mark.parametrize("key", [e.key for e in EXAMPLES if "layers" in e.title])
+def test_boards_with_inner_layers_use_them(key):
+    board = open_example(key).board
+    inner = board.layers[1:-1]
+    assert f"{len(inner) + 2} layers" in find(key).title
+    for layer in inner:
+        assert any(z.layer == layer for z in board.zones) or any(t.layer == layer for t in board.traces), layer
+    planes = {z.net for z in board.zones if z.layer in inner}
+    assert len(planes) >= 2 and sum(v.net in planes for v in board.vias) >= 10
+
+
+def test_the_network_lines_are_pairs():
+    pairs = open_example("ethernet-board").board.rules.pairs
+    assert {p.impedance for p in pairs} == {90, 100}
+
+
 def test_only_the_example_without_a_simulation_says_so():
     for example in EXAMPLES:
         assert bool(open_example(example.key).schematic.objects[SIM_ID].probes) == example.simulated
@@ -140,3 +167,13 @@ def test_an_example_is_chosen_in_the_window(ui, monkeypatch):  # noqa: F811
     before = ui.w.state.board
     ui.w.choose_example()
     assert ui.w.state.board is before
+
+
+def test_a_large_drawing_gets_a_larger_sheet():
+    assert sheet_for(mm(290), mm(200)) == SHEETS[0]
+    assert sheet_for(mm(290), mm(220)) == SHEETS[1]
+    assert sheet_for(mm(9000), mm(1)) == SHEETS[-1]
+    for example in EXAMPLES:
+        box = open_example(example.key).schematic.bbox()
+        paper = sheet_for(box[2], box[3])
+        assert box[0] >= mm(5) and box[1] >= mm(5) and box[2] <= paper[0] - mm(5) and box[3] <= paper[1] - mm(5)

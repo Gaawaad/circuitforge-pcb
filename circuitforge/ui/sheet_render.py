@@ -9,12 +9,25 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 
 from ..core.geometry import BBox, Point, bbox_overlap
 from ..core.model import BoardInfo
-from ..core.schematic import GRID, Junction, Label, NoConnect, PinDef, Schematic, SheetObject, Symbol, Wire, label_end
+from ..core.schematic import (
+    GRID,
+    SHEETS,
+    Junction,
+    Label,
+    NoConnect,
+    PinDef,
+    Schematic,
+    SheetObject,
+    Symbol,
+    Wire,
+    label_end,
+    sheet_for,
+)
 from ..core.units import mm
 from .render import View
 from .theme import Palette
 
-SHEET: BBox = (0, 0, mm(297), mm(210))  # A4 landscape
+SHEET: BBox = (0, 0, *SHEETS[0])
 MARGIN = mm(7)
 TEXT = mm(1.5)  # height of references, values and labels
 SMALL = mm(1.15)  # height of pin names and numbers
@@ -75,9 +88,11 @@ class SheetRenderer:
 
     # -- sheet ------------------------------------------------------------
 
-    def draw_sheet(self, p: QPainter, view: View, info: BoardInfo, name: str, width: int, height: int) -> None:
-        """Paper, grid, frame and title block."""
-        x0, y0, x1, y1 = SHEET
+    def draw_sheet(
+        self, p: QPainter, view: View, info: BoardInfo, name: str, width: int, height: int, content: BBox | None = None
+    ) -> None:
+        """Paper, grid, frame and title block. The paper is as large as ``content`` asks for."""
+        x0, y0, x1, y1 = (0, 0, *sheet_for(content[2], content[3])) if content else SHEET
         paper = QRectF(view.to_screen((x0, y1)), view.to_screen((x1, y0)))
         p.fillRect(paper, self.color("paper"))
         step = GRID * 2

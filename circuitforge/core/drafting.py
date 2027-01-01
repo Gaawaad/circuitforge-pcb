@@ -19,7 +19,7 @@ from .library import footprint_library
 from .model import natural_key, new_id
 from .netlist import build_netlist
 from .ops import OperationError, next_reference
-from .schematic import GRID, Label, NoConnect, Schematic, Symbol, SymbolDef
+from .schematic import GRID, Label, NoConnect, Schematic, Symbol, SymbolDef, sheet_for
 from .sheet_ops import SheetChanges, add_wires, snap
 from .symbols import is_ground, is_supply, supply_symbol
 from .units import mm
@@ -30,7 +30,6 @@ Box = tuple[int, int, int, int]
 MOST_PARTS = 150
 LONGEST_WIRE = 60  # what a wire may cost before a label is clearer
 _BEND, _CROSSING = 4, 7
-_SHEET = (mm(297), mm(210))
 _MADE_UP = re.compile(r"^(?:N|NET|NODE|\$|N\$)?[-_ ]?\W?\d+$|^N_|^NET-", re.I)
 
 
@@ -168,8 +167,9 @@ def _put(objects: SheetChanges, sheet: Schematic) -> SheetChanges:
     else:
         # Above the title block, and never over the left or the upper edge.
         width, height = box[2] - box[0], box[3] - box[1]
-        left = max(mm(15), (_SHEET[0] - width) // 2)
-        top = _SHEET[1] - max(mm(15), (_SHEET[1] - mm(20) - height) // 2)
+        paper = sheet_for(width + mm(20), height + mm(35))
+        left = max(mm(15), (paper[0] - width) // 2)
+        top = paper[1] - max(mm(15), (paper[1] - mm(20) - height) // 2)
         at = (left - box[0], top - box[3])
     dx, dy = snap(at)
 
