@@ -237,6 +237,8 @@ class MainWindow(QMainWindow):
         if self.page is page:
             return
         if self.page is None:
+            if isinstance(page, View3DWindow) and self.active is self.sheet:
+                self._carry_selection(self.pcb)
             self._remember_sizes()
             self.active.remember_bars()
             self.active.canvas.tool.cancel()
@@ -765,6 +767,8 @@ class MainWindow(QMainWindow):
     def _escape(self) -> None:
         if not self.page:
             self.active.canvas.escape()
+        elif isinstance(self.page, View3DWindow):
+            self.page.escape()
 
     def _fit(self) -> None:
         self.page.fit() if self.page else self.active.canvas.zoom_fit()
@@ -1278,6 +1282,7 @@ class MainWindow(QMainWindow):
             self._calculators.close()
         if self._view3d is not None:
             self._view3d.view.closing()
+            self._view3d.preview.view.closing()
         if self._fab is not None:
             self._fab.closing()
         event.accept()

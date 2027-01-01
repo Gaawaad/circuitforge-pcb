@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.12.1
+
+Select parts in the 3D view and bring their models into place.
+
+- **Click a part in the 3D view** and its package is highlighted in the list. Select a package in the list and its parts are highlighted on the board. Parts that are hidden behind something shine through
+- **The same selection everywhere.** What you select in 3D is also selected in the PCB and the schematic, and the other way round
+- **Clear selection** takes the highlight away. So does the **Esc** key, or a click beside the board
+- **A small picture at the bottom right** shows only the selected part on its pads. It turns together with the board
+- **Move a model with buttons.** Arrows move it in the direction you see, by the step you choose. Others turn it, lift it, lower it or tip it over. **Undo** takes back the last change
+- **Align to pads** puts a model back in the best place in one press. **On the board** lets it touch the board
+- **Zoom to selected** is a checkbox that brings the selected part close and makes the others see-through
+- **A warning when parts touch** or are too tall for the height you allow. It names the parts and marks them red on the board, and a click on a line shows the place
+
+The check for touching parts compares the boxes around the models, so parts with a round or slanted shape can be reported although a little air is left between them.
+
 ## 3.12.0
 
 Find, compare and remember the 3D shapes of packages.

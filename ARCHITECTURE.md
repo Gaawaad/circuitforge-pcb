@@ -80,6 +80,7 @@ circuitforge/
     user_library.py   the file with the user's own parts
     collection.py     the parts that come with the program: search and drawings
     shape_search.py   3D models of the collection that fit a footprint, and how they come to its pads
+    aligning.py       moving and turning a 3D model, and putting it back on its pads
     shape_memory.py   the 3D models that the user chose, for all projects
     part_models.py    3D models of library parts: where they are, and fetching them
     part_files.py     parts from files that a user downloaded
@@ -156,6 +157,7 @@ circuitforge/
     sheet_*.py        the same parts for the schematic
     sheets_bar.py     the tabs below the schematic, one for each sheet
     own_parts.py      the Library menu: new, edit, save, delete, import and export
+    part_preview.py   the small picture of the selected part in the 3D view
     shape_finder.py   the window that searches and compares 3D shapes for a package
     part_finder.py    the window that searches the parts collection, and the fetching of 3D models
     part_editor.py, part_canvas.py, part_tools.py, part_dialogs.py

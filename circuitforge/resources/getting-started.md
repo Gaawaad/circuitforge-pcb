@@ -145,6 +145,10 @@ Press **Ctrl+3**. Drag to turn the board, drag with the right button to move it,
 
 Parts are drawn as typical bodies of their package. To show the real part, select its footprint in the list and press **Search 3D shapes**, which compares what KiCad's library has for it. Or choose a STEP or STL file, for example from the manufacturer's website. The program remembers your choice for other projects. A part whose model file is missing appears as a clear red box.
 
+Click a part to select it. It is highlighted in the list, in the PCB and in the schematic too, and a small picture at the bottom right shows it alone. **Zoom to selected** brings it close and makes the other parts see-through. **Clear selection** or **Esc** ends the selection.
+
+When a model does not sit on its pads, press **Align to pads**, or move and turn it with the buttons below the list. Parts that touch, or that are taller than the height you allow, turn red and are named below the buttons.
+
 ## 10. Make the manufacturing files
 
 Press **Ctrl+Shift+E**. The dialog lists what is unfinished and writes:
