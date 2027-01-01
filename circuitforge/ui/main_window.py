@@ -26,9 +26,9 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, __version__
-from ..core import examples, importers, ops, project
+from ..core import examples, importers, kicad_export, ops, project
 from ..core.gerber_set import looks_like_fabrication
-from ..core.imported import REPORT
+from ..core.imported import REPORT, Note
 from ..core.model import BoardInfo
 from ..core.part_models import set_model_folder
 from ..core.project import SUFFIX, Project, ProjectError, write_atomic
@@ -48,6 +48,7 @@ from .export_dialog import ExportDialog
 from .fab_view import FabPage
 from .fixing import Fixer
 from .import_report import ImportReportDialog, has_report
+from .kicad_report import KicadReportDialog
 from .own_parts import OwnParts
 from .part_finder import ModelFetcher, PartFinder, data_folder
 from .recovery import RecoveryStore
@@ -456,6 +457,14 @@ class MainWindow(QMainWindow):
                 "Ctrl+Shift+E",
                 "export",
                 "Gerber and drill files, parts list, placement file and drawings",
+            )
+        )
+        file.addAction(
+            add(
+                "export_kicad",
+                "Export to &KiCad…",
+                self.export_to_kicad,
+                tip="Write the schematic and the PCB as a KiCad project, to go on with it there or to pass it on",
             )
         )
         file.addAction(
@@ -1065,6 +1074,33 @@ class MainWindow(QMainWindow):
         stem = re.sub(r"[^\w.-]+", "-", stem, flags=re.ASCII).strip("-.") or "board"
         base = state.path.parent if state.path else self._projects_folder()
         ExportDialog(state, self.colors, stem, base / "manufacturing", self.link.open_points(), self).exec()
+
+    def export_to_kicad(self) -> None:
+        state = self.state
+        if state.sheet.design.empty and not state.board.components and not state.board.outline:
+            self.show_message("There is nothing to export yet. Draw a schematic or a PCB first", True)
+            return
+        self.link.show_board()  # brings the latest schematic changes
+        base = state.path.parent if state.path else self._projects_folder()
+        start = Path(str(self.settings.value("kicad_folder", "") or base))
+        name = QFileDialog.getExistingDirectory(
+            self, "Where to put the folder with the KiCad project", str(start if start.is_dir() else base)
+        )
+        if not name:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            made = kicad_export.export(state.project, state.path.stem if state.path else state.display_name)
+            made.notes[:0] = [Note(finding.text) for finding in self.link.open_points()]
+            folder = kicad_export.write_new(Path(name), made.stem, made.files)
+        except OSError as exc:
+            self.show_message(f"Could not write to {name}: {exc.strerror or exc}", True)
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.settings.setValue("kicad_folder", name)
+        self.show_message(f"Exported to {folder}", False)
+        KicadReportDialog(made, folder, self).show()
 
     def save_as(self) -> bool:
         start = self.state.path or self._projects_folder() / f"{self.state.display_name}{SUFFIX}"

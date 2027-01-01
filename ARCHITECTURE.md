@@ -94,6 +94,9 @@ circuitforge/
     kicad.py          reads KiCad's text files
     kicad_sheet.py, kicad_board.py, kicad_import.py
                       turn schematic, board and project settings into a project
+    kicad_write.py    the notation of KiCad's files
+    kicad_sheet_out.py, kicad_board_out.py, kicad_export.py
+                      write a project for KiCad
     ole.py            reads compound files, the containers that Altium uses
     altium.py         finds the files of an Altium project and reads their records
     altium_sheet.py, altium_board.py, altium_import.py
@@ -191,6 +194,7 @@ circuitforge/
     fixing.py         repairs and proposals: work beside the window, preview, applying
     fix_bar.py        the bar above the list of problems that shows how far that work is
     import_report.py  what an import changed or left out
+    kicad_report.py   what was written for KiCad, and what differs there
     recovery.py       autosave and crash recovery
   app.py              start-up, logging, unexpected-error handling
 ```
@@ -247,6 +251,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **Production files are read, not trusted.** A layer is recognised by what the file says about itself, then by its name. Archives are read in memory with limits on size and count. What a file leaves open, such as the number format of an old drill file, is chosen to fit the board and said in the notes. The comparison cuts the areas of file and board out of each other and ignores slivers thinner than 0.03 mm.
 
 **Nets of KiCad.** The connections of a KiCad schematic are worked out from positions and names, over all its sheets. They are first laid out beside each other in one plane, and labels keep the nets that crossed between them. `converting.py` then makes a sheet of each, and keeps them in one piece if that would change a connection. Altium and Proteus projects take the same way.
+
+**Writing for KiCad.** The files have the form of KiCad 7, which later versions read and convert. KiCad names a net by its own rules, and compares the names on the board with those of the schematic, so `kicad_sheet_out.py` works out the names that KiCad will find and the board uses them. Wires are split at dots, because KiCad joins wires only at their ends. Filled areas with holes become one line around each, joined by slits, as KiCad stores them. Identifiers are made from those of the project, so the same project gives the same files.
 
 **Nets of Altium.** How far a name reaches depends on a setting of the project, and buses, harnesses and repeated sheets carry nets between sheets. The importer first joins everything into groups, and then gives the labels names that differ wherever the nets do. When a board comes along, its nets are the check: the report lists every pad where board and schematic disagree. [docs/altium-format.md](docs/altium-format.md) describes the files.
 

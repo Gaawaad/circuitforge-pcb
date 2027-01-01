@@ -250,7 +250,7 @@ The plane needs to be a copper zone that covers the whole way. When the two nets
 1. Choose **Board > Copper layers**, pick **4 layers**, and give the inner ones names such as GND and 3V3.
 2. Choose the first inner layer in the toolbar and its net beside it, then **Board > Cover the board with a copper zone**. Do the same for the second one.
 3. Route as usual. **Board > Route missing connections** joins small parts to the planes with vias.
-4. To look at one layer alone, right-click it in the Layers panel and choose **Show no other copper**.
+4. To look at one layer alone, right-click it in the Layers panel and choose **Show no other copper**. **Ctrl+H**, or the button beside the layer in the toolbar, keeps the others in sight but faint.
 
 **Shift+PgDown** and **Shift+PgUp** go one layer down or up. Vias go through all layers.
 
@@ -261,6 +261,14 @@ The plane needs to be a copper zone that covers the whole way. When the two nets
 3. Compare the schematic and the PCB with KiCad, then press **Ctrl+S** to save a CircuitForge project. The KiCad files stay as they are.
 
 KiCad 6 and newer can be opened. Open an older project in a new KiCad and save it there first.
+
+## Go on in KiCad
+
+1. Choose **File > Export to KiCad** and pick where the new folder goes.
+2. Read the report. It says what is different in KiCad. **Open folder** shows the files.
+3. Open the `.kicad_pro` file with KiCad 7 or newer.
+
+The KiCad project is a copy. Changes you make there do not come back by themselves; open them with **File > Import a project**.
 
 ## Open an Altium project
 

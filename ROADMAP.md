@@ -461,6 +461,21 @@ Acceptance: a user can spread a circuit over several sheets and move parts betwe
 | Sheets inside other sheets, and one sheet used several times | Open | |
 | Buses | Open | |
 
+## Version 3.11: export to KiCad
+
+Acceptance: a user can open any CircuitForge project in KiCad, with the same connections and the same copper, and go on with it there.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Schematic with sheets, symbols, labels and supplies | Done | `test_an_example_comes_back_the_same`, `test_a_difficult_schematic_keeps_its_connections`; netlists of all 16 examples compared in KiCad 7, 9 and 10, outside this repository |
+| Board with traces, vias, filled zones, inner layers, cut-outs, texts, net classes and limits | Done | `test_a_difficult_board_keeps_everything`, `test_curves_of_the_edge_are_closed`, `test_holes_are_joined_to_the_edge_without_changing_the_area` |
+| The same copper and nets in KiCad itself | Done | `test_kicad_draws_the_same_copper_and_finds_the_same_nets`, which needs KiCad and is skipped without it; Gerber files of KiCad 7 and 10 compared, outside this repository |
+| Footprint and symbol libraries and 3D models beside the project | Done | `test_models_and_footprints_come_along`, `test_every_footprint_can_be_written` |
+| A new folder each time, and a report of what differs | Done | `test_nothing_is_written_over`, `test_a_project_is_exported_from_the_menu` |
+| Dim all layers but the one that is worked on | Done | `test_the_other_layers_can_be_dimmed` |
+| Opened by hand in KiCad on Windows | Open | |
+| Export to Altium or Proteus | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -487,7 +502,8 @@ Acceptance: a user can spread a circuit over several sheets and move parts betwe
 | 3.8 | Done: several placements of the whole board from its inputs, outputs and shape, with a recommendation |
 | 3.9 | Done: five advanced examples with 4 and 6 copper layers |
 | 3.10 | Done: schematics with several sheets |
-| 3.x | Design variants, board panels, KiCad export, long holes, keep-out areas |
+| 3.11 | Done: export to KiCad, and dimming of the other layers |
+| 3.x | Design variants, board panels, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.
