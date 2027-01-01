@@ -282,7 +282,7 @@ class View3D(QOpenGLWidget):
         if parts == self.focused:
             return
         if not self.focused:
-            self._before = (QVector3D(self.target), self.distance, self.pitch)
+            self._before = (self.target * 1.0, self.distance, self.pitch)
         self.focused = parts
         if parts:
             sides = {c.side for c, _, _ in self.scene.parts if c.id in parts}

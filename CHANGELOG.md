@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.12.2
+
+- **Zoom to selected** works in the Windows download too. In 3.12.1 it stopped with an error there
+
 ## 3.12.1
 
 Select parts in the 3D view and bring their models into place.
