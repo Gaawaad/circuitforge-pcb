@@ -91,6 +91,8 @@ def test_the_selection_is_cleared(ui):  # noqa: F811
     window = open_window(ui)
     window.view.look("top")
     name = footprint_of(ui, "U1")
+    ui.w.activateWindow()  # the Esc key only reaches the active window
+    assert QTest.qWaitForWindowActive(ui.w)
 
     def empty() -> bool:
         return window.current() is None and not window.view.marked and window.preview.isHidden()
