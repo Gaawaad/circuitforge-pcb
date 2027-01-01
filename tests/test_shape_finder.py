@@ -6,7 +6,7 @@ import hashlib
 import shutil
 from pathlib import Path
 
-from PySide6.QtCore import QItemSelectionModel
+from PySide6.QtCore import QItemSelectionModel, Qt
 from PySide6.QtTest import QTest
 from test_part_finder import app, wait_for, window  # noqa: F401
 
@@ -28,7 +28,7 @@ def open_view(window, project=None):  # noqa: F811
 
 def pick(view, name):
     names = [view.table.item(r, 0).text() for r in range(view.table.rowCount())]
-    view.table.selectRow(names.index(name))
+    view._select(names.index(name))
 
 
 def name_of(window, ref):  # noqa: F811
@@ -121,6 +121,19 @@ def test_using_a_shape_fetches_it_and_other_projects_get_it(window, monkeypatch)
     view.use_library_shape(name, ref)
     open_view(window)
     assert window.state.board.output.model(name) is None
+
+
+def test_the_package_stays_selected_while_ctrl_is_held(window):  # noqa: F811
+    view = open_view(window)
+    name = name_of(window, "U1")
+    pick(view, name)
+    QTest.keyPress(view, Qt.Key.Key_Control, Qt.KeyboardModifier.ControlModifier)
+    try:
+        for _ in range(2):
+            view.refresh()
+            assert view.current() == name
+    finally:
+        QTest.keyRelease(view, Qt.Key.Key_Control)
 
 
 def test_an_own_model_file_is_copied_for_other_projects(window, tmp_path):  # noqa: F811

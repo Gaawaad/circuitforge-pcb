@@ -10,6 +10,8 @@ Find, compare and remember the 3D shapes of packages.
 - **Compare up to four shapes** beside each other, on the pads of your own footprint, with their sizes and how well the pads match. The best match comes first
 - **Your choice is remembered.** The same package gets the same shape in your other projects when you open the 3D view there. This works for model files of your own too, and for how you moved or turned them. **Use typical body** forgets a choice, and a checkbox turns remembering off
 
+A package in the list of the 3D view also stays selected now while the Ctrl key is held.
+
 Models are still only fetched from gitlab.com when you ask for it or have allowed it.
 
 ## 3.11.0

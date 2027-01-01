@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelectionModel, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
@@ -247,9 +247,15 @@ class View3DWindow(QWidget):
                     item.setForeground(QColor(self.colors.theme.warning))
                 self.table.setItem(row, column, item)
         row = names.index(chosen) if chosen in names else (0 if names else -1)
-        self.table.selectRow(row)
+        self._select(row)
         self.table.blockSignals(False)
         self._show_model()
+
+    def _select(self, row: int) -> None:
+        """Select one row, or none for -1. ``selectRow`` would take the row away again while Ctrl is held."""
+        flags = QItemSelectionModel.SelectionFlag
+        index = self.table.model().index(row, 0)
+        self.table.selectionModel().setCurrentIndex(index, flags.ClearAndSelect | flags.Rows)
 
     def current(self) -> str | None:
         rows = self.table.selectionModel().selectedRows()
@@ -336,7 +342,7 @@ class View3DWindow(QWidget):
             return
         self.refresh()
         rows = [r for r in range(self.table.rowCount()) if self.table.item(r, 0).text() == name]
-        self.table.selectRow(rows[0])
+        self._select(rows[0])
         if part_models.missing(ref.path):
             self._fetching.add(ref.path)
             self._fill_table()
