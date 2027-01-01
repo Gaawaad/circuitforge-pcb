@@ -407,6 +407,25 @@ Acceptance: a user can write text on the top and the bottom of the board, and ch
 | Accented letters and other scripts, such as Arabic | Open | |
 | Texts of imported boards that can be edited | Open | |
 
+## Version 3.8: recommended placements
+
+Asked for by the user on 2027-01-01: "we need to a way to place the components on the board and recommend a better different ways for the placements according to inputs outouts shape of the borad so on".
+
+Acceptance: a user sees several different placements of the whole board that suit its connectors and its shape, learns which one is recommended and why, and uses one with a click.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Inputs, outputs, supplies and controls are understood, and can be corrected | Done | `test_connectors_are_understood`, `test_the_circuit_tells_when_the_name_does_not`, `test_corrections_are_used_and_remembered` |
+| Connectors at the edge with the opening outwards, on boards of any shape | Done | `test_wires_enter_from_outside`, `test_places_at_every_edge`, `test_the_end_of_a_board_with_a_step`, `test_a_round_board` |
+| Several different placements | Done | `test_inputs_and_outputs_at_opposite_ends`, `test_a_tall_board_is_used_from_top_to_bottom`, `test_all_connectors_on_one_side` |
+| Comparison with the present board, and a recommendation with reasons | Done | `test_comparing_and_recommending` |
+| What the user decides comes first | Done | `test_what_the_user_says_comes_first` |
+| A window to compare and use them, which can be stopped and undone | Done | `test_from_the_menu_to_the_board`, `test_stop_keeps_what_is_there` |
+| Orders in the chat | Done | `test_the_assistant_can_ask_for_one_kind` |
+| Heat, strong currents and keep-out areas of a housing | Open | |
+| Parts on both sides of the board | Open | |
+| Connectors at angles other than 90° on round boards | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -430,6 +449,7 @@ Acceptance: a user can write text on the top and the bottom of the board, and ch
 | 3.5 | Done: a collection of parts with symbol, footprint and 3D model, and the import of downloaded parts |
 | 3.6 | Done: differential pairs with impedance |
 | 3.7 | Done: text on the top and bottom silkscreen, in several fonts |
+| 3.8 | Done: several placements of the whole board from its inputs, outputs and shape, with a recommendation |
 | 3.x | Schematics with several sheets, variants, board panels, KiCad export, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |
 

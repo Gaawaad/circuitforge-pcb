@@ -68,7 +68,9 @@ Click the **PCB** tab above the drawing area. The parts from your schematic are 
 
 Drag the parts onto the board. **R** rotates and **F** moves a part to the other side.
 
-**Board > Arrange parts** suggests places for all parts, or for those you selected, and shows them before anything moves.
+**Board > Recommend placements** does it for you. It shows several ways to place all parts, with the connectors at the edges where inputs, outputs and the supply belong, and recommends one. Check the list on the left: it says what the program takes each connector for. Choose a side there when your housing decides it, and press **Suggest again**. **Use this placement** takes the one that is selected.
+
+To improve only a few parts, select them and choose **Board > Arrange parts**.
 
 You can return to the schematic at any time and change it. The PCB follows when you open its tab again: parts keep their place, and nets keep their traces. Names and values that you change on the PCB go back to the schematic. **Ctrl+Z** takes an update back.
 

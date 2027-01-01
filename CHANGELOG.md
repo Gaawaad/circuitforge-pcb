@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.8.0
+
+Several placements of the whole board to choose from, with a recommendation.
+
+- **Board > Recommend placements** works out up to five ways to place the parts: from input to output, with the supply on its own side, with all connectors on one side, with connectors at any edge for short connections, and with the connectors where they are now
+- **Connectors move too.** The program finds out which ones are inputs, outputs, supplies and controls, from their names and from the circuit behind them. It puts them at the edge with the opening outwards, on boards of any shape: round, L-shaped, tall, or with cut-outs
+- **A recommendation with its reasons.** With **Draw the traces too**, every placement gets its traces at once. All are compared with the board as it is now: length of the connections, vias, distance between input and output, connectors at the edge, and capacitors beside their supply pins. When your board is as good already, it says so
+- **You decide.** Correct what a connector is for, or choose its side because of your housing, and let it suggest again. Nothing changes before you press **Use this placement**, and **Ctrl+Z** takes it back
+- Mounting holes, rows of lights and connectors that reach over the edge stay where they are
+- The assistant can do it too: "arrange the parts with all connectors on one side"
+- **Arrange parts** is still in the **Board** menu, for the selected parts or for all without the connectors. Its button in the toolbar now opens the new window
+- Searches for places are faster on large and on round boards
+
 ## 3.7.0
 
 Text of your own on the top and bottom silkscreen.

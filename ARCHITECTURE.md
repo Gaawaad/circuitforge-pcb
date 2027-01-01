@@ -63,6 +63,8 @@ circuitforge/
     sheet_edits.py    schematic edits by name, such as "connect U1.4 to VCC"
     repairs.py        repairs for reported problems, each tried and checked on a copy
     arrange.py        places for all parts, found by simulated annealing
+    ports.py          what connectors are for, and the places at the edges of a board
+    placements.py     several placements of a board, measured, compared and explained
     tidy.py           shorter ways and better angles for existing traces
     lengths.py        how long the traces of a net are, and whether a group is equal
     matching.py       waves that make the traces of a group equally long
@@ -152,6 +154,8 @@ circuitforge/
                       the editors for symbols and footprints
     workspace.py      what the window expects from a workspace
     fit_dialog.py     fits the board edge to the parts
+    placements_dialog.py
+                      compares placements of the whole board
     layers_dialog.py  number, order and names of the copper layers
     board_workspace.py, sheet_workspace.py
                       actions, toolbars and commands of each side
@@ -275,6 +279,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **Symbols and models are different things.** `model_for` chooses the user's model, then one with the name of the part's value, then a generic one. The choice is stored as a property of the part.
 
 **Placement has a measurable goal.** `arrange` minimises the length of the connections with penalties for overlaps and the board edge. It uses a fixed seed, so the same board gives the same suggestion. Both `arrange` and `tidy` return ordinary changes that go through the same preview as repairs.
+
+**A placement is a plan for the edges, then a search.** `ports.py` guesses what each connector is for, and the user can correct it. Each plan in `placements.py` says at which sides the inputs, outputs and supplies may stand. `edge_places` lists the places there by pushing the part outwards until it would leave the board, so it needs no cases for shapes. The search of `arrange` then slides the connectors along these places while it moves the other parts. All results and the present board are measured by the same function. The points only put them in order; what the user reads are the measured values.
 
 **Waves have a fixed form.** `matching.py` draws every wave with the same proportions and works out its height from the missing length. The project stores only ordinary traces. A wave is recognised by its proportions, so matching again can take it out first, and a way around an obstacle is not mistaken for one. The result is measured and checked by the design rules on a copy like any other proposal.
 

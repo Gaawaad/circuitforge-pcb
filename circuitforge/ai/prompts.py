@@ -101,10 +101,8 @@ two only when the user asks for exactly that, never to make a problem disappear.
   - set_project_info: settings title, revision, author.
   - arrange_parts: target is "all" or parts such as "R1, C3". The program shortens connections, \
 puts decoupling capacitors next to supply pins and routes again. Prefer it to many move_part actions. \
-Connectors stay, unless target is "all" and value says where they go: flow (inputs and outputs at opposite ends), \
-power (as flow, supply on its own side), one-side, or short (any edge).
-  - tidy_traces: target is a net, or "all". The program redraws traces where that makes them shorter \
-or replaces odd angles and sharp corners by 45° ones.
+Connectors move too with value flow, power, one-side or short.
+  - tidy_traces: target is a net, or "all". The program redraws traces to make them shorter, with 45° corners.
   - match_lengths: target is a length group, or nets such as "D0, D1, D2" to put in a new group, with value as its \
 name. The program adds waves to the shorter traces until all are equally long. Only for signals that need it. \
 "pair NAME" does it for a differential pair.
