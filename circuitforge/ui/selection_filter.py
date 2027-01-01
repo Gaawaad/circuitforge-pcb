@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from ..core.model import Component, Cutout, Layer, Outline, Trace, Via, Zone
+from ..core.model import Component, Cutout, Layer, Outline, SilkText, Trace, Via, Zone
 
 #: Kinds of objects, then sides of the board: field of the filter -> label.
 KINDS = {
@@ -12,6 +12,7 @@ KINDS = {
     "traces": "Traces",
     "vias": "Vias",
     "zones": "Zones",
+    "texts": "Texts",
     "outline": "Outline",  # and cut-outs
 }
 SIDES = {"top": "Top", "inner": "Inner", "bottom": "Bottom"}
@@ -23,6 +24,7 @@ class SelectionFilter:
     traces: bool = True
     vias: bool = True
     zones: bool = True
+    texts: bool = True
     outline: bool = True
     top: bool = True
     inner: bool = True  # makes no difference on a board without inner layers
@@ -36,6 +38,8 @@ class SelectionFilter:
             return self.traces and self._side(obj.layer)
         if isinstance(obj, Zone):
             return self.zones and self._side(obj.layer)
+        if isinstance(obj, SilkText):
+            return self.texts and self._side(obj.side)
         if isinstance(obj, Via) and self.layer:
             return False  # a via belongs to all layers
         if isinstance(obj, Via):
@@ -97,6 +101,7 @@ PRESETS = {
     "Traces only": _only("traces"),
     "Vias only": _only("vias"),
     "Zones only": _only("zones"),
+    "Texts only": _only("texts"),
     "Top copper only": _only("traces", "zones", side="top"),
     INNER_ONLY: _only("traces", "zones", side="inner"),
     "Bottom copper only": _only("traces", "zones", side="bottom"),

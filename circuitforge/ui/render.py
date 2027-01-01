@@ -34,6 +34,7 @@ from ..core.model import (
     Outline,
     Pad,
     PadKind,
+    SilkText,
     Trace,
     Via,
     Zone,
@@ -290,6 +291,7 @@ class Renderer:
         self._parts: dict[str, _PartGraphics] = {}
         self._fills: dict[str, _FillGraphics] = {}
         self._lines: dict[str, tuple[Trace, QLineF]] = {}
+        self._texts: dict[str, tuple[SilkText, QPainterPath]] = {}
         self._chosen: tuple[tuple[int, ...], tuple[BoardObject, ...], QPainterPath] | None = None
 
     def part(self, comp: Component) -> _PartGraphics:
@@ -327,7 +329,7 @@ class Renderer:
         return graphics
 
     def forget_missing(self, board: Board) -> None:
-        for cache in (self._parts, self._fills, self._lines):
+        for cache in (self._parts, self._fills, self._lines, self._texts):
             for key in [k for k in cache if k not in board.objects]:
                 del cache[key]
 
@@ -342,6 +344,12 @@ class Renderer:
         cached = self._lines.get(trace.id)
         if cached is None or cached[0] is not trace:
             cached = self._lines[trace.id] = (trace, QLineF(qpoint(trace.start), qpoint(trace.end)))
+        return cached[1]
+
+    def _text(self, text: SilkText) -> QPainterPath:
+        cached = self._texts.get(text.id)
+        if cached is None or cached[0] is not text:
+            cached = self._texts[text.id] = (text, strokes_path(text.strokes()))
         return cached[1]
 
     # -- painting ---------------------------------------------------------
@@ -411,6 +419,7 @@ class Renderer:
         """
         valued = []
         parts, traces, vias, board_edges = [], [], [], []
+        texts: list[SilkText] = []
         zones: list[Zone] = []
         for obj in objects:
             if isinstance(obj, Component):
@@ -433,6 +442,9 @@ class Renderer:
                 x, y, r = *obj.position, obj.diameter
                 if bbox_overlap((x - r, y - r, x + r, y + r), clip):
                     vias.append(obj)
+            elif isinstance(obj, SilkText):
+                if bbox_overlap(bbox_of(obj.frame()), clip):
+                    texts.append(obj)
             elif isinstance(obj, Zone):
                 if visible["zones"]:
                     zones.append(obj)
@@ -522,6 +534,11 @@ class Renderer:
                 for g in parts:
                     if g.source.side is side:
                         p.drawPath(g.print)
+                for text in texts:
+                    if text.side is side:
+                        pen.setWidthF(text.thickness * NM)
+                        p.setPen(pen)
+                        p.drawPath(self._text(text))
         for zone in zones:
             if visible[zone.layer.value]:
                 line = tint(self.palette.layer("zones"), zone.net)
@@ -610,7 +627,7 @@ class Renderer:
                 p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
         p.restore()
 
-    def _selection_path(self, objects: tuple[Component | Trace | Via, ...]) -> QPainterPath:
+    def _selection_path(self, objects: tuple[Component | Trace | Via | SilkText, ...]) -> QPainterPath:
         """The outlines of the selected objects; kept, because the selection is drawn in every frame."""
         ids = tuple(map(id, objects))
         if self._chosen and self._chosen[0] == ids:
@@ -623,6 +640,9 @@ class Renderer:
                 path.closeSubpath()
                 for _, pad in g.pads:
                     path.addPath(pad)
+            elif isinstance(obj, SilkText):
+                path.addPolygon(polygon(obj.frame()))
+                path.closeSubpath()
             else:
                 path.addPath(shape_path(obj.shape()))
         self._chosen = (ids, objects, path)  # holding the objects keeps their ids from being used again
@@ -636,7 +656,7 @@ class Renderer:
         p.setBrush(Qt.BrushStyle.NoBrush)
         line = color or QColor(self.palette.theme.selection)
         p.setPen(self._cosmetic(line, 1.6))
-        shapes = tuple(o for o in objects if isinstance(o, (Component, Trace, Via)))
+        shapes = tuple(o for o in objects if isinstance(o, (Component, Trace, Via, SilkText)))
         if shapes:
             p.drawPath(self._selection_path(shapes))
         p.setPen(self._cosmetic(line, 3))

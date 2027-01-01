@@ -29,6 +29,7 @@ from ..core.model import (
     IntegrityError,
     Layer,
     Net,
+    SilkText,
     Trace,
     Via,
 )
@@ -139,6 +140,8 @@ class AppState(QObject):
         self.units = Unit.MM
         self.follow = True
         self.corner_mode = CornerMode.DIAGONAL
+        #: What the next text looks like: as the last one.
+        self.text_style = SilkText("", "Text", (0, 0))
         self.visible = {key: settings.value(f"visible/{key}", key != "courtyard", type=bool) for key in EVERY_LAYER}
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._analyse_soon)

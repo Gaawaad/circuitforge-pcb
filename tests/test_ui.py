@@ -570,6 +570,7 @@ def test_every_tool_and_menu_action_runs(ui, monkeypatch):
     monkeypatch.setattr("circuitforge.ui.board_workspace.BoardShapeDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.FitBoardDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.PlacementsDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.board_workspace.TextDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.fab_view.QFileDialog.getOpenFileNames", lambda *_a: ([], ""))
     monkeypatch.setattr("circuitforge.ui.fixing.ProposalDialog.exec", lambda _d: 0)

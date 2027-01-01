@@ -41,6 +41,7 @@ from .model import (
     PadKind,
     PadShape,
     SilkShape,
+    SilkText,
     Trace,
     Via,
     Zone,
@@ -75,7 +76,7 @@ from .simulation import Analysis, Probe, SimSettings
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 10
+FORMAT_VERSION = 11
 SUFFIX = ".cforge"
 
 
@@ -201,6 +202,11 @@ def _add_pairs(raw: dict[str, Any]) -> dict[str, Any]:
     return {**raw, "board": {**board, "layer_gaps": [], "rules": {**board["rules"], "pairs": []}}}
 
 
+def _add_texts(raw: dict[str, Any]) -> dict[str, Any]:
+    """10 to 11: free text on the silkscreen."""
+    return {**raw, "board": {**raw["board"], "texts": []}}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     1: _add_schematic,
@@ -212,6 +218,7 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     7: _add_inner_layers,
     8: _add_cutouts,
     9: _add_pairs,
+    10: _add_texts,
 }
 
 
@@ -336,6 +343,10 @@ def _edge_out(shape: Outline | Cutout) -> dict[str, Any]:
 
 def _zone_out(zone: Zone) -> dict[str, Any]:
     return {**asdict(zone), "points": [list(p) for p in zone.points]}
+
+
+def _text_out(text: SilkText) -> dict[str, Any]:
+    return {**asdict(text), "position": list(text.position), "side": text.side.value}
 
 
 def _simulation_out(sim: SimSettings) -> dict[str, Any]:
@@ -472,6 +483,7 @@ def to_dict(project: Project) -> dict[str, Any]:
             "traces": traces,
             "vias": vias,
             "zones": [_zone_out(z) for z in sorted(board.zones, key=lambda z: z.id)],
+            "texts": [_text_out(t) for t in sorted(board.texts, key=lambda t: t.id)],
         },
         "schematic": {
             **_schematic_out(project.schematic),
@@ -781,6 +793,20 @@ def _zone_in(raw: dict[str, Any]) -> Zone:
     )
 
 
+def _text_in(raw: dict[str, Any]) -> SilkText:
+    what = "a text on the silkscreen"
+    return SilkText(
+        _str(raw["id"], what),
+        _str(raw["text"], what),
+        _point(raw["position"], what),
+        Layer(raw["side"]),
+        _str(raw["font"], what),
+        _int(raw["height"], what, 1),
+        _int(raw["thickness"], what, 1),
+        _rotation(raw["rotation"], what),
+    )
+
+
 def _real(value: Any, what: str, low: float = -1e12) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ProjectError(f"The file is damaged: {what} is {value!r}")
@@ -926,6 +952,7 @@ def _read(raw: dict[str, Any]) -> Project:
     objects.append(_rules_in(data["rules"]))
     objects.append(_output_in(data["output"]))
     objects += [_zone_in(z) for z in data["zones"]]
+    objects += [_text_in(t) for t in data["texts"]]
     if data["outline"] is not None:
         objects.append(Outline(*_edge_in(data["outline"], "the board outline")))
     objects += [Cutout(_str(c["id"], "a cut-out"), *_edge_in(c, "a cut-out")) for c in data["cutouts"]]

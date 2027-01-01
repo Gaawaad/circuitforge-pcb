@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from .areas import grown, minus
 from .edge import Radii, fitted
 from .geometry import BBox, Point, bbox_of, edges, point_in_polygon, polygon_area
-from .model import OUTLINE_ID, Board, Changes, Component, Outline, Trace, Via, Zone
+from .model import OUTLINE_ID, Board, Changes, Component, Outline, SilkText, Trace, Via, Zone
 from .ops import OperationError, rectangle, set_outline
 from .pacing import breathe
 from .units import mm
@@ -117,6 +117,9 @@ def _used(board: Board, margin: int) -> Iterator[_Used]:
                 yield pad.shape.points, pad.shape.radius + margin, limit
             for stroke in (*board.silk(obj), *board.label(obj)):
                 yield stroke.points, stroke.radius + silk, limit
+        elif isinstance(obj, SilkText):
+            for stroke in obj.strokes():
+                yield stroke.points, stroke.radius + silk, _EVERYWHERE
         elif isinstance(obj, (Trace, Via)):
             shape = obj.shape()
             yield shape.points, shape.radius + margin, _EVERYWHERE

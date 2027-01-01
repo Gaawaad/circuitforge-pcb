@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 from ..core import ops
 from ..core.checks import CheckResult, Issue, Severity
 from ..core.drc_rules import RULES
-from ..core.geometry import bbox_of, dist, normalize_angle
+from ..core.geometry import bbox_of, dist
 from ..core.library import footprint_library, own_footprints, search
 from ..core.model import (
     BoardInfo,
@@ -45,15 +45,18 @@ from ..core.model import (
     Outline,
     PadConnection,
     PadKind,
+    SilkText,
     Trace,
     Via,
     Zone,
     natural_key,
+    short_text,
 )
 from ..core.report import values
 from .issue_panel import IssuePanel
 from .render import Renderer, View
 from .state import LAYERS, AppState
+from .text_tool import FONT_NAMES, SILK_LAYERS, change_texts, parse_angle
 from .theme import Palette
 from .tools import size_text
 from .widgets import ChoiceCombo, CommitEdit, LengthEdit, NetCombo, ask_new_net, plural
@@ -136,6 +139,10 @@ class ExplorerPanel(QTreeWidget):
             add(
                 node, c.id, f"{c.ref}   {c.value or c.footprint.name}", f"{c.footprint.name}: {c.footprint.description}"
             )
+        if texts := sorted(board.texts, key=lambda t: natural_key(t.text)):
+            node = add(root, "texts", f"Texts ({len(texts)})")
+            for t in texts:
+                add(node, t.id, f"{short_text(t.text)}   {t.side.value}", t.text)
         nets = board.nets
         pads: dict[str, list[str]] = defaultdict(list)
         for pad in board.all_pads():
@@ -706,6 +713,8 @@ PAD_CONNECTIONS = {
 class PropertiesPanel(FormPanel):
     """Edits the selected objects, or the board when nothing is selected."""
 
+    editTextRequested = Signal(object)
+
     def __init__(self, state: AppState) -> None:
         super().__init__(
             state, (state.boardChanged, state.selectionChanged, state.optionsChanged, state.projectChanged)
@@ -744,6 +753,8 @@ class PropertiesPanel(FormPanel):
             elif isinstance(obj, Zone):
                 self._copper([obj])
                 self._zone(obj)
+            elif isinstance(obj, SilkText):
+                self._text_object(obj)
         else:
             self._several(objects)
 
@@ -769,6 +780,7 @@ class PropertiesPanel(FormPanel):
                     (self.state.board.vias, "via"),
                     (self.state.board.zones, "zone"),
                     (self.state.board.cutouts, "cut-out"),
+                    (self.state.board.texts, "text"),
                 )
             ),
         )
@@ -880,12 +892,11 @@ class PropertiesPanel(FormPanel):
 
         def turn(text: str) -> None:
             try:
-                angle = normalize_angle(float(text.replace("°", "").replace(",", ".")))
-            except (ValueError, OverflowError):
-                state.message.emit(f"“{text}” is not an angle", True)
+                angle = parse_angle(text)
+            except ValueError as exc:
+                state.message.emit(str(exc), True)
             else:
-                if angle == angle:  # not NaN
-                    state.run("Rotate", lambda: ops.rotate(state.board, [comp.id], angle - comp.rotation, state.follow))
+                state.run("Rotate", lambda: ops.rotate(state.board, [comp.id], angle - comp.rotation, state.follow))
             self._timer.start()
 
         self._text("Rotation", f"{comp.rotation:g}°", turn)
@@ -922,6 +933,55 @@ class PropertiesPanel(FormPanel):
             table.selectRow(row)
             QTimer.singleShot(0, table, lambda: table.scrollTo(table.model().index(row, 0)))
         self._form.addRow(table)
+
+    def _text_object(self, text: SilkText) -> None:
+        state = self.state
+        self._heading("Text", "Double-click the text on the board to edit it there.")
+
+        def change(**values: Any) -> None:
+            change_texts(state, [text.id], **values)
+            self._timer.start()
+
+        if "\n" in text.text:
+            self._info("Text", text.text)
+        else:
+            self._text("Text", text.text, lambda t: change(text=t))
+        self._text_looks([text])
+
+        def turn(typed: str) -> None:
+            try:
+                change(rotation=parse_angle(typed))
+            except ValueError as exc:
+                state.message.emit(str(exc), True)
+                self._timer.start()
+
+        self._text("Rotation", f"{text.rotation:g}°", turn)
+        x, y = text.position
+        self._length("X", x, lambda v: change(position=(v, y)))
+        self._length("Y", y, lambda v: change(position=(x, v)))
+        button = QPushButton("Edit text…")
+        button.clicked.connect(lambda: self.editTextRequested.emit(text))
+        self._form.addRow(button)
+
+    def _text_looks(self, texts: list[SilkText], layer: str = "Layer") -> None:
+        """The layer, font and size of one text, or of several at once."""
+        ids = [t.id for t in texts]
+
+        def shared(name: str) -> Any:
+            values = {getattr(t, name) for t in texts}
+            return values.pop() if len(values) == 1 else None
+
+        def change(**values: Any) -> None:
+            change_texts(self.state, ids, **values)
+            self._timer.start()
+
+        self._choice(layer, SILK_LAYERS, shared("side"), lambda side: change(side=side))
+        self._choice("Font", FONT_NAMES, shared("font"), lambda font: change(font=font))
+        height = self._length("Height", max(t.height for t in texts), lambda v: change(height=v), 1)
+        line = self._length("Line width", max(t.thickness for t in texts), lambda v: change(thickness=v), 1)
+        for edit, name in ((height, "height"), (line, "thickness")):
+            if shared(name) is None:
+                edit.show_text("(several)")
 
     def _assign(self, comp_id: str, number: str, net: str | None) -> None:
         self.state.run("Assign net", lambda: ops.assign_pads(self.state.board, [(comp_id, number)], net))
@@ -1025,6 +1085,7 @@ class PropertiesPanel(FormPanel):
                 (Zone, "zone"),
                 (Outline, "outline"),
                 (Cutout, "cut-out"),
+                (SilkText, "text"),
             )
         ]
         detail = ", ".join(plural(n, name) for n, name in counts if n)
@@ -1032,3 +1093,5 @@ class PropertiesPanel(FormPanel):
         copper = [o for o in objects if isinstance(o, (Trace, Via))]
         if copper:
             self._copper(copper)
+        if texts := [o for o in objects if isinstance(o, SilkText)]:
+            self._text_looks(texts, "Text layer" if copper else "Layer")
