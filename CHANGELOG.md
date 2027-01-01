@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.11.0
+
+Export to KiCad, and a clearer view of one layer at a time.
+
+- **File > Export to KiCad** writes the schematic and the PCB as a KiCad project, which KiCad 7 and newer open. Sheets, connections, symbols, footprints, traces, vias, filled copper areas, inner layers, cut-outs, texts, 3D models, net classes and limits come along
+- **Nothing is written over.** The project goes into a new folder, and your CircuitForge project stays as it is. A report says what is different in KiCad
+- **Names fit together.** Board and schematic belong to each other in KiCad too, and its check for differences between the two finds none
+- All 16 examples were read with KiCad 7, 9 and 10 and have the same connections there. The rule checks of KiCad 9 and 10 find no errors in them
+- **Dim the other layers** with the new button beside the layer, with **Ctrl+H**, or in the Layers panel. Only the layer you work on stays clear, and the others are faint behind it
+
+KiCad's lettering looks a little different on the silkscreen. Groups of equal length, accepted violations and settings of the simulation have no place in KiCad's files or are left out.
+
 ## 3.10.0
 
 Schematics with several sheets, so that a large design can be read one part at a time.

@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection; only 3D models of library parts are fetched when you want them. An optional AI assistant can use a service of your choice.
 
-Version 3.8 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 3.11 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, projects can be exported to KiCad, and Gerber and drill files of any program can be viewed.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -37,6 +37,10 @@ The pictures show the example that comes with the program, sample files made for
 ![The Ethernet part of a schematic with four sheets](docs/screenshot-sheets.png)
 
 *A schematic with four sheets. The arrows beside the labels show on which sheets a net goes on.*
+
+![The bottom layer of a 4-layer board, with the other layers faint behind it](docs/screenshot-dimmed.png)
+
+*One layer in focus. The others are faint behind it.*
 
 ![Finding a part](docs/screenshot-parts.png)
 
@@ -137,7 +141,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.10
+## What works in 3.11
 
 | Area | Features |
 | --- | --- |
@@ -145,6 +149,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Examples | Sixteen circuits with schematic and routed board, eleven of them with a simulation: 555 blinker, two-LED flasher, power supply, night light, motor speed control, LED chaser, microphone preamplifier, LM386 amplifier, low-pass filter, level shifter, Arduino-compatible board. Five have inner copper layers: step-down converter, stepper motor driver, RP2040 board and ESP32 board with 4 layers, and an STM32 board with Ethernet with 6 |
 | Proteus projects | Import of Proteus 8 files (`.pdsprj`, tested with 8.6 and 8.13) as a new project, with a report of what was changed or left out; the original is never written to |
 | KiCad projects | Import of KiCad 6 to 10 projects (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`) with all their sheets, inner copper layers, net classes and limits, and a report of what was changed or left out; the originals are never written to |
+| Export to KiCad | Schematic and PCB as a project for KiCad 7 and newer, in a new folder, with its own libraries and a report of what differs |
 | Altium projects | Import of Altium Designer projects (`.PrjPcb`, `.SchDoc`, `.PcbDoc`) with all their sheets, inner copper layers and planes, copper areas, net classes and limits, and a report of what was changed or left out; the originals are never written to |
 | Gerber and drill files | Files of any program, also in ZIP and TAR archives: each layer recognised, shown and explained by a click, and compared with the open board ([more](docs/file-formats.md)) |
 | Other files | About 40 programs are recognised by the content of a file, with a hint how to get its design into CircuitForge |
@@ -216,6 +221,7 @@ Press **F2** in the application for all shortcuts.
 
 - **Vias go through the whole board.** Blind and buried vias, which end inside it, become normal vias when a board is imported, and the report counts them. Check such a board with the design rules.
 - The 3D view shows only the outside of a board with inner layers.
+- KiCad export: KiCad has its own lettering, so silkscreen texts look a little different. It fills copper areas anew when you press B, with small differences. Groups of equal length, accepted violations and settings of the simulation are left out. It was tested with the command line of KiCad 7, 9 and 10, not by hand in its windows.
 - KiCad import: long holes become round, and unusual pad shapes become rectangles. Keep-out areas, texts and pictures on the board are left out. The report names every part concerned. It was tested with sample projects that come with KiCad 6 to 10, compared with KiCad's own netlists and Gerber files.
 - Altium import: the same limits as for KiCad apply to long holes and keep-out areas. Lines that cut copper out of an internal plane are left out, so CircuitForge fills copper there; the report counts them. Cut-outs in copper areas, 3D models and rules for special cases are left out too. Square holes become round. The report names what is concerned. It was tested with 14 boards and 7 schematics ([more](docs/altium-format.md)). Boards saved by CircuitMaker or CircuitStudio are untested.
 - Gerber and drill files are shown and compared, not turned into a board that can be edited. They hold shapes, not parts. Drill files that do not state their number format are read in the way that fits the board.

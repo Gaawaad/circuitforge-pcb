@@ -168,6 +168,7 @@ class BoardWorkspace(Workspace):
     # -- actions and toolbars ---------------------------------------------
 
     def build(self, bar: QMenuBar) -> None:
+        state = self.state
         board = bar.addMenu("&Board")
         self.menus.append(board)
         add = self.action
@@ -220,6 +221,17 @@ class BoardWorkspace(Workspace):
         inner = "Inner layers come between the top and the bottom"
         board.addAction(add("layer_down", "Next layer &down", lambda: self.step_layer(1), "Shift+PgDown", tip=inner))
         board.addAction(add("layer_up", "Next layer &up", lambda: self.step_layer(-1), "Shift+PgUp", tip=inner))
+        board.addAction(
+            add(
+                "focus_layer",
+                "Dim the other layers",
+                state.set_focus_layer,
+                "Ctrl+H",
+                "focus",
+                "Show only the layer you work on clearly. The others stay visible behind it",
+                checkable=True,
+            )
+        )
         board.addAction(
             add("copper_layers", "Copper &layers…", self.edit_layers, tip="Add, name or remove inner layers")
         )
@@ -442,6 +454,7 @@ class BoardWorkspace(Workspace):
         self.layer_combo.picked.connect(self.set_layer)
         label("Layer")
         bar.addWidget(self.layer_combo)
+        bar.addAction(self.window.actions_["focus_layer"])
 
         self.net_combo = QComboBox(
             toolTip="Active net: used for traces and vias that do not start on copper with a net"
@@ -514,6 +527,7 @@ class BoardWorkspace(Workspace):
         if list(layers) != [self.layer_combo.itemText(i) for i in range(self.layer_combo.count())]:
             self.layer_combo.set_options(layers)
         self.layer_combo.show_value(state.active_layer)
+        self.window.actions_["focus_layer"].setChecked(state.focus_layer)
         self._offer_inner(layers)
         self.corner_combo.show_value(state.corner_mode)
         self.filter_combo.show_value(state.filter)

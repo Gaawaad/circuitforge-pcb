@@ -24,6 +24,17 @@ def report_html(editor: dict[str, Any]) -> str:
     """The report as HTML. It comes from a project file, so nothing in it is taken for granted."""
     raw = editor.get(REPORT)
     report: dict[str, Any] = raw if isinstance(raw, dict) else {}
+    source, program = str(report.get("source", "")), str(report.get("program", ""))
+    lines = [f"<h3>{escape(source)}</h3>"]
+    lines.append(
+        f"<p>This is a new {APP_NAME} project{f', made from a file of {escape(program)}' if program else ''}."
+        " The original file was not changed. Save the project to keep it.</p>"
+    )
+    return "".join(lines) + contents_html(report, "nothing in the file")
+
+
+def contents_html(report: dict[str, Any], nothing: str) -> str:
+    """What a project consists of, and the notes about it."""
     counts = report.get("counts")
     counts = counts if isinstance(counts, dict) else {}
 
@@ -38,15 +49,10 @@ def report_html(editor: dict[str, Any]) -> str:
             [count("placed", "part"), count("tracks", "trace"), count("vias", "via"), count("zones", "copper zone")],
         ),
     ]
-    source, program = str(report.get("source", "")), str(report.get("program", ""))
-    lines = [f"<h3>{escape(source)}</h3>"]
-    lines.append(
-        f"<p>This is a new {APP_NAME} project{f', made from a file of {escape(program)}' if program else ''}."
-        " The original file was not changed. Save the project to keep it.</p><ul>"
-    )
+    lines = ["<ul>"]
     for name, parts in found:
         text = ", ".join(p for p in parts if p)
-        lines.append(f"<li><b>{name}:</b> {text or 'nothing in the file'}</li>")
+        lines.append(f"<li><b>{name}:</b> {text or nothing}</li>")
     lines.append("</ul>")
     notes = (
         [n for n in report.get("notes") or [] if isinstance(n, dict)] if isinstance(report.get("notes"), list) else []
