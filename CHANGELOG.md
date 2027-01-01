@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.13.1
+
+- **Zoom to selected** in the 3D view works in the Windows download. In 3.13.0 it stopped with an error there, as in 3.12.1
+
 ## 3.13.0
 
 Recommendations for the whole board: placement, size, shape and copper layers.
@@ -13,6 +17,10 @@ Recommendations for the whole board: placement, size, shape and copper layers.
 - **Keep what must stay.** Lock connectors, holes or any other part, or the size of the board. Everything else is arranged around them
 
 Heat is estimated with simple rules, not simulated, so check the datasheets of hot parts. A simple board takes about a minute, a dense one up to ten. When a finished board is too dense to be routed again by the program, it says so and advises you to keep it.
+
+## 3.12.2
+
+- **Zoom to selected** works in the Windows download too. In 3.12.1 it stopped with an error there
 
 ## 3.12.1
 

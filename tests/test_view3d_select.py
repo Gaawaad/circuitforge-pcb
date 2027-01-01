@@ -228,7 +228,7 @@ def test_zoom_to_the_selected_part(ui):  # noqa: F811
     window = open_window(ui)
     view = window.view
     part = ui.part("R1")
-    far, target = view.distance, QVector3D(view.target)
+    far, target = view.distance, view.target * 1.0
     ui.state.select([part.id])
     assert view.distance == far and not view.focused
     window.focus.click()
