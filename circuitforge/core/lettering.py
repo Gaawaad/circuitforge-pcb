@@ -1,13 +1,34 @@
-"""A small single-stroke font for silkscreen text.
+"""Fonts made of strokes, for text on the silkscreen.
 
-Every character is drawn with straight strokes on a grid 4 wide and 6 high, so
+The plain font names parts. Every character is drawn with straight strokes on a grid 4 wide and 6 high, so
 the same lines appear on screen, in the rules check and in the Gerber files.
 Small letters are drawn as capitals. Characters the font lacks become a box.
+
+The other typefaces are Hershey fonts from ``resources/fonts``, which ``packaging/make_fonts.py`` makes. What they
+lack, such as Ω, comes from the plain font.
 """
 
 from __future__ import annotations
 
+import json
+from functools import cache
+from pathlib import Path
+
 from .geometry import Point
+
+#: Typefaces for free text: key -> name.
+FONTS = {
+    "plain": "Plain capitals",
+    "sans": "Sans",
+    "sans-bold": "Sans bold",
+    "serif": "Serif",
+    "serif-italic": "Serif italic",
+    "script": "Script",
+}
+_FILE = Path(__file__).resolve().parents[1] / "resources" / "fonts" / "hershey.json"
+#: Height of capitals in the file, and the distance between lines of text as a part of it.
+_CAPITAL = 21
+LINE_STEP = 1.6
 
 # Strokes are separated by spaces; each pair of digits is a point (x, y).
 _GLYPHS = {
@@ -77,7 +98,9 @@ _BOX = "0006464000"
 _ADVANCE = 5.5
 
 
-def known(char: str) -> bool:
+def known(char: str, font: str = "plain") -> bool:
+    if font != "plain" and char in _typeface(font):
+        return True
     return _ALIASES.get(char, char) in _GLYPHS or char.upper() in _GLYPHS
 
 
@@ -109,3 +132,40 @@ def text_strokes(text: str, height: int, at: Point = (0, 0), mirrored: bool = Fa
                 )
             )
     return lines
+
+
+@cache
+def _typeface(font: str) -> dict[str, tuple[int, list[list[int]]]]:
+    """The characters of a font as their width and strokes."""
+    fonts = json.loads(_FILE.read_text(encoding="utf-8"))
+    return {char: (width, strokes) for char, (width, strokes) in fonts[font].items()}
+
+
+def _line(text: str, height: int, font: str) -> tuple[float, list[list[tuple[float, float]]]]:
+    """The width of one line, and its strokes from its left end and baseline."""
+    face = _typeface(font) if font != "plain" else {}
+    x, strokes = 0.0, []
+    for char in text:
+        if char in face:
+            width, lines = face[char]
+            unit = height / _CAPITAL
+            strokes += [[(x + s[i] * unit, s[i + 1] * unit) for i in range(0, len(s), 2)] for s in lines]
+        else:
+            width, unit = _ADVANCE, height / 6  # type: ignore[assignment]
+            for s in _glyph(char).split():
+                strokes.append([(x + int(s[i]) * unit, int(s[i + 1]) * unit) for i in range(0, len(s), 2)])
+        x += width * unit
+    if text and text[-1] not in face:
+        x -= (_ADVANCE - 4) * height / 6  # no gap after the last one
+    return x, strokes
+
+
+def paragraph(text: str, height: int, font: str = "plain") -> list[tuple[Point, ...]]:
+    """Strokes of a text with one or more lines, centred on 0, 0. ``height`` is that of capitals."""
+    lines = text.split("\n")
+    found: list[tuple[Point, ...]] = []
+    for index, line in enumerate(lines):
+        width, strokes = _line(line, height, font)
+        base = ((len(lines) - 1) / 2 - index) * LINE_STEP * height - height / 2
+        found += [tuple((round(x - width / 2), round(y + base)) for x, y in s) for s in strokes]
+    return found

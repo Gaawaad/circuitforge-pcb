@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.7.0
+
+Text of your own on the top and bottom silkscreen.
+
+- **Board > Text on the silkscreen** (**T**), then click where the text should be and type it. The board shows it while you type. **Enter** finishes, **Shift+Enter** starts a new line
+- **Change its type**: six fonts (Sans, Sans bold, Serif, Serif italic, Script and Plain capitals), with the height, line width and rotation that you want
+- **Change its layer**: press **F**, right-click and choose **Move to bottom silkscreen**, or use **Layer** in the Properties panel. Text on the bottom is mirrored, so that it reads well on the finished board
+- **Double-click** a text to edit it. Select several to change their font, size or layer at once
+- Texts are in the Gerber files, the 3D view and the assembly drawing. The selection filter and the Project panel list them too
+- The design rules report text that is too close to a pad, on top of other markings or past the board edge, and **Fix** moves it to the closest free place
+- The assistant can write, change and remove texts: "write Rev 2 on the bottom"
+
+Projects saved with this version cannot be opened with older ones.
+
 ## 3.6.0
 
 Differential pairs, for fast signals such as USB, Ethernet and HDMI.

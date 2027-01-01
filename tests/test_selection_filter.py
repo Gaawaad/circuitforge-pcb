@@ -169,7 +169,7 @@ def test_the_filter_rests_in_the_schematic(pcb):
 def test_names():
     assert [f.name for f in PRESETS.values()] == list(PRESETS)
     assert EVERYTHING.switched("vias", False).switched("bottom", False).name == (
-        "Components, Traces, Zones, Outline (top and inner)"
+        "Components, Traces, Zones, Texts, Outline (top and inner)"
     )
     assert SelectionFilter(*[False] * 8).name == "Nothing"
 

@@ -18,8 +18,10 @@ from ..core.edge import circle
 from ..core.fitting import fit_board, fit_changes
 from ..core.geometry import Point, bbox_of, dist, point_in_polygon, segment_distance
 from ..core.impedance import differential, width_for
+from ..core.lettering import FONTS
 from ..core.library import footprint_library
 from ..core.model import (
+    SIDES,
     Board,
     Changes,
     Component,
@@ -28,11 +30,13 @@ from ..core.model import (
     LabelPlace,
     Layer,
     PadConnection,
+    SilkText,
     Trace,
     Via,
     Zone,
     natural_key,
     new_id,
+    short_text,
 )
 from ..core.netlist import build_netlist
 from ..core.ops import OperationError
@@ -621,6 +625,83 @@ def _label(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Ed
     return Edit(changes, {}, f"Printed name of {owner}: {word}")
 
 
+_TEXT_SETTINGS = ("layer", "font", "height", "line_width")
+
+
+def _text_looks(change: Change, board: Board) -> dict[str, Any]:
+    """The values of a text that the settings of a change name."""
+    settings = _keys(_settings(change))
+    found: dict[str, Any] = {}
+    if extra := [k for k in settings if k not in _TEXT_SETTINGS]:
+        raise _unknown(extra[0], _TEXT_SETTINGS)
+    if "layer" in settings:
+        side = layer_in(settings["layer"], board)
+        if side not in SIDES:
+            raise OperationError("Text is printed on the top or the bottom")
+        found["side"] = side
+    if "font" in settings:
+        folded = re.sub(r"[\s_]+", "-", settings["font"].strip().casefold())
+        if folded not in FONTS:
+            raise OperationError(f"There is no font {settings['font']}. Possible are {', '.join(FONTS)}")
+        found["font"] = folded
+    for name, key in (("height", "height"), ("line_width", "thickness")):
+        if name in settings:
+            found[key] = _length(settings[name])
+    return found
+
+
+def _find_texts(change: Change, board: Board) -> list[SilkText]:
+    if change.objects:
+        found = [t for t in board.texts if t.id in change.objects]
+    else:
+        name = " ".join(change.target.split()).strip('"“”').casefold()
+        said = [t for t in board.texts if " ".join(t.text.split()).casefold() == name]
+        found = said or (board.texts if name in EVERY or (name in ("", "text") and len(board.texts) == 1) else [])
+    if not found:
+        raise OperationError(f"There is no text “{change.target}” on the silkscreen")
+    return found
+
+
+def _texts_named(texts: Sequence[SilkText]) -> str:
+    return f"the text “{short_text(texts[0].text)}”" if len(texts) == 1 else f"{len(texts)} texts"
+
+
+def _add_text(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
+    if change.x is None or change.y is None:
+        raise OperationError("The position is missing")
+    text = SilkText("", change.value or change.target, _point(change.x, change.y), rotation=change.rotation or 0.0)
+    key, changes = ops.add_text(replace(text, **_text_looks(change, board)))
+    made = changes[key]
+    assert isinstance(made, SilkText)
+    where = f"the {made.side.value} silkscreen at {change.x:g}, {change.y:g} mm"
+    return Edit(changes, {}, f"Write “{short_text(made.text)}” on {where}")
+
+
+def _change_text(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
+    found, values = _find_texts(change, board), _text_looks(change, board)
+    if (change.value or "").strip():
+        values["text"] = change.value
+    if change.rotation is not None:
+        values["rotation"] = change.rotation
+    if change.x is not None and change.y is not None:
+        if len(found) > 1:
+            raise OperationError("Only one text can be put at a place")
+        values["position"] = _point(change.x, change.y)
+    changes = ops.change_texts(board, [t.id for t in found], **values)
+    if not changes:
+        raise OperationError("The text is like that already")
+    new = [f"“{short_text(str(values['text']))}”"] if "text" in values else []
+    new += list(change.settings)
+    new += [f"turned to {change.rotation:g}°"] if change.rotation is not None else []
+    new += [f"at {change.x:g}, {change.y:g} mm"] if "position" in values else []
+    return Edit(changes, {}, f"Change {_texts_named(found)}: {', '.join(new)}")
+
+
+def _remove_text(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
+    found = _find_texts(change, board)
+    return Edit({t.id: None for t in found}, {}, f"Remove {_texts_named(found)}")
+
+
 def _rename_part(change: Change, board: Board, sheet: Schematic, _follow: bool) -> Edit:
     new, folded = (change.value or "").strip(), change.target.casefold()
     if not new:
@@ -854,6 +935,9 @@ EDITS: dict[str, Work] = {
     "remove_cutouts": _remove_cutouts,
     "add_board_part": _board_part,
     "set_label": _label,
+    "add_text": _add_text,
+    "change_text": _change_text,
+    "remove_text": _remove_text,
     "rename_part": _rename_part,
     "rename_net": _rename_net,
     "remove_net": _remove_net,

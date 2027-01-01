@@ -15,7 +15,7 @@ from .fabrication import board_layers, holes, layer_art, origin
 from .geometry import dist
 from .gerber import FileInfo, excellon, file_name, gerber
 from .lettering import known
-from .model import SIDES, Board, Layer, natural_key
+from .model import SIDES, Board, Layer, natural_key, short_text
 from .parts import bom_csv, parts_list, placed_parts, placement_csv
 from .project import Project, write_atomic
 
@@ -49,6 +49,9 @@ def review(board: Board, project: Project, checked: CheckResult | None = None) -
     if warnings:
         found.append(Finding(Severity.WARNING, f"The design rules check reports {_count(warnings, 'warning')}."))
     unknown = [c.ref for c in board.components if any(not known(ch) for ch in c.ref)]
+    unknown += [
+        f"“{short_text(t.text)}”" for t in board.texts if any(not known(ch, t.font) for ch in t.text if ch != "\n")
+    ]
     if unknown:
         text = f"The silkscreen font lacks characters in {', '.join(unknown[:5])}. They are printed as boxes."
         found.append(Finding(Severity.WARNING, text))

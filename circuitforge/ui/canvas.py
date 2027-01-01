@@ -6,7 +6,7 @@ import math
 import time
 from dataclasses import dataclass
 
-from PySide6.QtCore import QLineF, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen, QPixmap, QWheelEvent
 
 from ..core.checks import Issue, Severity
@@ -22,7 +22,20 @@ from ..core.geometry import (
     point_segment_distance,
     polygon_area,
 )
-from ..core.model import BoardObject, Changes, Component, Cutout, Layer, Outline, Pad, PadKind, Trace, Via, Zone
+from ..core.model import (
+    BoardObject,
+    Changes,
+    Component,
+    Cutout,
+    Layer,
+    Outline,
+    Pad,
+    PadKind,
+    SilkText,
+    Trace,
+    Via,
+    Zone,
+)
 from .base_canvas import BaseCanvas
 from .render import Handle, Renderer, View, handles, qpoint
 from .scene import Scene
@@ -50,6 +63,8 @@ class _Anchors:
 
 
 class BoardCanvas(BaseCanvas):
+    textRequested = Signal(object)  # a SilkText to edit, or a new one without an id
+
     def __init__(self, state: AppState, renderer: Renderer) -> None:
         self.renderer = renderer
         self.marked: str | None = None  # key of the rule violation being looked at
@@ -153,6 +168,15 @@ class BoardCanvas(BaseCanvas):
     def _layers_visible(self, layers: frozenset[Layer]) -> bool:
         return any(self.state.visible[layer.value] for layer in layers)
 
+    def silk_visible(self, side: Layer) -> bool:
+        return self.state.visible["silk_top" if side is Layer.TOP else "silk_bottom"]
+
+    def text_at(self, p: Point) -> SilkText | None:
+        """The text that a click here selects, if it is one."""
+        hits = self.pickable(self.hits(p))
+        found = self.state.board.objects[hits[0].id] if hits else None
+        return found if isinstance(found, SilkText) else None
+
     def pad_at(self, p: Point) -> Pad | None:
         """The pad under a point, preferring the active layer."""
         found = None
@@ -179,6 +203,13 @@ class BoardCanvas(BaseCanvas):
         for trace in (o for o in near if isinstance(o, Trace)):
             if state.visible[trace.layer.value] and trace.shape().contains(p, margin):
                 result.append((1 if trace.layer is state.active_layer else 3, Hit(trace.id)))
+        for text in (o for o in near if isinstance(o, SilkText)):
+            if not self.silk_visible(text.side):
+                continue
+            if any(stroke.contains(p, margin) for stroke in text.strokes()):
+                result.append((0.8, Hit(text.id)))
+            elif point_in_polygon(p, text.frame()):
+                result.append((3.5, Hit(text.id)))
         for comp in (o for o in near if isinstance(o, Component)):
             pad = next(
                 (
@@ -577,6 +608,8 @@ class BoardCanvas(BaseCanvas):
                     state_visible = all(p.kind is PadKind.HOLE for p in board.pads(obj))
             elif isinstance(obj, Trace):
                 shapes, state_visible = [obj.shape()], self.state.visible[obj.layer.value]
+            elif isinstance(obj, SilkText):
+                shapes, state_visible = [Shape(obj.frame())], self.silk_visible(obj.side)
             elif isinstance(obj, Via):
                 shapes, state_visible = [obj.shape()], self._layers_visible(board.copper)
             elif isinstance(obj, Zone):

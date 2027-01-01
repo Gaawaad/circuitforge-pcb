@@ -29,7 +29,7 @@ from .geometry import (
     point_in_polygon,
 )
 from .lengths import group_status
-from .model import SIDES, Board, Component, Cutout, Pad, PadKind, Trace, Via
+from .model import SIDES, Board, Component, Cutout, Layer, Pad, PadKind, Trace, Via, short_text
 from .pacing import breathe
 from .pairs import IMPEDANCE_TOLERANCE, pair_status
 from .routing import TOLERANCE
@@ -556,44 +556,71 @@ def _meet(a: tuple[Point, ...], b: tuple[Point, ...]) -> bool:
 # -- silkscreen ----------------------------------------------------------------
 
 
+#: Something printed: the id of its owner, what messages call the owner and the thing itself, and one line of it.
+_Ink = tuple[str, str, str, Shape]
+
+
+def _ink(board: Board, side: Layer) -> Iterator[_Ink]:
+    parts = [c for c in board.components if c.side is side]
+    for c in parts:
+        yield from ((c.id, f"The printed marking of {c.ref}", c.ref, s) for s in board.silk(c))
+    for c in parts:
+        yield from ((c.id, f"The printed name of {c.ref}", c.ref, s) for s in board.label(c))
+    for t in board.texts:
+        if t.side is side:
+            name = f"“{short_text(t.text)}”"
+            yield from ((t.id, f"The text {name}", name, s) for s in t.strokes())
+
+
 def _silkscreen(board: Board, holes: list[_Hole], out: _Findings) -> None:
     need = board.rules.limits.silk_clearance
     rim = board.rim
     for side in SIDES:
-        strokes = [(c, s, "marking") for c in board.components if c.side is side for s in board.silk(c)]
-        strokes += [(c, s, "name") for c in board.components if c.side is side for s in board.label(c)]
-        boxes = [s.bbox for _, s, _ in strokes]
+        ink = list(_ink(board, side))
+        boxes = [s.bbox for *_, s in ink]
         # Silkscreen against bare pads of this side, and holes from any side.
         targets = [(p.component_id, p.label, p.shape) for p in board.all_pads() if side in p.layers]
         targets += [(h.owner, h.label, h.shape) for h in holes if not h.plated]
-        count = len(strokes)
+        count = len(ink)
         for i, k in near_pairs(boxes + [t[2].bbox for t in targets], need):
             if i >= count:
                 continue
-            comp, stroke, what = strokes[i]
+            mine, what, name, stroke = ink[i]
             if k < count:
-                other, line, _ = strokes[k]
-                if other.id != comp.id and stroke.distance(line) < 0:
-                    text = f"The printed markings of {comp.ref} and {other.ref} overlap"
+                other, _, its_name, line = ink[k]
+                if other != mine and stroke.distance(line) < 0:
+                    text = f"The printed markings of {name} and {its_name} overlap"
                     at = between(stroke, line)
-                    out.add("silk-overlap", text, (comp.id, other.id), at, found="overlapping", needed="separate")
+                    out.add("silk-overlap", text, (mine, other), at, found="overlapping", needed="separate")
                 continue
             owner, label, shape = targets[k - count]
             gap = max(0.0, stroke.distance(shape))
             if gap < need - TOLERANCE:
-                text = f"The printed {what} of {comp.ref} is too close to {label}"
-                key = (comp.id, owner, what)
+                key = (mine, owner, _kind(what))
                 at = between(stroke, shape)
-                out.add("silk-over-pad", text, (comp.id, owner), at, *key, measured=gap, required=need)
+                out.add(
+                    "silk-over-pad",
+                    f"{what} is too close to {label}",
+                    (mine, owner),
+                    at,
+                    *key,
+                    measured=gap,
+                    required=need,
+                )
         if rim:
-            _silk_edge(strokes, rim, out)
+            _silk_edge(ink, rim, out)
 
 
-def _silk_edge(strokes: list[tuple[Component, Shape, str]], rim: Rim, out: _Findings) -> None:
-    for comp, stroke, what in strokes:
+def _kind(what: str) -> str:
+    """ "marking", "name" or "text": a part of the keys under which violations are accepted."""
+    return what.split()[2] if what.startswith("The printed") else "text"
+
+
+def _silk_edge(ink: list[_Ink], rim: Rim, out: _Findings) -> None:
+    for mine, what, _, stroke in ink:
         if rim.gap(stroke, 0)[1] is not None or not rim.contains(stroke.points[0]):
-            text = f"The printed {what} of {comp.ref} crosses the board edge"
-            out.add("silk-edge", text, (comp.id,), stroke.points[0], comp.id, what, found="outside", needed="inside")
+            text, at = f"{what} crosses the board edge", stroke.points[0]
+            out.add("silk-edge", text, (mine,), at, mine, _kind(what), found="outside", needed="inside")
 
 
 __all__ = ["RULES", "reach_for", "run_drc", "trace_ends"]

@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection; only 3D models of library parts are fetched when you want them. An optional AI assistant can use a service of your choice.
 
-Version 3.6 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 3.7 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -76,6 +76,10 @@ The pictures show the example that comes with the program, sample files made for
 
 *Traces of a data bus, made equally long with waves.*
 
+![Text on the silkscreen in several fonts](docs/screenshot-text.png)
+
+*Text on the silkscreen, on the top and mirrored on the bottom.*
+
 ![Gerber and drill files in their own tab](docs/screenshot-gerber.png)
 
 *Gerber and drill files of any program, layer by layer.*
@@ -98,7 +102,7 @@ The pictures show the example that comes with the program, sample files made for
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-3.6.0.exe`. The same program is also available as `CircuitForge-3.6.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-3.7.0.exe`. The same program is also available as `CircuitForge-3.7.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -113,7 +117,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.6
+## What works in 3.7
 
 | Area | Features |
 | --- | --- |
@@ -137,6 +141,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Routing | 45°, 90° and free corners, on every copper layer, vias while routing, width selection, prevention of short circuits, automatic routes with 45° corners and a width that suits the net, a warning where a trace comes too close |
 | Equal lengths | Groups of nets, such as a data bus, whose traces get the same length: the length of every net in view, waves with 45° corners for the shorter ones, a tolerance or a fixed length for each group |
 | Differential pairs | Pairs found by the names of their nets, a trace width worked out for an impedance from the layers of the board, both traces routed together around corners and through vias, equal lengths, and rules for length, distance and impedance |
+| Silkscreen text | Free text on the top and the bottom in six fonts, with any height, line width and rotation, one or more lines; edited on the board, in the panel or several at once; included in production files, 3D view and rule checks |
 | Copper zones | Zones of any shape or over the whole board, own clearance, thermal spokes or solid joints, priorities, islands removed or kept; filled again after every edit |
 | Design rules | 35 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, cut-outs, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
 | Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on all layers, with vias to inner planes, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made. The search runs beside your work, with live progress for every problem |
@@ -208,7 +213,8 @@ Press **F2** in the application for all shortcuts.
 - Prices, stock and order numbers of parts are not shown.
 - The import of downloaded parts was tested with made-up files, not with real downloads of every website. Altium, EAGLE and OrCAD libraries cannot be imported; choose the format of KiCad there. A symbol has one drawing; parts split into several symbols are not possible. Generic symbols carry no ratings.
 - Connections are only changed in the schematic. Nets edited on the board for parts that have a symbol are replaced at the next update.
-- The schematic cannot be printed or exported as PDF yet, and there is no free text on the board.
+- The schematic cannot be printed or exported as PDF yet.
+- Text on the silkscreen has letters of the Latin alphabet without accents, digits and common signs. Other scripts, such as Arabic, and letters such as é are printed as boxes; the program says so before you order. Texts of imported boards stay drawings, which cannot be edited as text.
 - Holes of pads are round. Slots are cut-outs without copper on their wall; there are no plated slots, and no blind or buried vias.
 - Sharp inner corners of a cut-out come out a little round, because they are milled. Ask your board maker for the smallest slot.
 - Zones are filled whole; there are no hatched fills and no areas that keep copper out.

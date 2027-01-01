@@ -208,6 +208,9 @@ def _silk(board: Board, side: Layer, art: LayerArt) -> None:
     for comp in board.components:
         if comp.side is side:
             art.items += [Item(s, ref=comp.ref) for s in (*board.silk(comp), *board.label(comp))]
+    for text in board.texts:
+        if text.side is side:
+            art.items += [Item(s) for s in text.strokes()]
     if board.output.export.clip_silk and art.items:
         mask = LayerArt(art.fab)
         _mask(board, side, mask)

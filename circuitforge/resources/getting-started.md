@@ -109,6 +109,12 @@ A copper zone fills the free space of a layer and joins every pad of its net, wh
 
 For a zone of any other shape, press **N**, click the corners and press **Enter**. The Properties panel sets its net, the gap to other copper, and how pads are joined: thin spokes make soldering easier, a solid joint carries more current. Zones fill themselves again after every change.
 
+### Write on the board
+
+Press **T**, click where the text should be and type it, such as a name, a version or + and - beside a connector. Choose the layer (top or bottom silkscreen), the font and the size in the same window; the board shows every change at once. **Enter** finishes.
+
+Double-click a text to edit it, drag it to move it, press **R** to turn it and **F** to put it on the other side. The Properties panel and the right-click menu change the font and the layer too, also of several texts at once. Text on the bottom looks mirrored in the editor, because you see it through the board.
+
 ## 8. Check and save
 
 The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters. **Fix** looks for a repair of the chosen line and **Fix all** for repairs of everything, such as routes for missing connections. A bar above the list shows the progress, and the list shows which problems are waiting, being worked on, repaired or not repairable. You can go on working meanwhile, and **Stop** keeps what was found. You see the result before anything changes.

@@ -216,19 +216,19 @@ RULES = {
             "silk-over-pad",
             "Silkscreen too close to a pad or hole",
             W,
-            "Ink on a pad disturbs soldering, so manufacturers cut it away. Move the parts apart if the marking matters.",
+            "Ink on a pad disturbs soldering, so manufacturers cut it away. Move the parts apart, or the text away, if the marking matters.",
         ),
         Rule(
             "silk-overlap",
-            "Silkscreens of two parts overlap",
+            "Silkscreens overlap",
             W,
-            "The markings will be hard to read. Move the parts apart.",
+            "The markings will be hard to read. Move the parts or the text apart.",
         ),
         Rule(
             "silk-edge",
             "Silkscreen crosses the board edge",
             INFO,
-            "The part beyond the edge will be missing. That is normal for connectors that overhang.",
+            "What is beyond the edge will be missing. That is normal for connectors that overhang.",
         ),
     )
 }

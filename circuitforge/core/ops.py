@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import replace
+from typing import Any
 
 from .connectivity import copper_items, touching_pairs
 from .edge import Radii, problem_of, rounded
@@ -27,12 +28,14 @@ from .model import (
     Layer,
     Net,
     Outline,
+    SilkText,
     Trace,
     Via,
     Zone,
     natural_key,
     net_refs,
     new_id,
+    text_problem,
 )
 
 
@@ -88,8 +91,8 @@ def set_reference(board: Board, comp_id: str, ref: str) -> Changes:
 # -- transforming --------------------------------------------------------------
 
 
-def _moved(obj: object, move) -> Component | Trace | Via | Outline | Cutout | Zone | None:
-    if isinstance(obj, (Component, Via)):
+def _moved(obj: object, move) -> Component | Trace | Via | Outline | Cutout | Zone | SilkText | None:
+    if isinstance(obj, (Component, Via, SilkText)):
         return replace(obj, position=move(obj.position))
     if isinstance(obj, Trace):
         return replace(obj, start=move(obj.start), end=move(obj.end))
@@ -155,12 +158,12 @@ def pivot(board: Board, ids: Iterable[str]) -> Point | None:
     keys = [k for k in ids if k in board.objects]
     if len(keys) == 1:
         obj = board.objects[keys[0]]
-        if isinstance(obj, (Component, Via)):
+        if isinstance(obj, (Component, Via, SilkText)):
             return obj.position
     points: list[Point] = []
     for key in keys:
         obj = board.objects[key]
-        if isinstance(obj, (Component, Via)):
+        if isinstance(obj, (Component, Via, SilkText)):
             points.append(obj.position)
         elif isinstance(obj, Trace):
             points += [obj.start, obj.end]
@@ -181,7 +184,7 @@ def rotate(board: Board, ids: Collection[str], degrees: float, follow: bool = Tr
     changes: Changes = {}
     for key in ids:
         new = _moved(board.objects.get(key), lambda p: rotate_about(p, center, degrees))
-        if isinstance(new, Component):
+        if isinstance(new, (Component, SilkText)):
             new = replace(new, rotation=normalize_angle(new.rotation + degrees))
         if new is not None:
             changes[key] = new
@@ -189,8 +192,8 @@ def rotate(board: Board, ids: Collection[str], degrees: float, follow: bool = Tr
 
 
 def flip(board: Board, ids: Collection[str]) -> Changes:
-    """Turn parts and traces over to the other side, about a vertical axis."""
-    ids = [k for k in ids if isinstance(board.objects.get(k), (Component, Trace, Via, Zone))]
+    """Turn parts, traces and texts over to the other side, about a vertical axis."""
+    ids = [k for k in ids if isinstance(board.objects.get(k), (Component, Trace, Via, Zone, SilkText))]
     center = pivot(board, ids)
     if center is None:
         return {}
@@ -201,7 +204,7 @@ def flip(board: Board, ids: Collection[str]) -> Changes:
     changes: Changes = {}
     for key in ids:
         new = _moved(board.objects[key], mirror)
-        if isinstance(new, Component):
+        if isinstance(new, (Component, SilkText)):
             new = replace(new, side=new.side.other, rotation=normalize_angle(-new.rotation))
         elif isinstance(new, (Trace, Zone)):
             new = replace(new, layer=opposite(board, new.layer))
@@ -237,6 +240,8 @@ def duplicate(board: Board, ids: Iterable[str], dx: int, dy: int) -> Changes:
             new = replace(new, id=new_id("zon"))
         elif isinstance(new, Cutout):
             new = replace(new, id=new_id("cut"))
+        elif isinstance(new, SilkText):
+            new = replace(new, id=new_id("txt"))
         else:
             continue
         changes[new.id] = new
@@ -249,8 +254,44 @@ def delete(board: Board, ids: Iterable[str]) -> Changes:
         obj = board.objects.get(key)
         if isinstance(obj, Net):
             changes.update(delete_net(board, key))
-        elif isinstance(obj, (Component, Trace, Via, Outline, Cutout, Zone)):
+        elif isinstance(obj, (Component, Trace, Via, Outline, Cutout, Zone, SilkText)):
             changes[key] = None
+    return changes
+
+
+# -- text on the silkscreen ----------------------------------------------------
+
+
+def clean_text(text: str) -> str:
+    """Without spaces at the ends of lines and empty lines around the text."""
+    return "\n".join(line.rstrip() for line in text.expandtabs(4).splitlines()).strip("\n")
+
+
+def _usable_text(text: SilkText) -> SilkText:
+    text = replace(text, text=clean_text(text.text), rotation=normalize_angle(text.rotation))
+    if problem := text_problem(text):
+        raise OperationError(problem)
+    return text
+
+
+def add_text(text: SilkText) -> tuple[str, Changes]:
+    """Put a text on the board. It gets an id of its own."""
+    new = _usable_text(replace(text, id=new_id("txt")))
+    return new.id, {new.id: new}
+
+
+def change_texts(board: Board, ids: Iterable[str], **values: Any) -> Changes:
+    """Change what texts say or look like. On the other side they stay in place, and are turned over there."""
+    changes: Changes = {}
+    for key in ids:
+        old = board.objects.get(key)
+        if not isinstance(old, SilkText):
+            continue
+        new = replace(old, **values)
+        if new.side is not old.side and "rotation" not in values:
+            new = replace(new, rotation=-old.rotation)
+        if (new := _usable_text(new)) != old:
+            changes[key] = new
     return changes
 
 

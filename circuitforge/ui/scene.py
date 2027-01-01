@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from ..core.geometry import BBox, bbox_overlap, bbox_union
-from ..core.model import Board, BoardObject, Component, Trace, Via
+from ..core.model import Board, BoardObject, Component, SilkText, Trace, Via
 
 CELL = 4_000_000
 #: Objects that touch more squares than this are looked at every time.
@@ -60,7 +60,7 @@ class Scene:
             return
         self._boxes[key] = box
         cells = _cells(box)
-        if cells is None or not isinstance(obj, (Component, Trace, Via)):
+        if cells is None or not isinstance(obj, (Component, SilkText, Trace, Via)):
             self._large.add(key)
             return
         self._where[key] = cells
