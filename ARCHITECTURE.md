@@ -39,7 +39,7 @@ circuitforge/
     drc.py            the design rules check
     rule_ops.py       edits to the rules
     zones.py          copper zone filling
-    lettering.py      stroke font for printed texts
+    lettering.py      stroke fonts for printed names and free text
     output_settings.py  export options, board finish, 3D models, height limits
     fabrication.py    what each manufacturing layer contains
     gerber.py         Gerber X2 and Excellon
@@ -142,6 +142,7 @@ circuitforge/
     tools.py          select, place, route, via, connect, outline, cut-outs, measure
     panels.py         explorer, library, nets, properties, layers, messages
     lengths_panel.py  groups of nets that are to be equally long
+    text_tool.py      text on the silkscreen: the tool and its dialog
     pairs_panel.py    differential pairs, and the dialog for one
     pair_tool.py      draws both traces of a pair together
     sheet_*.py        the same parts for the schematic
@@ -295,7 +296,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 10. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, version 7 the groups of equal length, version 8 the inner copper layers, version 9 round corners and cut-outs, and version 10 differential pairs and the distances between layers. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 11. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, version 7 the groups of equal length, version 8 the inner copper layers, version 9 round corners and cut-outs, version 10 differential pairs and the distances between layers, and version 11 texts on the silkscreen. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

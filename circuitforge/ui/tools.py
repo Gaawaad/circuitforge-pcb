@@ -17,7 +17,20 @@ from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 from ..core import ops
 from ..core.edge import circle, fitted, slot
 from ..core.geometry import Point, Shape, bbox_of, dist, normalize_angle, point_segment_distance
-from ..core.model import OUTLINE_ID, Changes, Component, Cutout, FootprintDef, Layer, Outline, Trace, Via, Zone, new_id
+from ..core.model import (
+    OUTLINE_ID,
+    Changes,
+    Component,
+    Cutout,
+    FootprintDef,
+    Layer,
+    Outline,
+    SilkText,
+    Trace,
+    Via,
+    Zone,
+    new_id,
+)
 from ..core.routing import Crowding, ObstacleMap, corner_path, path_shapes
 
 if TYPE_CHECKING:
@@ -145,7 +158,7 @@ class SelectTool(Tool):
         hits = self.canvas.hits(e.raw)
         for hit in hits:
             obj = self.state.board.objects[hit.id]
-            if hit.id in self.model.selection and isinstance(obj, (Component, Via)):
+            if hit.id in self.model.selection and isinstance(obj, (Component, Via, SilkText)):
                 return obj.position
             if hit.id in self.model.selection and isinstance(obj, Trace):
                 return min((obj.start, obj.end), key=lambda q: dist(q, e.raw))
@@ -286,7 +299,10 @@ class SelectTool(Tool):
         state.select({hit.id}, (hit.id, hit.pad.number) if hit.pad else None)
 
     def double_click(self, e: ToolEvent) -> None:
-        self.press(e)
+        if text := self.canvas.text_at(e.raw):
+            self.canvas.textRequested.emit(text)
+        else:
+            self.press(e)
 
     def cancel(self) -> bool:
         busy = self.busy

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from ..core.model import Component, Cutout, Layer, Outline, Trace, Via, Zone
+from ..core.model import Component, Cutout, Layer, Outline, SilkText, Trace, Via, Zone
 
 #: Kinds of objects, then sides of the board: field of the filter -> label.
 KINDS = {
@@ -12,6 +12,7 @@ KINDS = {
     "traces": "Traces",
     "vias": "Vias",
     "zones": "Zones",
+    "texts": "Texts",
     "outline": "Edges",  # the board edge and cut-outs
 }
 SIDES = {"top": "Top", "inner": "Inner", "bottom": "Bottom"}
@@ -23,6 +24,7 @@ class SelectionFilter:
     traces: bool = True
     vias: bool = True
     zones: bool = True
+    texts: bool = True
     outline: bool = True
     top: bool = True
     inner: bool = True  # makes no difference on a board without inner layers
@@ -36,6 +38,8 @@ class SelectionFilter:
             return self.traces and self._side(obj.layer)
         if isinstance(obj, Zone):
             return self.zones and self._side(obj.layer)
+        if isinstance(obj, SilkText):
+            return self.texts and self._side(obj.side)
         if isinstance(obj, Via) and self.layer:
             return False  # a via belongs to all layers
         if isinstance(obj, Via):
@@ -47,7 +51,7 @@ class SelectionFilter:
     @property
     def edges_only(self) -> bool:
         """Whether the board edges are the only kind that can be selected."""
-        return self.outline and not (self.components or self.traces or self.vias or self.zones)
+        return self.outline and not (self.components or self.traces or self.vias or self.zones or self.texts)
 
     def _side(self, layer: Layer) -> bool:
         if self.layer:
@@ -102,6 +106,7 @@ PRESETS = {
     "Traces only": _only("traces"),
     "Vias only": _only("vias"),
     "Zones only": _only("zones"),
+    "Texts only": _only("texts"),
     "Board edges only": _only("outline"),
     "Top copper only": _only("traces", "zones", side="top"),
     INNER_ONLY: _only("traces", "zones", side="inner"),

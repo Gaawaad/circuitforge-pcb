@@ -15,7 +15,7 @@ from ..core.model import SIDES, Board, Component, Layer, PadKind, natural_key
 from ..core.package import drill_table, facts
 from ..core.parts import is_part, parts_list
 from ..core.project import Project
-from .render import NM, piece_path, polygon, shape_path
+from .render import NM, piece_path, polygon, shape_path, strokes_path
 
 PAGE = (297.0, 210.0)
 MARGIN = 12.0
@@ -290,6 +290,12 @@ def _assembly_side(paper: _Paper, board: Board, side: Layer, parts: list[Compone
             p.drawLine(QPointF(a[0] * NM, a[1] * NM), QPointF(b[0] * NM, b[1] * NM))
         if not comp.footprint.silk:
             p.drawPolygon(polygon(comp.courtyard()))
+    for text in board.texts:
+        if text.side is side:
+            pen = QPen(GREY, text.thickness * NM)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawPath(strokes_path(text.strokes()))
     p.restore()
     for comp in sorted(parts, key=lambda c: natural_key(c.ref)):
         if not is_part(comp):

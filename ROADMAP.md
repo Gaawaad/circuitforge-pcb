@@ -392,6 +392,22 @@ Acceptance: a user can make a pair of two nets, get the width for its impedance,
 | Pairs and layer distances from KiCad and Altium projects | Open | |
 | Solder mask in the impedance | Open | |
 
+## Version 3.7: text on the silkscreen
+
+Acceptance: a user can write text on the top and the bottom of the board, and change its font, size and layer with a click or two.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Write with the mouse and the keyboard, and see it on the board at once | Done | `test_writing_a_text_and_changing_it` |
+| Six fonts, height, line width, rotation, several lines | Done | `test_every_font_draws_capitals_as_high_as_asked`, `test_lines_are_centred_below_each_other` |
+| Change the layer from the keyboard, the menu and the panel, also of several texts | Done | `test_dragging_turning_over_and_the_panel`, `test_the_menu_the_filter_and_hidden_layers`, `test_text_on_the_bottom_is_mirrored_and_flipping_keeps_its_place` |
+| Texts are saved, and older projects open | Done | `test_texts_are_saved_and_older_files_open` |
+| Texts in Gerber files and pictures of the board | Done | `test_texts_reach_the_production_files_and_pictures` |
+| Design rules for texts, and a repair that moves them | Done | `test_the_rules_see_texts_and_a_repair_moves_them` |
+| Actions for the assistant | Done | `test_texts_on_the_silkscreen` |
+| Accented letters and other scripts, such as Arabic | Open | |
+| Texts of imported boards that can be edited | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -414,6 +430,7 @@ Acceptance: a user can make a pair of two nets, get the width for its impedance,
 | 3.4 | Done: a board edge that follows the parts |
 | 3.5 | Done: a collection of parts with symbol, footprint and 3D model, and the import of downloaded parts |
 | 3.6 | Done: differential pairs with impedance |
+| 3.7 | Done: text on the top and bottom silkscreen, in several fonts |
 | 3.x | Schematics with several sheets, variants, board panels, KiCad export, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |
 
