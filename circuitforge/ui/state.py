@@ -128,6 +128,7 @@ class AppState(QObject):
         self.filter = EVERYTHING  # starts afresh with the program, so that nobody wonders about an old one
         # What was picked before the filter took its part of it, as long as that is still the selection.
         self._picked: tuple[frozenset[str], frozenset[str]] | None = None
+        self._edge_apart = False  # whether the edge of the board is among the picked only for a filter of edges
         self.highlight_net: str | None = None
         self.active_layer = Layer.TOP
         self.previous_layer = Layer.BOTTOM  # where the other end of a new via goes
@@ -406,13 +407,34 @@ class AppState(QObject):
         allowed = self._allowed(found)
         self.select(allowed | before)
         self._picked = (frozenset(found | before), frozenset(self.selection))
+        self._edge_apart = False
         if found and not allowed:
             self.message.emit(self.left_out_text, False)
 
+    def select_all(self) -> None:
+        """Select all that the filter lets through."""
+        self._pick_most(self._selectable(self.board.objects))
+
     def invert_selection(self) -> None:
         """Select what the filter lets through and is not selected, and nothing else."""
-        rest = self._selectable(self.board.objects) - self.selection - {OUTLINE_ID}
-        self.pick(rest)
+        self._pick_most(self._selectable(self.board.objects) - self.selection)
+
+    def _pick_most(self, ids: set[str]) -> None:
+        """Select many objects, but the edge of the board only when edges are all that is wanted.
+
+        Otherwise moving or deleting everything would take the board along.
+        """
+        self.pick(ids if self.filter.edges_only else ids - {OUTLINE_ID})
+        self._picked = (frozenset(ids), frozenset(self.selection))
+        self._edge_apart = OUTLINE_ID in ids
+
+    def select_edges(self) -> bool:
+        """Select the edge of the board and all cut-outs, whatever the filter says."""
+        board = self.board
+        found = [o.id for o in (board.outline, *board.cutouts) if o]
+        if found:
+            self.select(found)
+        return bool(found)
 
     def _allowed(self, ids: Iterable[str]) -> set[str]:
         objects = self.board.objects
@@ -434,11 +456,17 @@ class AppState(QObject):
         chosen = frozenset(self.selection)
         if self._picked and self._picked[1] == chosen:
             chosen = self._picked[0]
+        else:
+            self._edge_apart = False
         kept = self._allowed(chosen)
+        total = len(chosen)
+        if self._edge_apart and not new.edges_only:
+            kept.discard(OUTLINE_ID)
+            total -= 1
         self.select(kept, self.focus_pad if kept == self.selection else None)
         self._picked = (chosen, frozenset(kept))
         self.optionsChanged.emit()
-        count = f". {len(kept)} of {len(chosen)} selected" if chosen else ""
+        count = f". {len(kept)} of {total} selected" if chosen else ""
         self.message.emit(f"Selection filter: {new.name}{count}", False)
 
     @property
