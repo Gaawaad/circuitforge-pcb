@@ -424,8 +424,9 @@ Acceptance: a user sees several different placements of the whole board that sui
 | What the user decides comes first | Done | `test_what_the_user_says_comes_first` |
 | A window to compare and use them, which can be stopped and undone | Done | `test_from_the_menu_to_the_board`, `test_stop_keeps_what_is_there` |
 | Orders in the chat | Done | `test_the_assistant_can_ask_for_one_kind` |
-| Heat, strong currents and keep-out areas of a housing | Open | |
-| Parts on both sides of the board | Open | |
+| Heat and strong currents | Done in 3.13 | `test_heat_is_guessed_and_gets_room` |
+| Keep-out areas of a housing | Open | |
+| Parts on both sides of the board | Planned for 3.14 | |
 | Connectors at angles other than 90° on round boards | Open | |
 
 ## Version 3.9: examples with more than two layers
@@ -495,6 +496,35 @@ Acceptance: a user finds a 3D shape for a package from the 3D view, compares sev
 | A warning in 3D when parts touch or are too tall (3.12.1) | Done | `test_parts_that_touch_or_are_too_tall_are_shown` |
 | Search on websites of part makers | Open | |
 
+## Version 3.13: recommended size, shape and layers
+
+Asked for by the user on 2027-01-01: "i want a recommendation unit recommends the best placements and the best board sizes and best shapes according to the board shape and recommend more and make this works in the background and recommend the best", and later "recommend the best layer number and best group of traces at each layer" with "an option to chose the layer number".
+
+Acceptance: a user says what matters, goes on working, and later finds the best board with its placement, size, shape and copper layers, with the reasons, and uses it with a click.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Results are kept when the window closes and after a restart | Done | `test_the_work_goes_on_while_the_window_is_closed`, `test_results_are_there_after_a_restart`, `test_results_are_kept_on_disk` |
+| The search runs in the background | Done | `test_the_work_goes_on_while_the_window_is_closed`, `test_another_project_ends_the_work` |
+| Old results are only used while the circuit is the same | Done | `test_a_result_can_be_used_as_long_as_the_circuit_is_the_same`, `test_a_changed_board_cannot_get_old_results` |
+| Other sizes and shapes, up to a largest size | Done | `test_smaller_boards_of_other_shapes`, `test_the_largest_size_is_kept`, `test_empty_corners_are_cut_away` |
+| The number of copper layers, and the groups of nets on each | Done | `test_few_layers_are_enough_for_a_simple_board`, `test_nets_are_grouped`, `test_every_signal_layer_is_beside_an_area` |
+| The user chooses the number of layers | Done | `test_a_chosen_number_of_layers_counts_for_every_suggestion` |
+| Goals: smallest, lowest cost, easiest to solder, best signals | Done | `test_the_goal_decides_what_is_best`, `test_good_signals_ask_for_a_layer_of_ground` |
+| Heat and strong currents | Done | `test_heat_is_guessed_and_gets_room`, `test_strong_currents_get_wide_traces` |
+| Parts, holes and the board size can be locked | Done | `test_locked_parts_keep_their_exact_place`, `test_choices_are_used_and_remembered` |
+| Dense boards that the router cannot finish | Partly: the finished board is kept, and placements are shown without traces | `test_a_finished_dense_board_is_not_given_up` |
+
+## Version 3.14: noise, fast signals and both sides
+
+Chosen by the user on 2027-01-01 as the step after 3.13. What the user finds while testing 3.13 comes in here too.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Switching supplies and other noisy parts keep away from sensitive ones | Planned | |
+| Short ways for USB, Ethernet and other fast signals | Planned | |
+| Parts on both sides, when they make the board enough smaller to be worth it | Planned | |
+
 ## Later versions
 
 | Version | Scope |
@@ -523,6 +553,9 @@ Acceptance: a user finds a 3D shape for a package from the 3D view, compares sev
 | 3.10 | Done: schematics with several sheets |
 | 3.11 | Done: export to KiCad, and dimming of the other layers |
 | 3.12 | Done: search, comparison and memory for the 3D shapes of packages |
+| 3.13 | Done: recommended board size, shape and copper layers, goals, heat, strong currents and locked parts, worked out in the background |
+| 3.14 | Planned: noise and fast signals, and parts on both sides, in the recommendations |
+| 3.x (idea) | Limits and cost of JLCPCB, OSH Park and AISLER in the recommendations; real prices need up-to-date figures from each maker |
 | 3.x | Design variants, board panels, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |
 

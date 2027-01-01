@@ -196,8 +196,15 @@ def _overlap(a: Box, b: Box, gap: int = 0) -> float:
 class _Table:
     """The board reduced to boxes and points, which makes trying a move quick."""
 
-    def __init__(self, board: Board, sheet: Schematic | None, parts: list[Component]) -> None:
-        self.parts = parts
+    def __init__(
+        self,
+        board: Board,
+        sheet: Schematic | None,
+        parts: list[Component],
+        gap: int = GAP,
+        apart: Iterable[tuple[str, str, int]] = (),
+    ) -> None:
+        self.parts, self.gap = parts, gap
         ids = {c.id: k for k, c in enumerate(parts)}
         assert board.outline
         self.edge = _coarse(board.outline.points)
@@ -230,6 +237,15 @@ class _Table:
         ]
         # Nothing can stand over a cut-out, on either side.
         self.fixed += [(bbox_of(c.points), Layer.TOP, True) for c in board.cutouts]
+        #: what each part has to keep more distance from: other parts, and boxes that stay
+        self.far: dict[int, list[tuple[int, int]]] = defaultdict(list)
+        self.far_fixed: dict[int, list[tuple[Box, int]]] = defaultdict(list)
+        for a, b, more in apart:
+            for one, other in ((a, b), (b, a)):
+                if one in ids and other in ids:
+                    self.far[ids[one]].append((ids[other], more))
+                elif one in ids and isinstance(stays := board.objects.get(other), Component):
+                    self.far_fixed[ids[one]].append((bbox_of(stays.courtyard()), more))
         planes = {z.net for z in board.zones}
         #: (weight, fixed points, [(part, pad)])
         self.nets: list[tuple[float, list[Point], list[tuple[int, str]]]] = []
@@ -305,18 +321,22 @@ class _Table:
     def crowding(self, i: int, places: list[Place], at_edge: Collection[int] = ()) -> float:
         """How far a part overlaps with others or leaves the board. Those ``at_edge`` are meant to touch it."""
         box, side = self.box(i, places[i]), self.parts[i].side
-        total = 0.0
+        total, gap = 0.0, self.gap
+        for k, more in self.far.get(i, ()):
+            total += _overlap(box, self.box(k, places[k]), more)
+        for other, more in self.far_fixed.get(i, ()):
+            total += _overlap(box, other, more)
         # Most parts are far away, and this runs millions of times, so that is found out first.
-        low_x, low_y, high_x, high_y = box[0] - GAP, box[1] - GAP, box[2] + GAP, box[3] + GAP
+        low_x, low_y, high_x, high_y = box[0] - gap, box[1] - gap, box[2] + gap, box[3] + gap
         for k, (x, y, turn) in enumerate(places):
             a, b, c, d = self.boxes[k][turn]
             if x + a >= high_x or x + c <= low_x or y + b >= high_y or y + d <= low_y or k == i:
                 continue
             if self.parts[k].side is side or self.through[k] or self.through[i]:
-                total += _overlap(box, (x + a, y + b, x + c, y + d), GAP)
+                total += _overlap(box, (x + a, y + b, x + c, y + d), gap)
         for other, where, through in self.fixed:
             if where is side or through or self.through[i]:
-                total += _overlap(box, other, GAP)
+                total += _overlap(box, other, gap)
         if i in at_edge:
             return total
         x0, y0, x1, y1 = self.area
@@ -356,10 +376,12 @@ def _anneal(
     wanted: Callable[[], bool],
     rails: Mapping[int, Sequence[Place]] | None = None,
     effort: float = 1.0,
+    gap: int = GAP,
+    apart: Iterable[tuple[str, str, int]] = (),
 ) -> list[Place]:
     """``rails`` holds the only places that some of the parts can take, in an order where neighbours are close."""
     rails = rails or {}
-    table, rng, n = _Table(board, sheet, parts), random.Random(seed), len(parts)
+    table, rng, n = _Table(board, sheet, parts, gap, apart), random.Random(seed), len(parts)
     x0, y0, x1, y1 = table.area
     size = max(x1 - x0, y1 - y0)
     places: list[Place] = []

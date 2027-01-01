@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.13.0
+
+Recommendations for the whole board: placement, size, shape and copper layers.
+
+- **Results are kept.** Open **Recommend placements** again and everything is still there, also after you restart the program. Nothing is worked out anew until you press **Suggest again**
+- **It works in the background.** Close the window and go on with your board. The bar at the bottom shows the progress and says when the results are ready
+- **Sizes and shapes.** Next to placements on your present board, it suggests a smaller or larger one of the same shape, and rectangular, square, long and round boards, or your board with empty corners cut away. It names the best, and also the best one if your board has to stay as it is
+- **Copper layers.** It tries 2, 4 and, when they help, 6 layers, recommends a number, and shows which groups of nets belong on each layer: ground, supplies, fast signals, sensitive inputs and the rest. You can choose the number yourself, and every suggestion follows it
+- **Your goal.** Choose the smallest board, the lowest cost, the easiest to solder or the best signals
+- **Heat and strong currents.** Hot parts keep away from parts that heat can harm, and surface-mount ones get a copper area. Type the current of a net, and its traces get the width it needs
+- **Keep what must stay.** Lock connectors, holes or any other part, or the size of the board. Everything else is arranged around them
+
+Heat is estimated with simple rules, not simulated, so check the datasheets of hot parts. A simple board takes about a minute, a dense one up to ten. When a finished board is too dense to be routed again by the program, it says so and advises you to keep it.
+
 ## 3.12.1
 
 Select parts in the 3D view and bring their models into place.

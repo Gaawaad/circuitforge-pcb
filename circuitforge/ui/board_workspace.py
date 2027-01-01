@@ -52,7 +52,8 @@ from .lengths_panel import LengthsPanel, selected_nets
 from .pair_tool import PairTool
 from .pairs_panel import PairsPanel
 from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
-from .placements_dialog import Choices, PlacementsDialog
+from .placement_search import PlacementSearch
+from .placements_dialog import PlacementsDialog
 from .render import Renderer
 from .rules_dialog import DesignRulesDialog
 from .selection_filter import EVERYTHING, INNER_ONLY, KINDS, NOTHING, PRESETS, SIDES
@@ -133,7 +134,10 @@ class BoardWorkspace(Workspace):
         self.properties = PropertiesPanel(state)
         self.layers = LayersPanel(state, colors)
         self.messages = DrcPanel(state, colors)
-        self.port_choices: Choices = {}  # what the user said about connectors, for the next suggestions
+        self.placements = PlacementSearch(state, window.recovery.folder.parent / "placements")
+        self.placements.chip.clicked.connect(self.recommend_placements)
+        self.placements.ended.connect(self._placements_ready)
+        self._placing = False  # while the window with the suggestions is open
         self.canvas.toolChanged.connect(self._tool_changed)
         self.canvas.menuRequested.connect(self.context_menu)
         # Queued, so that the mouse event is over before the dialog opens.
@@ -666,16 +670,26 @@ class BoardWorkspace(Workspace):
                 True,
             )
             return
-        dialog = PlacementsDialog(self.state, self.window.colors, self.port_choices, self.window)
+        if self._placing:
+            return
+        self._placing = True
+        dialog = PlacementsDialog(self.state, self.window.colors, self.placements, self.window)
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
-        chosen = dialog.chosen
+        self._placing = False
+        chosen, changes, plan = dialog.chosen, dialog.changes(), dialog.plan
         dialog.deleteLater()
-        if accepted and chosen and self.state.run("Place parts", chosen.changes):
+        if not self.placements.busy:
+            self.placements.chip.hide()
+        if accepted and chosen and changes and self.state.run("Place parts", changes):
             self.state.check_now()
             self.canvas.zoom_fit()
-            self.window.show_message(
-                f"{plural(len(chosen.moved), 'part')} placed: {chosen.name}. Ctrl+Z takes it back.", False
-            )
+            more = f", {plural(plan.count, 'layer')}" if plan and not plan.own else ""
+            self.window.show_message(f"The board is now: {chosen.name}{more}. Ctrl+Z takes it back.", False)
+
+    def _placements_ready(self, found: bool) -> None:
+        if not self._placing:
+            text = "Recommended placements are ready. Click Placements at the bottom right to see them."
+            self.window.show_message(text if found else self.placements.status, not found)
 
     def route_missing(self) -> None:
         self.canvas.tool.cancel()

@@ -713,7 +713,7 @@ class MainWindow(QMainWindow):
         self.distance = QLabel()
         self.counts = QLabel()
         bar.addWidget(self.hint, 1)
-        for widget in (self.assistant.meter.chip, self.distance, self.position, self.counts):
+        for widget in (self.pcb.placements.chip, self.assistant.meter.chip, self.distance, self.position, self.counts):
             bar.addPermanentWidget(widget)
 
     def _connect(self) -> None:
@@ -1263,6 +1263,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue(LAYOUT_KEY, self._layout())
         self.chat.closing()
         self._timer.stop()
+        self.pcb.placements.close()
         self.state.close()
         self.recovery.close()
         self.assistant.learner.end_project()

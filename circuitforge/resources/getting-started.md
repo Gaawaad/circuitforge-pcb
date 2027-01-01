@@ -77,7 +77,16 @@ Click the **PCB** tab above the drawing area. The parts from your schematic are 
 
 Drag the parts onto the board. **R** rotates and **F** moves a part to the other side.
 
-**Board > Recommend placements** does it for you. It shows several ways to place all parts, with the connectors at the edges where inputs, outputs and the supply belong, and recommends one. Check the list on the left: it says what the program takes each connector for. Choose a side there when your housing decides it, and press **Suggest again**. **Use this placement** takes the one that is selected.
+**Board > Recommend placements** does it for you. It suggests places for all parts, and also other sizes and shapes for the board and the number of copper layers. The best one has a star, with the reasons below it. This takes a minute or more, so you can close the window and go on. The bar at the bottom tells you when it is ready, and the results stay.
+
+On the left you say what you want:
+
+- **Goal**: what matters most, how many copper layers, and how large the board may be
+- **Connectors**: what each connector is for. Choose a side when your housing decides it
+- **Heat, current**: which parts get hot, and how much current flows where it is strong
+- **Keep**: parts, holes or a board size that must stay
+
+Press **Suggest again** after a change. **Use this placement** takes the one that is selected, and **Ctrl+Z** takes it back.
 
 To improve only a few parts, select them and choose **Board > Arrange parts**.
 
