@@ -39,7 +39,7 @@ circuitforge/
     drc.py            the design rules check
     rule_ops.py       edits to the rules
     zones.py          copper zone filling
-    lettering.py      stroke font for printed texts
+    lettering.py      stroke fonts for printed names and free text
     output_settings.py  export options, board finish, 3D models, height limits
     fabrication.py    what each manufacturing layer contains
     gerber.py         Gerber X2 and Excellon
@@ -63,6 +63,8 @@ circuitforge/
     sheet_edits.py    schematic edits by name, such as "connect U1.4 to VCC"
     repairs.py        repairs for reported problems, each tried and checked on a copy
     arrange.py        places for all parts, found by simulated annealing
+    ports.py          what connectors are for, and the places at the edges of a board
+    placements.py     several placements of a board, measured, compared and explained
     tidy.py           shorter ways and better angles for existing traces
     lengths.py        how long the traces of a net are, and whether a group is equal
     matching.py       waves that make the traces of a group equally long
@@ -143,6 +145,7 @@ circuitforge/
     tools.py          select, place, route, via, connect, outline, cut-outs, measure
     panels.py         explorer, library, nets, properties, layers, messages
     lengths_panel.py  groups of nets that are to be equally long
+    text_tool.py      text on the silkscreen: the tool and its dialog
     pairs_panel.py    differential pairs, and the dialog for one
     pair_tool.py      draws both traces of a pair together
     sheet_*.py        the same parts for the schematic
@@ -152,6 +155,8 @@ circuitforge/
                       the editors for symbols and footprints
     workspace.py      what the window expects from a workspace
     fit_dialog.py     fits the board edge to the parts
+    placements_dialog.py
+                      compares placements of the whole board
     layers_dialog.py  number, order and names of the copper layers
     board_workspace.py, sheet_workspace.py
                       actions, toolbars and commands of each side
@@ -276,6 +281,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Placement has a measurable goal.** `arrange` minimises the length of the connections with penalties for overlaps and the board edge. It uses a fixed seed, so the same board gives the same suggestion. Both `arrange` and `tidy` return ordinary changes that go through the same preview as repairs.
 
+**A placement is a plan for the edges, then a search.** `ports.py` guesses what each connector is for, and the user can correct it. Each plan in `placements.py` says at which sides the inputs, outputs and supplies may stand. `edge_places` lists the places there by pushing the part outwards until it would leave the board, so it needs no cases for shapes. The search of `arrange` then slides the connectors along these places while it moves the other parts. All results and the present board are measured by the same function. The points only put them in order; what the user reads are the measured values.
+
 **Waves have a fixed form.** `matching.py` draws every wave with the same proportions and works out its height from the missing length. The project stores only ordinary traces. A wave is recognised by its proportions, so matching again can take it out first, and a way around an obstacle is not mistaken for one. The result is measured and checked by the design rules on a copy like any other proposal.
 
 **A pair is two ordinary traces.** `pairs.py` draws one centre line with the traces at a fixed distance to both sides, and fans out to the pads. The project stores the traces and, in the design rules, which nets belong together. Everything about a pair is measured from the copper, so traces drawn one by one or imported count as well.
@@ -296,7 +303,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 10. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, version 7 the groups of equal length, version 8 the inner copper layers, version 9 round corners and cut-outs, and version 10 differential pairs and the distances between layers. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 11. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, version 7 the groups of equal length, version 8 the inner copper layers, version 9 round corners and cut-outs, version 10 differential pairs and the distances between layers, and version 11 texts on the silkscreen. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

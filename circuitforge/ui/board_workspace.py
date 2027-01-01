@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,7 +24,19 @@ from ..core import ops, rule_ops
 from ..core.checks import Issue, Severity
 from ..core.document import Document
 from ..core.geometry import Point
-from ..core.model import OUTLINE_ID, Component, Cutout, FootprintDef, Layer, Net, Outline, Trace, Via, Zone
+from ..core.model import (
+    OUTLINE_ID,
+    Component,
+    Cutout,
+    FootprintDef,
+    Layer,
+    Net,
+    Outline,
+    SilkText,
+    Trace,
+    Via,
+    Zone,
+)
 from ..core.model import SIDES as OUTER
 from ..core.project import write_atomic
 from ..core.report import to_csv, to_html
@@ -39,10 +52,12 @@ from .lengths_panel import LengthsPanel, selected_nets
 from .pair_tool import PairTool
 from .pairs_panel import PairsPanel
 from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
+from .placements_dialog import Choices, PlacementsDialog
 from .render import Renderer
 from .rules_dialog import DesignRulesDialog
 from .selection_filter import EVERYTHING, INNER_ONLY, KINDS, NOTHING, PRESETS, SIDES
 from .state import GRIDS_MIL, GRIDS_MM, TRACE_WIDTHS, TRACE_WIDTHS_MIL, VIA_SIZES
+from .text_tool import FONT_NAMES, TextDialog, TextTool, change_texts, show_side
 from .tools import (
     ConnectTool,
     CutoutCircleTool,
@@ -63,7 +78,7 @@ from .tools import (
     insert_corner,
     zone_net,
 )
-from .widgets import ChoiceCombo, ask_new_net, value_combo
+from .widgets import ChoiceCombo, ask_new_net, plural, value_combo
 from .workspace import Workspace
 
 if TYPE_CHECKING:
@@ -76,6 +91,7 @@ TOOLS: dict[str, type[Tool]] = {
     "via": ViaTool,
     "connect": ConnectTool,
     "zone": ZoneTool,
+    "text": TextTool,
     "outline_rect": OutlineRectTool,
     "outline_circle": OutlineCircleTool,
     "outline_polygon": OutlinePolygonTool,
@@ -90,6 +106,11 @@ TOOLS: dict[str, type[Tool]] = {
 OUTLINE_TOOLS = ("outline_rect", "outline_circle", "outline_polygon")
 CUTOUT_TOOLS = ("cutout_rect", "cutout_circle", "cutout_slot", "cutout_polygon")
 EDGE_TOOLS = (*OUTLINE_TOOLS, *CUTOUT_TOOLS)
+
+
+def looks(text: SilkText) -> dict[str, object]:
+    """Everything about a text that its dialog can change."""
+    return {name: getattr(text, name) for name in ("text", "side", "font", "height", "thickness", "rotation")}
 
 
 class BoardWorkspace(Workspace):
@@ -112,8 +133,12 @@ class BoardWorkspace(Workspace):
         self.properties = PropertiesPanel(state)
         self.layers = LayersPanel(state, colors)
         self.messages = DrcPanel(state, colors)
+        self.port_choices: Choices = {}  # what the user said about connectors, for the next suggestions
         self.canvas.toolChanged.connect(self._tool_changed)
         self.canvas.menuRequested.connect(self.context_menu)
+        # Queued, so that the mouse event is over before the dialog opens.
+        self.canvas.textRequested.connect(self.edit_text, Qt.ConnectionType.QueuedConnection)
+        self.properties.editTextRequested.connect(self.edit_text, Qt.ConnectionType.QueuedConnection)
         self.library.placeRequested.connect(self.place_footprint)
         self.layers.colorChanged.connect(window.restyle)
         self.layers.layerClicked.connect(self.set_layer)
@@ -154,6 +179,7 @@ class BoardWorkspace(Workspace):
             ("pair", "Route &pair", "D", "Draw both traces of a differential pair together"),
             ("via", "Place &via", "V", "Place a via, or change layer while routing"),
             ("zone", "Copper &zone", "N", "Draw an area that is filled with copper, such as a ground plane"),
+            ("text", "&Text on the silkscreen", "T", "Write on the top or bottom of the board"),
             ("outline_rect", "&Rectangular board", "B", "Draw a rectangular board edge"),
             ("outline_circle", "R&ound board", None, "Draw a round board edge"),
             ("outline_polygon", "Board of any &shape", "P", "Draw the board edge corner by corner"),
@@ -213,12 +239,20 @@ class BoardWorkspace(Workspace):
         board.addSeparator()
         board.addAction(
             add(
+                "placements",
+                "Recommend &placements…",
+                self.recommend_placements,
+                None,
+                "arrange",
+                "Compare several ways to place the connectors and all other parts",
+            )
+        )
+        board.addAction(
+            add(
                 "arrange",
                 "&Arrange parts…",
                 self.arrange,
-                None,
-                "arrange",
-                "Suggest places for the selected parts, or for all",
+                tip="Suggest places for the selected parts, or for all. Connectors stay where they are",
             )
         )
         board.addAction(
@@ -347,7 +381,7 @@ class BoardWorkspace(Workspace):
             elif key not in EDGE_TOOLS:
                 tools.addAction(self.window.actions_[f"tool_{key}"])
         tools.addSeparator()
-        for key in ("arrange", "route_missing", "match_lengths"):
+        for key in ("placements", "route_missing", "match_lengths"):
             tools.addAction(self.window.actions_[key])
         tools.addSeparator()
         for key in ("drc", "drc_rules", "update_pcb"):
@@ -606,6 +640,29 @@ class BoardWorkspace(Workspace):
         self.canvas.tool.cancel()
         self.window.fixer.ask("arrange_parts", target, ARRANGED, "Looking for a good arrangement…")
 
+    def recommend_placements(self) -> None:
+        """Show several placements of the whole board, and use the one that the user picks."""
+        self.canvas.tool.cancel()
+        board = self.state.board
+        if board.outline is None or not any(c.pad_nets for c in board.components):
+            self.window.show_message(
+                "Draw the board edge first. The parts are placed inside it."
+                if board.outline is None
+                else "There are no parts with connections to place yet.",
+                True,
+            )
+            return
+        dialog = PlacementsDialog(self.state, self.window.colors, self.port_choices, self.window)
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        chosen = dialog.chosen
+        dialog.deleteLater()
+        if accepted and chosen and self.state.run("Place parts", chosen.changes):
+            self.state.check_now()
+            self.canvas.zoom_fit()
+            self.window.show_message(
+                f"{plural(len(chosen.moved), 'part')} placed: {chosen.name}. Ctrl+Z takes it back.", False
+            )
+
     def route_missing(self) -> None:
         self.canvas.tool.cancel()
         self.window.fixer.ask("route_net", "all", ROUTED, "Looking for routes…")
@@ -716,6 +773,57 @@ class BoardWorkspace(Workspace):
         self.canvas.set_tool(PlaceTool(self.canvas, footprint))
         self.canvas.setFocus()
 
+    def edit_text(self, text: SilkText) -> None:
+        """Ask for a new text, or for changes to one. The board shows it while it is typed."""
+        state, canvas = self.state, self.canvas
+        if text.id and state.board.objects.get(text.id) != text:
+            return  # it has changed since
+        show_side(state, text.side)
+        dialog = TextDialog(state, text, self.window)
+        tool = canvas.tool
+
+        def show(new: SilkText) -> None:
+            show_side(state, new.side)
+            key = text.id or "ghost"
+            tool.preview = {key: replace(new, id=key)}
+            canvas.update()
+
+        dialog.changed.connect(show)
+        show(text)
+        dialog.stand_beside(canvas, canvas.view.to_screen(text.position))
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        tool.preview = {}
+        canvas.update()
+        dialog.deleteLater()
+        if not accepted:
+            return
+        new = dialog.silk
+        state.text_style = new
+        if text.id:
+            state.run("Change text", lambda: ops.change_texts(state.board, [text.id], **looks(new)))
+            return
+        key, changes = ops.add_text(new)
+        if state.run("Add text", changes):
+            state.select({key})
+
+    def _text_menu(self, menu: QMenu) -> None:
+        state = self.state
+        texts: list[SilkText] = state.selected(SilkText)
+        if not texts:
+            return
+        ids = [t.id for t in texts]
+        if len(texts) == 1:
+            menu.addAction("Edit text…", lambda: self.edit_text(texts[0]))
+        for side in OUTER:
+            if any(t.side is not side for t in texts):
+                menu.addAction(f"Move to {side.value} silkscreen", lambda s=side: change_texts(state, ids, side=s))
+        fonts = menu.addMenu("Font")
+        for name, font in FONT_NAMES.items():
+            action = fonts.addAction(name, lambda f=font: change_texts(state, ids, font=f))
+            action.setCheckable(True)
+            action.setChecked(all(t.font == font for t in texts))
+        menu.addSeparator()
+
     def rotate(self, degrees: float) -> None:
         state = self.state
         if not self.tool_takes("rotate" if degrees > 0 else "rotate_cw") and state.selection:
@@ -782,12 +890,14 @@ class BoardWorkspace(Workspace):
                 return Via, o.diameter, o.drill
             if isinstance(o, Zone):
                 return Zone, o.layer, o.net
+            if isinstance(o, SilkText):
+                return SilkText, o.side, o.font, o.height
             return Cutout if isinstance(o, Cutout) else None
 
         state, objects = self.state, self.state.board.objects
         wanted = {look(objects[k]) for k in state.selection} - {None}
         if not wanted:
-            self.window.show_message("Select a part, trace, via, zone or cut-out first", True)
+            self.window.show_message("Select a part, trace, via, zone, text or cut-out first", True)
             return
         state.pick({k for k, o in objects.items() if look(o) in wanted}, add=True)
 
@@ -858,6 +968,7 @@ class BoardWorkspace(Workspace):
             if state.selected(Component):
                 menu.addAction(self.window.actions_["show_in_schematic"])
                 menu.addSeparator()
+            self._text_menu(menu)
             for key_ in ("rotate", "flip", "duplicate", "delete"):
                 menu.addAction(self.window.actions_[key_])
             menu.addAction(self.window.actions_["select_similar"])
@@ -871,7 +982,7 @@ class BoardWorkspace(Workspace):
                 menu.addSeparator()
                 menu.addAction("Edit footprint…", self.window.own_parts.edit_selected)
         else:
-            for key_ in ("tool_route", "tool_pair", "tool_connect", "tool_via", "place", "fit"):
+            for key_ in ("tool_route", "tool_pair", "tool_connect", "tool_via", "tool_text", "place", "fit"):
                 menu.addAction(self.window.actions_[key_])
         menu.addSeparator()
         menu.addMenu(self.filter_menu)

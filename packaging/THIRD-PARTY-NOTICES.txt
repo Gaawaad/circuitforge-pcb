@@ -8,6 +8,13 @@ Qt 6 and Qt for Python (PySide6, shiboken6)
 pyclipper, with the Clipper library by Angus Johnson
   MIT License and Boost Software License 1.0  https://pypi.org/project/pyclipper/
 
+The Hershey fonts, used for text on the silkscreen, in a converted form
+  The Hershey Fonts were originally created by Dr. A. V. Hershey while working at the U. S. National Bureau of
+  Standards. The format of the font data that was converted was originally created by James Hurt, Cognition, Inc.,
+  900 Technology Park Drive, Billerica, MA 01821.
+  Taken from the Python package Hershey-Fonts, MIT License, Copyright (c) 2020 apshu
+  https://pypi.org/project/Hershey-Fonts/
+
 cascadio
   MIT License  https://pypi.org/project/cascadio/
 

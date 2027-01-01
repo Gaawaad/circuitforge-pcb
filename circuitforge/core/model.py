@@ -19,7 +19,7 @@ from typing import Any
 
 from .edge import Radii, Rim, rim_of, rounded
 from .geometry import BBox, Point, Shape, bbox_of, bbox_union, local_to_board, rect_points, rotate_about
-from .lettering import text_strokes, text_width
+from .lettering import FONTS, paragraph, text_strokes, text_width
 from .output_settings import OUTPUT_ID, ModelRef, OutputSettings
 from .pacing import breathe
 from .rules import INHERIT, RULES_ID, DesignRules, NetLimits
@@ -362,8 +362,65 @@ class Zone:
     priority: int = 0
 
 
+#: Most characters of a text on the silkscreen.
+LONGEST_TEXT = 500
+
+
+@dataclass(frozen=True, slots=True)
+class SilkText:
+    """Free text on the silkscreen. On the bottom it is mirrored, so that it reads well on the turned board."""
+
+    id: str
+    text: str
+    position: Point  # its middle
+    side: Layer = Layer.TOP
+    #: One of :data:`lettering.FONTS`.
+    font: str = "sans"
+    #: Height of capitals, and width of the lines.
+    height: int = 1_500_000
+    thickness: int = 200_000
+    rotation: float = 0.0
+
+    def to_board(self, p: Point) -> Point:
+        return local_to_board(p, self.position, self.rotation, self.side is Layer.BOTTOM)
+
+    def strokes(self) -> tuple[Shape, ...]:
+        return _place_text(self)
+
+    def frame(self) -> tuple[Point, ...]:
+        """The corners of the rectangle around the ink, turned with the text."""
+        return _text_frame(self)
+
+
+@lru_cache(maxsize=4096)
+def _place_text(text: SilkText) -> tuple[Shape, ...]:
+    return tuple(
+        Shape((text.to_board(a), text.to_board(b)), text.thickness // 2)
+        for line in paragraph(text.text, text.height, text.font)
+        for a, b in zip(line, line[1:], strict=False)
+    )
+
+
+@lru_cache(maxsize=4096)
+def _text_frame(text: SilkText) -> tuple[Point, ...]:
+    ink = [p for line in paragraph(text.text, text.height, text.font) for p in line] or [(0, 0)]
+    x0, y0, x1, y1 = bbox_of(ink, text.thickness // 2)
+    return tuple(text.to_board(p) for p in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
+
+
 BoardObject = (
-    BoardInfo | LayerStack | DesignRules | OutputSettings | Net | Outline | Cutout | Component | Trace | Via | Zone
+    BoardInfo
+    | LayerStack
+    | DesignRules
+    | OutputSettings
+    | Net
+    | Outline
+    | Cutout
+    | Component
+    | Trace
+    | Via
+    | Zone
+    | SilkText
 )
 #: Objects that describe the project rather than something on the board.
 SETTINGS = (BoardInfo, LayerStack, DesignRules, OutputSettings)
@@ -633,6 +690,10 @@ class Board(ObjectStore):
         return [o for o in self.objects.values() if isinstance(o, Zone)]
 
     @property
+    def texts(self) -> list[SilkText]:
+        return [o for o in self.objects.values() if isinstance(o, SilkText)]
+
+    @property
     def nets(self) -> list[Net]:
         return sorted((o for o in self.objects.values() if isinstance(o, Net)), key=lambda n: natural_key(n.name))
 
@@ -708,6 +769,8 @@ class Board(ObjectStore):
             return bbox_union(boxes)
         if isinstance(obj, (Trace, Via)):
             return obj.shape().bbox
+        if isinstance(obj, SilkText):
+            return bbox_of(obj.frame())
         if isinstance(obj, (Outline, Cutout, Zone)):
             return bbox_of(obj.points)
         return None
@@ -736,6 +799,8 @@ class Board(ObjectStore):
                 raise IntegrityError("There has to be one distance between every two copper layers")
             if isinstance(obj, Component) and obj.side not in SIDES:
                 raise IntegrityError(f"{obj.ref} is inside the board")
+            if isinstance(obj, SilkText) and (problem := text_problem(obj)):
+                raise IntegrityError(problem)
         removed = {key for key in changes if key not in self.objects}
         # Removing something can orphan references anywhere, so look at everything then.
         suspects = self.objects.values() if removed else [o for o in changes.values() if o is not None]
@@ -756,6 +821,31 @@ class Board(ObjectStore):
             groups = {g.id for g in self.rules.length_groups}
             if any(n.length_group is not None and n.length_group not in groups for n in self.nets):
                 raise IntegrityError("A net belongs to a length group that does not exist")
+
+
+def short_text(text: str, most: int = 24) -> str:
+    """A text in one line, for lists and messages."""
+    line = " ".join(text.split())
+    return line if len(line) <= most else line[: most - 1].rstrip() + "…"
+
+
+def text_problem(text: SilkText) -> str:
+    """Why a text cannot be printed, or nothing."""
+    if text.side not in SIDES:
+        return "Text is printed on the top or the bottom of the board"
+    if not text.text.strip():
+        return "The text is empty"
+    if len(text.text) > LONGEST_TEXT:
+        return f"A text can have up to {LONGEST_TEXT} characters"
+    if text.font not in FONTS:
+        return f"There is no font {text.font}"
+    if text.height < 100_000 or text.thickness < 10_000:
+        return "Text has to be at least 0.1 mm high, with lines of at least 0.01 mm"
+    if text.height > 200_000_000:
+        return "Text can be up to 200 mm high"
+    if text.thickness > text.height // 2:
+        return "The lines of a text can be half as wide as it is high at most"
+    return ""
 
 
 def usual_gaps(thickness: int, layers: int) -> tuple[Gap, ...]:

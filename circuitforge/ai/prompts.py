@@ -57,7 +57,7 @@ Fields that do not apply are null. Actions:
 ACTION_LIST = """\
   - fix_problem: target is the id of a reported problem, or "all". The program's own tested repair. Prefer it for \
 reported problems.
-  - route_net: target is a net, or "all". The program finds the traces for missing connections.
+  - route_net: target is a net, or "all". The program routes missing connections.
   - connect_pin: target is a pin such as "U1.4", net the net or the pin to join it to. A pin that is already \
 connected needs disconnect_pin first.
   - disconnect_pin, mark_unused: target is a pin.
@@ -65,8 +65,8 @@ connected needs disconnect_pin first.
 target the existing part it belongs to. It is placed and routed automatically.
   - remove_part, flip_part: target is a part.
   - set_value, set_footprint: target is a part, value the new value or footprint name.
-  - move_part: target is a part, x and y its new position in mm, rotation optional. Keep parts inside the board and \
-apart from each other, using their size.
+  - move_part: target is a part, x and y its new position in mm, rotation optional. Keep parts on the board and \
+apart, using their size.
   - rotate_part: target is a part, rotation the new angle in degrees.
   - set_trace_width: target is a net, or "all", width in mm. It applies to all of its traces. Leave width null \
 unless the current or the user calls for a certain one: the program then widens what is thin for its net.
@@ -82,15 +82,16 @@ priority, such as ["clearance=0.3"].
   - add_trace: target is a net, points positions or pins such as ["R1.2","12,5"], value the layer. Corners are \
 drawn at 45°. Prefer route_net, which also chooses the width.
   - add_via: target is a net, with x and y. change_via: target as above. Both: settings diameter, drill.
-  - remove_selected: target is "selected". Deletes everything the user has selected.
+  - remove_selected: target is "selected". Deletes all that is selected.
   - set_board_outline: settings width and height, or points. radius in settings rounds the corners, also alone.
-  - fit_board: target is "all". Makes the board as small as its parts and traces allow and cuts away empty areas along the sides. \
+  - fit_board: target is "all". Shrinks the board to its parts and traces and cuts away empty sides. \
 value "rectangle" keeps it a rectangle. settings margin, radius, smallest_cut are optional. Use it instead of working \
 out corners.
-  - add_cutout: a hole or slot through the board without copper: x and y of its middle, settings width, height and \
+  - add_cutout: a hole or slot without copper: x and y of its middle, settings width, height and \
 radius, or diameter; or points. remove_cutouts: x and y in the cut-out, or target "all".
   - add_board_part: symbol is a footprint, with x and y, for parts that are not in the schematic, such as mounting holes.
   - set_label: target is a part or "all", value where its name is printed: above, below, left, right, center, hidden.
+  - add_text: silkscreen text: value, x, y, settings layer, font, height. change_text, remove_text: target is the text.
   - rename_part, rename_net: value is the new name. remove_net: target is a net that is only on the board.
   - set_properties: target is a part, settings such as ["Tolerance=1%"].
   - move_symbol, rotate_symbol, mirror_symbol: the symbol of a part in the schematic, as move_part; see on_sheet.
@@ -98,10 +99,10 @@ radius, or diameter; or points. remove_cutouts: x and y in the cut-out, or targe
 ["class=NAME"] puts a net in a class. accept_problem: target is a problem id, reason why it is acceptable. Use these \
 two only when the user asks for exactly that, never to make a problem disappear.
   - set_project_info: settings title, revision, author.
-  - arrange_parts: target is "all" or parts such as "R1, C3". The program looks for places with short connections, \
-puts decoupling capacitors next to supply pins and draws the traces again. Prefer it to many move_part actions.
-  - tidy_traces: target is a net, or "all". The program draws existing traces again where that makes them shorter \
-or replaces odd angles and sharp corners by 45° ones.
+  - arrange_parts: target is "all" or parts such as "R1, C3". The program shortens connections, \
+puts decoupling capacitors next to supply pins and routes again. Prefer it to many move_part actions. \
+Connectors move too with value flow, power, one-side or short.
+  - tidy_traces: target is a net, or "all". The program redraws traces to make them shorter, with 45° corners.
   - match_lengths: target is a length group, or nets such as "D0, D1, D2" to put in a new group, with value as its \
 name. The program adds waves to the shorter traces until all are equally long. Only for signals that need it. \
 "pair NAME" does it for a differential pair.

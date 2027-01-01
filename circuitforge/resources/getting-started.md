@@ -68,7 +68,9 @@ Click the **PCB** tab above the drawing area. The parts from your schematic are 
 
 Drag the parts onto the board. **R** rotates and **F** moves a part to the other side.
 
-**Board > Arrange parts** suggests places for all parts, or for those you selected, and shows them before anything moves.
+**Board > Recommend placements** does it for you. It shows several ways to place all parts, with the connectors at the edges where inputs, outputs and the supply belong, and recommends one. Check the list on the left: it says what the program takes each connector for. Choose a side there when your housing decides it, and press **Suggest again**. **Use this placement** takes the one that is selected.
+
+To improve only a few parts, select them and choose **Board > Arrange parts**.
 
 You can return to the schematic at any time and change it. The PCB follows when you open its tab again: parts keep their place, and nets keep their traces. Names and values that you change on the PCB go back to the schematic. **Ctrl+Z** takes an update back.
 
@@ -108,6 +110,12 @@ A copper zone fills the free space of a layer and joins every pad of its net, wh
 2. Choose **Board > Cover the board with a copper zone**. If your board has a net called GND, the zone takes it.
 
 For a zone of any other shape, press **N**, click the corners and press **Enter**. The Properties panel sets its net, the gap to other copper, and how pads are joined: thin spokes make soldering easier, a solid joint carries more current. Zones fill themselves again after every change.
+
+### Write on the board
+
+Press **T**, click where the text should be and type it, such as a name, a version or + and - beside a connector. Choose the layer (top or bottom silkscreen), the font and the size in the same window; the board shows every change at once. **Enter** finishes.
+
+Double-click a text to edit it, drag it to move it, press **R** to turn it and **F** to put it on the other side. The Properties panel and the right-click menu change the font and the layer too, also of several texts at once. Text on the bottom looks mirrored in the editor, because you see it through the board.
 
 ## 8. Check and save
 

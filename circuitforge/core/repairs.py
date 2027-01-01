@@ -22,7 +22,7 @@ from .drc import trace_ends
 from .drc_rules import RULES as BOARD_RULES
 from .edge import problem_of
 from .effects import Checked, Effect, check_board, check_sheet, compare_boards, compare_sheets
-from .geometry import Point, Shape, bbox_of, dist
+from .geometry import Point, Shape, bbox_of, bbox_overlap, dist
 from .library import footprint_library
 from .matching import match_net, match_pair
 from .model import (
@@ -34,9 +34,12 @@ from .model import (
     LabelPlace,
     Outline,
     PadConnection,
+    PadKind,
+    SilkText,
     Trace,
     Via,
     Zone,
+    short_text,
 )
 from .netlist import PinRef, build_netlist
 from .ops import OperationError
@@ -878,6 +881,7 @@ def _board_ways(issue: Issue, board: Board, now: Checked, stop: float) -> Iterat
         case "duplicate-reference":
             yield from _renumbered(board, parts)
         case "silk-over-pad" | "silk-overlap" | "silk-edge":
+            yield from _texts([o for o in things if isinstance(o, SilkText)], board)
             yield from _labels(parts)
             if issue.code == "silk-overlap":
                 yield from _moved(board, now, parts, stop)
@@ -1097,6 +1101,43 @@ def _renumbered(board: Board, parts: list[Component]) -> Iterator[Way]:
         if part.symbol is None:
             ref = ops.next_reference(part.ref.rstrip("0123456789?") or "X", taken)
             yield f"Call the second {part.ref} {ref}", lambda: (ops.set_reference(board, part.id, ref), {})
+
+
+#: A text is moved this far at most, in steps of this size.
+_TEXT_REACH, _TEXT_STEP = mm(12), mm(0.5)
+
+
+def _texts(texts: list[SilkText], board: Board) -> Iterator[Way]:
+    """Move a text to the closest place where it touches nothing and can be read."""
+    for text in texts:
+        yield f"Move the text “{short_text(text.text)}” to a free place", lambda: (_free_place(text, board), {})
+
+
+def _free_place(text: SilkText, board: Board) -> Changes:
+    need, rim = board.rules.limits.silk_clearance, board.rim
+    taken = [(s, 0) for c in board.components if c.side is text.side for s in (*board.silk(c), *board.label(c))]
+    taken += [(s, 0) for t in board.texts if t.side is text.side and t.id != text.id for s in t.strokes()]
+    pads = [p for p in board.all_pads() if text.side in p.layers or p.kind is PadKind.HOLE]
+    taken += [(p.shape, need) for p in pads]
+    x0, y0, x1, y1 = bbox_of(text.frame())
+    m = _TEXT_REACH + need
+    boxes = [(s, gap, s.bbox) for s, gap in taken if bbox_overlap(s.bbox, (x0 - m, y0 - m, x1 + m, y1 + m))]
+    steps = range(-(_TEXT_REACH // _TEXT_STEP), _TEXT_REACH // _TEXT_STEP + 1)
+    for dx, dy in sorted(
+        ((i * _TEXT_STEP, j * _TEXT_STEP) for i in steps for j in steps), key=lambda d: math.hypot(*d)
+    ):
+        frame = Shape(tuple((x + dx, y + dy) for x, y in text.frame()))
+        a, b, c, d = frame.bbox
+        if rim and (not all(rim.contains(p) for p in frame.points) or rim.gap(frame, 0)[1] is not None):
+            continue
+        if any(
+            bbox_overlap(box, (a - gap, b - gap, c + gap, d + gap)) and shape.distance(frame) <= gap
+            for shape, gap, box in boxes
+        ):
+            continue
+        x, y = text.position
+        return {text.id: replace(text, position=(x + dx, y + dy))} if (dx, dy) != (0, 0) else {}
+    return {}
 
 
 def _labels(parts: list[Component]) -> Iterator[Way]:

@@ -141,7 +141,13 @@ def test_moving_the_view_gives_the_same_picture(ui, zoom, monkeypatch):
     picture(canvas)
     painted = []
     whole = canvas._paint_area
-    canvas._paint_area = lambda p, area, hidden: (painted.append(area), whole(p, area, hidden))
+
+    def paint(p, area, hidden, background=True):
+        if background:  # the overview has none, and a slow machine paints one meanwhile
+            painted.append(area)
+        whole(p, area, hidden, background)
+
+    canvas._paint_area = paint
     for dx, dy in ((37, 0), (0, -23), (-60, 41), (11, 90)):
         canvas.pan(dx, dy)
         moved = picture(canvas)

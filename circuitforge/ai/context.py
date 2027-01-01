@@ -23,7 +23,7 @@ from ..core.erc import RULES as SHEET_RULES
 from ..core.erc import run_erc
 from ..core.geometry import Point, bbox_of, dist
 from ..core.library import footprint_library
-from ..core.model import Board, Component, Net, Trace, Via, Zone, natural_key
+from ..core.model import Board, Component, Net, Trace, Via, Zone, natural_key, short_text
 from ..core.netlist import Netlist, build_netlist
 from ..core.rules import LIMIT_LABELS, NET_LIMITS
 from ..core.schematic import Schematic, Symbol
@@ -345,6 +345,11 @@ class _View:
                 facts["cutouts"] = [{"from": _at(b[:2]), "to": _at(b[2:])} for b in boxes]
         else:
             facts["outline"] = "not drawn yet"
+        if texts := board.texts:
+            facts["texts"] = [
+                {"text": short_text(t.text, 60), "layer": t.side.value, "at": _at(t.position), "height": _mm(t.height)}
+                for t in texts[:40]
+            ]
         if zones := board.zones:
             facts["zones"] = [self._zone(name, z) for name, z in zip(zone_names(board), zones, strict=True)]
         return facts

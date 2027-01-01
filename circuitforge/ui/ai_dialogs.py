@@ -201,6 +201,9 @@ class BoardPicture(QWidget):
     def sizeHint(self) -> QSize:
         return QSize(380, 290)
 
+    def draw_notes(self, p: QPainter, view: View) -> None:
+        """Whatever a window wants to show on top of the board."""
+
     def paintEvent(self, _event) -> None:
         theme = self.palette_.theme
         p = QPainter(self)
@@ -233,6 +236,7 @@ class BoardPicture(QWidget):
             for zone in self.board.zones:
                 if zone.id in self.zones:
                     p.drawPolygon([view.to_screen(at) for at in zone.points])
+            self.draw_notes(p, view)
         p.setPen(QColor(theme.muted))
         p.drawText(QRectF(8, 4, self.width() - 16, 18), Qt.AlignmentFlag.AlignLeft, self.title)
         p.end()

@@ -362,3 +362,17 @@ def test_corners_and_cutouts(one, example):
     assert not plan([*more, Change("remove_cutouts", "all")], *example).after.cutouts
     assert "inside the board" in one("add_cutout", x=x1 + 9, y=y, settings=("diameter=2",))
     assert "middle" in one("add_cutout", settings=("diameter=2",)) and "no such" in one("remove_cutouts", "all")
+
+
+def test_texts_on_the_silkscreen(one, example):
+    write = Change("add_text", "", value="Rev 2", x=20, y=20, settings=("layer=bottom", "font=Sans bold", "height=2"))
+    made = plan([write], *example)
+    (text,) = made.after.texts
+    assert (text.text, text.side, text.font, text.height) == ("Rev 2", Layer.BOTTOM, "sans-bold", 2_000_000)
+    assert "Write “Rev 2” on the bottom silkscreen at 20, 20 mm" in made.steps[0].text
+    change = Change("change_text", "rev 2", value="Rev 3", settings=("layer=top", "line_width=0.3"))
+    (text,) = plan([write, change], *example).after.texts
+    assert (text.text, text.side, text.thickness, text.position) == ("Rev 3", Layer.TOP, 300_000, (20_000_000,) * 2)
+    assert not plan([write, Change("remove_text", "Rev 2")], *example).after.texts
+    assert "no text" in one("remove_text", "Nothing") and "position" in one("add_text", value="x")
+    assert "no font" in one("add_text", value="x", x=9, y=9, settings=("font=comic",))

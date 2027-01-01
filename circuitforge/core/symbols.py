@@ -491,3 +491,9 @@ def is_supply(name: str) -> bool:
     text = name.strip().upper()
     supply = r"[+-]?\d+(?:[.V]\d*)?V?\w{0,4}|[ADPV]?V(?:CC|DD|EE|IN|BAT|BUS|SYS|PP|M|S|MOT|SUPPLY)[\w+-]*|\+?BATT?\+?|V[+-]|\+V\w*"
     return is_ground(name) or bool(re.fullmatch(supply, text) and re.search(r"[VB]", text))
+
+
+def pin_way(name: str) -> str:
+    """Whether a pin with this name usually takes a signal ("in") or gives one ("out"). Nothing when it does not say."""
+    plain = name.strip().upper().lstrip("/~!")
+    return "out" if _OUT.match(plain) else "in" if _IN.match(plain) else ""
