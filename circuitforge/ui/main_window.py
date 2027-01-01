@@ -31,7 +31,7 @@ from ..core.gerber_set import looks_like_fabrication
 from ..core.imported import REPORT
 from ..core.model import BoardInfo
 from ..core.part_models import set_model_folder
-from ..core.project import SUFFIX, Project, ProjectError
+from ..core.project import SUFFIX, Project, ProjectError, write_atomic
 from ..core.recognise import explain
 from ..core.units import Unit
 from .ai_settings import AISettings
@@ -41,6 +41,7 @@ from .board_workspace import BoardWorkspace
 from .calculators_window import CalculatorsWindow
 from .chat_window import ChatWindow
 from .dialogs import GuideDialog, NewProjectDialog, ShortcutsDialog, StartDialog
+from .documents import schematic_pdf
 from .earlier_chats import ChatStore
 from .examples_dialog import ExamplesDialog
 from .export_dialog import ExportDialog
@@ -55,7 +56,7 @@ from .sim_panel import SimPanel
 from .state import AppState
 from .theme import Palette, apply_style, icon
 from .view3d_window import View3DWindow
-from .widgets import Shrinkable
+from .widgets import Shrinkable, plural
 from .workspace import Workspace
 
 log = logging.getLogger(__name__)
@@ -117,10 +118,10 @@ class MainWindow(QMainWindow):
         self.tabs.tabCloseRequested.connect(self._close_tab)
         self.tabs.tabBar().setDrawBase(False)
         for workspace in self.workspaces.values():
-            index = self.tabs.addTab(workspace.canvas, workspace.title)
+            index = self.tabs.addTab(workspace.area, workspace.title)
             for side in (QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide):
                 self.tabs.tabBar().setTabButton(index, side, None)  # these two stay
-        self.tabs.setCurrentWidget(self.pcb.canvas)
+        self.tabs.setCurrentWidget(self.pcb.area)
         self.setCentralWidget(self.tabs)
 
         self.ai = AISettings(settings)
@@ -170,7 +171,7 @@ class MainWindow(QMainWindow):
     def _activate(self, new: Workspace) -> None:
         self._leave_page()
         self.active = new
-        self.tabs.setCurrentWidget(new.canvas)
+        self.tabs.setCurrentWidget(new.area)
         for stack, name in self._stacks:
             stack.setCurrentWidget(getattr(new, name))
         for workspace in self.workspaces.values():
@@ -222,7 +223,7 @@ class MainWindow(QMainWindow):
     def _show_tab(self, index: int) -> None:
         widget = self.tabs.widget(index)
         for key, workspace in self.workspaces.items():
-            if workspace.canvas is widget:
+            if workspace.area is widget:
                 self.show_workspace(key)
                 return
         if isinstance(widget, View3DWindow | FabPage):
@@ -455,6 +456,14 @@ class MainWindow(QMainWindow):
                 "Ctrl+Shift+E",
                 "export",
                 "Gerber and drill files, parts list, placement file and drawings",
+            )
+        )
+        file.addAction(
+            add(
+                "schematic_pdf",
+                "Save schematic as &PDF…",
+                self.save_schematic_pdf,
+                tip="One page for every sheet, to print or to pass on",
             )
         )
         file.addSeparator()
@@ -1029,6 +1038,25 @@ class MainWindow(QMainWindow):
 
     def open_fab_dialog(self) -> None:
         self.show_fab().open_dialog()
+
+    def save_schematic_pdf(self) -> None:
+        if self.state.sheet.design.empty:
+            self.show_message("Draw a schematic first", True)
+            return
+        self.state.sheet.check_now()
+        folder = self.state.path.parent if self.state.path else self._projects_folder()
+        start = folder / f"{self.state.display_name}-schematic.pdf"
+        name, _ = QFileDialog.getSaveFileName(self, "Save schematic as PDF", str(start), "PDF (*.pdf)")
+        if not name:
+            return
+        path = Path(name) if name.lower().endswith(".pdf") else Path(f"{name}.pdf")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_atomic(path, schematic_pdf(self.state.project, self.state.display_name))
+        except OSError as exc:
+            self.show_message(f"Could not save {path}: {exc.strerror or exc}", True)
+            return
+        self.show_message(f"Saved {path.name} with {plural(len(self.state.sheet.design.sheets), 'sheet')}.", False)
 
     def export_files(self) -> None:
         self.show_workspace("pcb")  # also brings the latest schematic changes

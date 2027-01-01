@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
 from .altium import Files, Record, SheetFile, read_sheet, readable
-from .converting import Claim, Connection, Converter, Groups, Mark, direction, side_by_side, sorted_names
+from .converting import Claim, Connection, Converter, Groups, Mark, direction, shifted, side_by_side, sorted_names
 from .geometry import BBox, Point, bbox_of
 from .model import Component, new_id
 from .netlist import build_netlist, on_wire
@@ -268,8 +268,10 @@ class SheetReader:
             points = [p for _, r in page.of(_WIRE, _BUS) for p in self._line(page, r)]
             points += [page.at(r) for _, r in page.of(_PART, _LABEL, _POWER, _PORT)]
             boxes.append(bbox_of(points or [(0, 0)], mm(15)))
-        for page, offset in zip(self.pages, side_by_side(boxes), strict=True):
+        offsets = side_by_side(boxes)
+        for page, offset in zip(self.pages, offsets, strict=True):
             page.offset = offset
+        self._boxes = shifted(boxes, offsets)
 
     @staticmethod
     def _line(page: _Page, record: Record) -> list[Point]:
@@ -311,6 +313,7 @@ class SheetReader:
         self._to_open_ends()
         self.target._name_nets(self._claims, self._labels)
         self.target._repair()
+        self.target._onto_sheets([p.name for p in self.pages], self._boxes)
         self._report()
 
     # -- wires and names ----------------------------------------------------------------------
@@ -647,6 +650,8 @@ class SheetReader:
             self.linked[placed.id] = key
         else:
             placed = None
+        if len({u.page.key for u in group}) > 1:
+            self.target.spread.add(key)
         origin = first.page.at(first.record)
         pads, footprint = self._footprint(first)
         pins: list[PinDef] = []
@@ -775,13 +780,6 @@ class SheetReader:
             )
         if self._numbered:
             note("These parts had no number yet and got one.", sorted_names(self._numbered), check=False)
-        if len(self.pages) > 1:
-            note(
-                f"The schematic has {len(self.pages)} sheets. They are next to each other on one sheet, and labels join"
-                " them. Names that were used for different nets on different sheets got the name of the sheet in front.",
-                [p.name or "Main sheet" for p in self.pages],
-                check=False,
-            )
         if any(p.bundles for p in self.pages):
             note("Buses and harnesses are not drawn. Their nets are joined by labels instead.", check=False)
         if self._hidden:

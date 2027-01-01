@@ -79,10 +79,10 @@ def connect_pin(sch: Schematic, pin: str, to: str) -> SheetChanges:
     if target and not target.named:
         # A net that has no name yet gets one, at one of its pins.
         at = other or target.pins[0]
-        changes |= _attach(_with(sch, changes), at, name, None)
+        changes |= attach(_with(sch, changes), at, name, None)
         changes |= dict.fromkeys(target.marks)
     power = next((s.symbol for s in target.power if s.value == name), None) if target else _power_symbol(name)
-    changes |= _attach(_with(sch, changes), ref, name, power)
+    changes |= attach(_with(sch, changes), ref, name, power)
     touched = {ref.key} | ({other.key} if other else set())
     _only_these_changed(netlist, sch, changes, touched)
     return changes
@@ -93,22 +93,22 @@ def disconnect_pin(sch: Schematic, pin: str) -> SheetChanges:
     netlist = build_netlist(sch)
     if not is_connected(netlist.by_pin.get(ref.key)):
         raise OperationError(f"{ref.label} is not connected")
-    at = ref.position
-    fixed = {x.id: None for x in sch.labels if x.position == at}
-    fixed |= {x.id: None for x in sch.no_connects if x.position == at}
-    fixed |= {x.id: None for x in sch.junctions if x.position == at}
+    at, here = ref.position, sch.on(ref.symbol.sheet)
+    fixed = {x.id: None for x in here.labels if x.position == at}
+    fixed |= {x.id: None for x in here.no_connects if x.position == at}
+    fixed |= {x.id: None for x in here.junctions if x.position == at}
     gone: SheetChanges = dict(fixed)
-    gone |= {s.id: None for s in sch.symbols if s.symbol.power and any(s.pin_position(p) == at for p in s.symbol.pins)}
-    for wire in sch.wires:
+    gone |= {s.id: None for s in here.symbols if s.symbol.power and any(s.pin_position(p) == at for p in s.symbol.pins)}
+    for wire in here.wires:
         if at in (wire.start, wire.end):
             gone[wire.id] = None
         elif on_wire(at, wire):  # the wire passes the pin, so its two halves have to stay joined
             raise OperationError(f"A wire runs across {ref.label}. Redraw it by hand")
-    changes = gone | _tidy(sch, _with(sch, gone))
+    changes = gone | without_ends(sch, _with(sch, gone))
     if is_connected(build_netlist(_with(sch, changes)).by_pin.get(ref.key)):
         raise OperationError(f"{ref.label} lies directly on another pin. Move the part first")
     changes |= _rejoined(netlist, sch, changes, ref)
-    changes |= _tidy(sch, _with(sch, changes))
+    changes |= without_ends(sch, _with(sch, changes))
     _only_these_changed(netlist, sch, changes, {ref.key})
     return changes
 
@@ -127,7 +127,7 @@ def _rejoined(before: Netlist, sch: Schematic, changes: SheetChanges, ref: PinRe
         if here is None or here.name.casefold() != net.name.casefold() or not here.named:
             if here and is_connected(here) and here.named:
                 continue
-            extra |= _attach(now, other, net.name, power)
+            extra |= attach(now, other, net.name, power)
     return extra
 
 
@@ -138,14 +138,14 @@ def mark_unused(sch: Schematic, pin: str) -> SheetChanges:
         raise OperationError(f"{ref.label} is connected, so it cannot be marked as unused")
     if net and net.marks:
         raise OperationError(f"{ref.label} is already marked as unused")
-    mark = NoConnect(new_id("ncm"), ref.position)
+    mark = NoConnect(new_id("ncm"), ref.position, ref.symbol.sheet)
     return {mark.id: mark}
 
 
 def remove_part(sch: Schematic, ref: str) -> SheetChanges:
     part = find_part(sch, ref)
     gone: SheetChanges = {part.id: None}
-    return gone | _tidy(sch, _with(sch, gone))
+    return gone | without_ends(sch, _with(sch, gone))
 
 
 def add_part(
@@ -155,8 +155,9 @@ def add_part(
     connections: Iterable[tuple[str, str]],
     near: str | None = None,
     footprint: str | None = None,
+    sheet: str | None = None,
 ) -> tuple[Symbol, SheetChanges]:
-    """Add a part from the library and connect its pins by name."""
+    """Add a part from the library and connect its pins by name. Without ``sheet`` it goes where its neighbours are."""
     folded = kind.strip().casefold().replace(" ", "_")
     symbol = next((s for n, s in symbol_library().items() if n.casefold().replace(" ", "_") == folded), None)
     if symbol is None or symbol.power:
@@ -171,15 +172,17 @@ def add_part(
     anchor = None
     if near:
         try:
-            anchor = find_part(sch, near.partition(".")[0]).position
+            anchor = find_part(sch, near.partition(".")[0])
         except OperationError:
             anchor = None
     if anchor is None:
         nets = {n.casefold() for _, n in wanted}
         on = [p for n in build_netlist(sch).nets if n.name.casefold() in nets and not n.power for p in n.pins]
-        anchor = on[0].symbol.position if on else None
-    spot = _free_spot(sch, symbol, anchor)
-    key, changes = add_symbol(sch, symbol, spot)
+        anchor = next((p.symbol for p in on if sheet in (None, p.symbol.sheet)), None)
+    page = sheet or (anchor.sheet if anchor else sch.sheets[0].id)
+    beside = anchor.position if anchor and anchor.sheet == page else None
+    spot = _free_spot(sch.on(page), symbol, beside)
+    key, changes = add_symbol(sch, symbol, spot, sheet=page)
     part = changes[key]
     assert isinstance(part, Symbol)
     part = replace(part, value=value.strip() or part.value, footprint=footprint or part.footprint)
@@ -208,22 +211,22 @@ def _outward(ref: PinRef) -> Point:
     return b[0] - a[0], b[1] - a[1]
 
 
-def _attach(sch: Schematic, ref: PinRef, name: str, power: SymbolDef | None) -> SheetChanges:
+def attach(sch: Schematic, ref: PinRef, name: str, power: SymbolDef | None) -> SheetChanges:
     """A short wire from the pin with a power symbol or a label at its end."""
-    at, (dx, dy) = ref.position, _outward(ref)
-    boxes = [b for o in sch.objects.values() if o.id != ref.symbol.id and (b := sch.object_bbox(o))]
+    at, (dx, dy), page = ref.position, _outward(ref), ref.symbol.sheet
+    boxes = [b for o in sch.on(page).objects.values() if o.id != ref.symbol.id and (b := sch.object_bbox(o))]
     before = build_netlist(sch)
     best: tuple[int, SheetChanges] | None = None
     for steps in (2, 3, 4, 6, 8, 1, 0):
         end = (at[0] + dx * steps, at[1] + dy * steps)
-        changes = add_wires((at, end)) if steps else {}
+        changes = add_wires((at, end), page) if steps else {}
         if power:
-            sign = Symbol(new_id("sym"), "", name, power, end)
+            sign = Symbol(new_id("sym"), "", name, power, end, sheet=page)
             box: BBox | None = sch.object_bbox(sign)
             changes[sign.id] = sign
         else:
             turn = {(1, 0): 0, (0, 1): 90, (-1, 0): 180, (0, -1): 270}[(dx > 0) - (dx < 0), (dy > 0) - (dy < 0)]
-            label = Label(new_id("lbl"), end, name, turn)
+            label = Label(new_id("lbl"), end, name, turn, page)
             box = sch.object_bbox(label)
             changes[label.id] = label
         after = build_netlist(_with(sch, changes))
@@ -268,7 +271,7 @@ def same_connections(sch: Schematic, changes: SheetChanges) -> None:
     _only_these_changed(build_netlist(sch), sch, changes, ())
 
 
-def _tidy(before: Schematic, after: Schematic) -> SheetChanges:
+def without_ends(before: Schematic, after: Schematic) -> SheetChanges:
     """Removes wires, labels and power symbols that are left over and lead nowhere."""
     old = build_netlist(before)
     known = {w for w, _ in old.loose_ends} | set(old.floating) | _bare_signs(before)
@@ -294,6 +297,7 @@ def _shortened(sch: Schematic, key: str, end: Point) -> SheetChanges:
     """A wire without the tail that leads nowhere."""
     wire = sch.objects[key]
     assert isinstance(wire, Wire)
+    sch = sch.on(wire.sheet)
     far = wire.end if wire.start == end else wire.start
     points = {s.pin_position(p) for s in sch.symbols for p in s.symbol.pins}
     points |= {q for w in sch.wires if w.id != key for q in (w.start, w.end)}
@@ -309,10 +313,14 @@ def _names(netlist: Netlist) -> dict[tuple[str, str], str]:
 
 def _bare_signs(sch: Schematic) -> set[str]:
     """Power symbols and labels at a point where nothing else is."""
-    signs = [(s.id, s.pin_position(s.symbol.pins[0])) for s in sch.symbols if s.symbol.power]
-    signs += [(x.id, x.position) for x in sch.labels]
-    taken = {s.pin_position(p) for s in sch.parts for p in s.symbol.pins}
-    return {key for key, at in signs if at not in taken and not any(on_wire(at, w) for w in sch.wires)}
+    signs = [(s.id, s.sheet, s.pin_position(s.symbol.pins[0])) for s in sch.symbols if s.symbol.power]
+    signs += [(x.id, x.sheet, x.position) for x in sch.labels]
+    taken = {(s.sheet, s.pin_position(p)) for s in sch.parts for p in s.symbol.pins}
+    return {
+        key
+        for key, page, at in signs
+        if (page, at) not in taken and not any(w.sheet == page and on_wire(at, w) for w in sch.wires)
+    }
 
 
 def _free_spot(sch: Schematic, symbol: SymbolDef, near: Point | None) -> Point:
@@ -340,6 +348,7 @@ def _free_spot(sch: Schematic, symbol: SymbolDef, near: Point | None) -> Point:
 __all__ = [
     "GROUNDS",
     "add_part",
+    "attach",
     "connect_pin",
     "disconnect_pin",
     "find_part",
@@ -347,5 +356,7 @@ __all__ = [
     "is_connected",
     "mark_unused",
     "remove_part",
+    "same_connections",
     "supplies",
+    "without_ends",
 ]

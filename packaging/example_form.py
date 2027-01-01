@@ -54,6 +54,7 @@ class Example:
     level: str = ""  # connectors with their supply symbols pointing away, because the pins are close together
     labels: str = ""  # nets and single pins that get a label instead of a wire
     unused: str = ""
+    pages: dict[str, tuple[str, ...]] = field(default_factory=dict)  # sheet: its parts in rows; else one sheet
     sim: dict = field(default_factory=dict)
     probes: str = ""  # such as "U1.3 i:R3.1"
     models: dict[str, tuple[str, str]] = field(default_factory=dict)  # ref: (model, pin order)

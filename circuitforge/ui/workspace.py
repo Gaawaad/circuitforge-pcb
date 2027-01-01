@@ -30,6 +30,7 @@ class Workspace(QObject):
     flip_label = "Flip"
 
     canvas: BaseCanvas
+    area: QWidget  # what the tab of the workspace shows: the canvas, and what belongs right beside it
     explorer: QWidget
     library: Any
     properties: QWidget

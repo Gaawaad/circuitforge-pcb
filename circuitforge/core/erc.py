@@ -228,7 +228,7 @@ def _parts(sch: Schematic, library: dict[str, FootprintDef]) -> Iterable[Issue]:
             yield _issue(
                 "duplicate-reference",
                 f"{len(same)} parts are called {same[0].ref}",
-                [s.id for s in same],
+                [s.id for s in (*same[1:], same[0])],  # the place is that of the first one named
                 same[1].position,
             )
 

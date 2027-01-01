@@ -34,6 +34,10 @@ The pictures show the example that comes with the program, sample files made for
 
 *The schematic, with the pins of the selected part and the nets they belong to.*
 
+![The Ethernet part of a schematic with four sheets](docs/screenshot-sheets.png)
+
+*A schematic with four sheets. The arrows beside the labels show on which sheets a net goes on.*
+
 ![Finding a part](docs/screenshot-parts.png)
 
 *Find parts: the symbol, the footprint and the 3D model of a part before you place it. The parts and the model in this picture are from the [KiCad libraries](https://www.kicad.org/libraries/license/), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).*
@@ -133,18 +137,18 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.8
+## What works in 3.10
 
 | Area | Features |
 | --- | --- |
 | Projects | New, open, save, Save As, recent files, autosave, crash recovery, a backup of the previous save |
 | Examples | Sixteen circuits with schematic and routed board, eleven of them with a simulation: 555 blinker, two-LED flasher, power supply, night light, motor speed control, LED chaser, microphone preamplifier, LM386 amplifier, low-pass filter, level shifter, Arduino-compatible board. Five have inner copper layers: step-down converter, stepper motor driver, RP2040 board and ESP32 board with 4 layers, and an STM32 board with Ethernet with 6 |
 | Proteus projects | Import of Proteus 8 files (`.pdsprj`, tested with 8.6 and 8.13) as a new project, with a report of what was changed or left out; the original is never written to |
-| KiCad projects | Import of KiCad 6 to 10 projects (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`) with all sheets on one page, inner copper layers, net classes and limits, and a report of what was changed or left out; the originals are never written to |
-| Altium projects | Import of Altium Designer projects (`.PrjPcb`, `.SchDoc`, `.PcbDoc`) with all sheets on one page, inner copper layers and planes, copper areas, net classes and limits, and a report of what was changed or left out; the originals are never written to |
+| KiCad projects | Import of KiCad 6 to 10 projects (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`) with all their sheets, inner copper layers, net classes and limits, and a report of what was changed or left out; the originals are never written to |
+| Altium projects | Import of Altium Designer projects (`.PrjPcb`, `.SchDoc`, `.PcbDoc`) with all their sheets, inner copper layers and planes, copper areas, net classes and limits, and a report of what was changed or left out; the originals are never written to |
 | Gerber and drill files | Files of any program, also in ZIP and TAR archives: each layer recognised, shown and explained by a click, and compared with the open board ([more](docs/file-formats.md)) |
 | Other files | About 40 programs are recognised by the content of a file, with a hint how to get its design into CircuitForge |
-| Schematic | 43 symbols with search and preview, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
+| Schematic | 43 symbols with search and preview, several sheets that names join, a PDF of all sheets, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
 | Parts collection | 22,445 parts and 15,234 footprints of the KiCad libraries, searched by name or purpose without an internet connection; symbol, footprint and 3D model in one window; footprints with a pad for every pin; 3D models fetched when they are needed; import of parts for KiCad from websites ([more](docs/parts.md)) |
 | Own parts | Editors for symbols and footprints, common packages from their dimensions, symbols from a list of pins, a list of problems while you draw, a library for all projects, import and export |
 | Electrical rules | 19 rules, checked while you draw. Each can be an error, a warning, information or off. Single violations can be accepted with a written reason |
@@ -222,7 +226,7 @@ Press **F2** in the application for all shortcuts.
 - The checks do not cover the width of slots, solder mask openings or castellated edges.
 - Presets repeat figures that were read from the manufacturers' pages on 2026-12-29. They are the least a process accepts and can change, so check the page before ordering.
 - Routing refuses traces and vias that would touch another net. It only warns about ones that come too close.
-- A schematic is one A4 sheet. There are no hierarchical sheets, buses, or parts split into several symbols (an LM358 is one symbol with both amplifiers).
+- The sheets of a schematic lie side by side. There are no sheets inside other sheets, no sheets that are used several times, no buses, and no parts split into several symbols (an LM358 is one symbol with both amplifiers).
 - The electrical rules look at pin types and drawing mistakes. They cannot tell whether a circuit works or whether ratings are sufficient.
 - The names of your own parts go to the assistant along with those of the built-in ones, so that it can use them.
 - The parts collection is a conversion of KiCad's libraries, which volunteers make. The program checks that every pin has a pad, not that the maker of the part numbers its pins that way, so compare a part with its datasheet. 1,759 parts have no footprint that is suggested, and some footprints have no 3D model. Long holes, as many USB sockets have, became round; the window warns about them.

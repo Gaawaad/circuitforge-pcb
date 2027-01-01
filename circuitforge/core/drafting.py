@@ -19,10 +19,9 @@ from .library import footprint_library
 from .model import natural_key, new_id
 from .netlist import build_netlist
 from .ops import OperationError, next_reference
-from .schematic import GRID, Label, NoConnect, Schematic, Symbol, SymbolDef, sheet_for
-from .sheet_ops import SheetChanges, add_wires, snap
+from .schematic import GRID, Label, NoConnect, Schematic, Symbol, SymbolDef, sheet_of
+from .sheet_ops import SheetChanges, add_wires, place_for
 from .symbols import is_ground, is_supply, supply_symbol
-from .units import mm
 
 Cell = tuple[int, int]  # a point in steps of the grid
 Box = tuple[int, int, int, int]
@@ -121,8 +120,8 @@ def fit_names(circuit: Circuit, sheet: Schematic) -> tuple[Circuit, list[str], l
     return Circuit(parts, nets, [(new_refs[r], p) for r, p in circuit.unused]), said, joined
 
 
-def draw(circuit: Circuit, sheet: Schematic | None = None) -> Draft:
-    """The circuit as new objects of a schematic, beside what is there already."""
+def draw(circuit: Circuit, sheet: Schematic | None = None, page: str = "") -> Draft:
+    """The circuit as new objects of a schematic, beside what is there already on the sheet ``page``."""
     sheet = sheet or Schematic()
     if not circuit.parts:
         raise OperationError("There are no parts to draw")
@@ -136,7 +135,7 @@ def draw(circuit: Circuit, sheet: Schematic | None = None) -> Draft:
             break
     else:
         raise OperationError("The connections could not be drawn. Two pins of the draft lie on the same place")
-    changes = _put(drawing.objects, sheet)
+    changes = _put(drawing.objects, sheet, page)
     ids = {old: drawing.symbols[p.ref].id for old, p in zip(old_refs, circuit.parts, strict=True)}
     return Draft(changes, ids, renamed, joined)
 
@@ -157,21 +156,13 @@ def netlist_symbols(objects: SheetChanges) -> list[Symbol]:
     return [o for o in objects.values() if isinstance(o, Symbol) and not o.symbol.power]
 
 
-def _put(objects: SheetChanges, sheet: Schematic) -> SheetChanges:
+def _put(objects: SheetChanges, sheet: Schematic, page: str = "") -> SheetChanges:
     """Move a drawing to the middle of an empty sheet, or to the right of what is on it."""
     box = Schematic({k: o for k, o in objects.items() if o is not None}).bbox()
     assert box
-    there = sheet.bbox()
-    if there:
-        at = (there[2] + 16 * GRID - box[0], there[3] - box[3])
-    else:
-        # Above the title block, and never over the left or the upper edge.
-        width, height = box[2] - box[0], box[3] - box[1]
-        paper = sheet_for(width + mm(20), height + mm(35))
-        left = max(mm(15), (paper[0] - width) // 2)
-        top = paper[1] - max(mm(15), (paper[1] - mm(20) - height) // 2)
-        at = (left - box[0], top - box[3])
-    dx, dy = snap(at)
+    page = page or sheet.sheets[0].id
+    there = Schematic({k: o for k, o in sheet.objects.items() if sheet_of(o) == page}).bbox()
+    dx, dy = place_for(box, there)
 
     def moved(p: Point) -> Point:
         return p[0] + dx, p[1] + dy
@@ -179,9 +170,9 @@ def _put(objects: SheetChanges, sheet: Schematic) -> SheetChanges:
     found: SheetChanges = {}
     for key, obj in objects.items():
         if isinstance(obj, (Symbol, Label, NoConnect)):
-            found[key] = replace(obj, position=moved(obj.position))
+            found[key] = replace(obj, position=moved(obj.position), sheet=page)
         else:
-            found[key] = replace(obj, start=moved(obj.start), end=moved(obj.end))  # type: ignore[union-attr, call-arg, type-var]
+            found[key] = replace(obj, start=moved(obj.start), end=moved(obj.end), sheet=page)  # type: ignore[union-attr, call-arg, type-var]
     return found
 
 

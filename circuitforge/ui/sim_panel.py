@@ -474,14 +474,14 @@ class SimPanel(QWidget):
 
     def probe_at(self, p: Point, reach: float) -> Probe | None:
         """What a click on the schematic measures: the voltage of a pin or wire, or the current of a part."""
-        design, netlist = self.sheet.design, self.sheet.netlist
+        design, netlist = self.sheet.shown, self.sheet.netlist
         pins = [(dist(p, s.pin_position(pin)), s, pin.number) for s in design.parts for pin in s.symbol.pins]
         near = min(pins, key=lambda f: f[0], default=None)
         if near and near[0] <= reach:
             return self._voltage(netlist.by_pin.get((near[1].id, near[2])))
         for wire in design.wires:
             if point_segment_distance(p, wire.start, wire.end) <= reach:
-                return self._voltage(netlist.by_object.get(wire.id), p)
+                return self._voltage(netlist.by_object.get(wire.id), p, wire.sheet)
         for part in design.parts:
             x0, y0, x1, y1 = part.body()
             if part.symbol.pins and x0 - reach <= p[0] <= x1 + reach and y0 - reach <= p[1] <= y1 + reach:
@@ -492,10 +492,10 @@ class SimPanel(QWidget):
         return None
 
     @staticmethod
-    def _voltage(net: SheetNet | None, near: Point | None = None) -> Probe | None:
+    def _voltage(net: SheetNet | None, near: Point | None = None, sheet: str = "") -> Probe | None:
         if net is None or not net.pins:
             return None
-        pin = min(net.pins, key=lambda r: dist(r.position, near)) if near else net.pins[0]
+        pin = min(net.pins, key=lambda r: (r.symbol.sheet != sheet, dist(r.position, near))) if near else net.pins[0]
         return Probe("v", *pin.key)
 
     def toggle_probe(self, probe: Probe) -> None:
@@ -544,7 +544,7 @@ class SimPanel(QWidget):
         if self.isVisible():
             for probe in self.shown_probes():
                 part = design.objects.get(probe.symbol)
-                if isinstance(part, Symbol):
+                if isinstance(part, Symbol) and part.sheet == self.sheet.page:
                     pin = next(p for p in part.symbol.pins if p.number == probe.pin)
                     text = "V" if probe.kind == "v" else "I"
                     marks.append((part.pin_position(pin), self.plot.color(self._slot(probe)), text))

@@ -825,6 +825,12 @@ def ethernet() -> Example:
             "C11": (60, 42, 0),
             "C8": (43, 47.4, 90),
         },
+        pages={
+            "Power and USB": ("J1 U4 R1 R2 D1", "C23 U3 C24 C25 C26 FB1"),
+            "Processor": ("U1 Y1 J4 SW1 R5 C20 R6 R7 R8", "C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11"),
+            "Ethernet": ("R13 R14 R15 R16 R9 R10 R11 R19", "Y2 U2 R12 R17 R18 J2", "C18 C16 C17 C19 C21 C22"),
+            "Card and connectors": ("J3 R20 R21 R22 R23 R24", "J5 J6"),
+        },
         level="J2 J3 J4 J5 J6 U2",
         wired="N1 N2 N3 N4 HSE_IN HSE_OUT PHY_XI PHY_XO CC1 CC2 RBIAS",
         spare="U1",

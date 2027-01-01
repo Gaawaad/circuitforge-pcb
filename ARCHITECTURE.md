@@ -149,6 +149,7 @@ circuitforge/
     pairs_panel.py    differential pairs, and the dialog for one
     pair_tool.py      draws both traces of a pair together
     sheet_*.py        the same parts for the schematic
+    sheets_bar.py     the tabs below the schematic, one for each sheet
     own_parts.py      the Library menu: new, edit, save, delete, import and export
     part_finder.py    the window that searches the parts collection, and the fetching of 3D models
     part_editor.py, part_canvas.py, part_tools.py, part_dialogs.py
@@ -227,6 +228,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **A schematic is connected by position.** A wire end, pin or label joins whatever it lies on. Wires that only cross are joined by a junction. Equal names on labels and power symbols join their nets. Pins and wires sit on a 50 mil grid, so this needs no tolerance.
 
+**Sheets are a property of what is drawn.** Every symbol, wire, label and mark has the id of its sheet, and a `SheetList` holds their names and their order. A position joins only on its own sheet, while labels and power symbols join on all of them, so everything after `build_netlist` sees one circuit. `move_to_sheet` adds names where it cuts a net, and refuses a move after which the netlist would differ.
+
 **Moving never breaks a connection.** Wires bend, split at joints or are added so that the nets stay as they were. When an object is dropped onto another net, the application says so.
 
 **The board is updated from a plan.** `plan_board_update` returns the differences in words and the matching changes, and the dialog shows them before anything happens. Parts are matched by the symbol id stored on the board part, then by reference. Nets are matched by name, then by the pads they share, so traces survive a renamed net.
@@ -243,7 +246,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Production files are read, not trusted.** A layer is recognised by what the file says about itself, then by its name. Archives are read in memory with limits on size and count. What a file leaves open, such as the number format of an old drill file, is chosen to fit the board and said in the notes. The comparison cuts the areas of file and board out of each other and ignores slivers thinner than 0.03 mm.
 
-**Nets of KiCad.** The connections of a KiCad schematic are worked out from positions and names, over all its sheets. The sheets are placed on one page, and labels keep the nets that crossed between them.
+**Nets of KiCad.** The connections of a KiCad schematic are worked out from positions and names, over all its sheets. They are first laid out beside each other in one plane, and labels keep the nets that crossed between them. `converting.py` then makes a sheet of each, and keeps them in one piece if that would change a connection. Altium and Proteus projects take the same way.
 
 **Nets of Altium.** How far a name reaches depends on a setting of the project, and buses, harnesses and repeated sheets carry nets between sheets. The importer first joins everything into groups, and then gives the labels names that differ wherever the nets do. When a board comes along, its nets are the check: the report lists every pad where board and schematic disagree. [docs/altium-format.md](docs/altium-format.md) describes the files.
 

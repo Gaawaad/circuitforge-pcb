@@ -8,13 +8,13 @@ from collections.abc import Callable, Iterable
 from PySide6.QtCore import QObject, QTimer, Signal, SignalInstance
 
 from ..core.checks import CheckResult
-from ..core.document import Document
+from ..core.document import Document, Edit
 from ..core.erc import run_erc
 from ..core.library import footprint_library
 from ..core.model import FootprintDef, IntegrityError
 from ..core.netlist import Netlist, SheetNet, build_netlist
 from ..core.ops import OperationError
-from ..core.schematic import Schematic, Symbol
+from ..core.schematic import SETTINGS, Schematic, Symbol, sheet_of
 from ..core.sheet_ops import SheetChanges
 
 
@@ -23,12 +23,17 @@ class SheetState(QObject):
     selectionChanged = Signal()
     checked = Signal()  # nets and rule check results are up to date again
     highlightChanged = Signal()
+    pageChanged = Signal()  # another sheet is shown
+    sheetsChanged = Signal()  # sheets were added, removed, renamed or put in another order
 
     def __init__(self, schematic: Schematic, message: SignalInstance) -> None:
         super().__init__()
         self.message = message
         self.selection: set[str] = set()
         self.highlight: str | None = None  # name of the highlighted net
+        self.page = schematic.sheets[0].id  # the sheet that is shown
+        self._shown: tuple[object, Schematic] | None = None
+        self._sheets = schematic.sheets
         self.number_parts = True  # number parts while placing them
         self.netlist = Netlist()
         self.erc = CheckResult()
@@ -43,6 +48,14 @@ class SheetState(QObject):
     def design(self) -> Schematic:
         return self.doc.design
 
+    @property
+    def shown(self) -> Schematic:
+        """What is on the sheet that is shown."""
+        key = (id(self.design), self.design.revision, self.page)
+        if self._shown is None or self._shown[0] != key:
+            self._shown = key, self.design.on(self.page)
+        return self._shown[1]
+
     def library(self) -> dict[str, FootprintDef]:
         """Every footprint a part can have: those of the PCB and of the library."""
         return self.placed_footprints() | footprint_library()
@@ -52,7 +65,12 @@ class SheetState(QObject):
         self.doc.on_change = self._changed
         self.selection = set()
         self.highlight = None
+        self.page = schematic.sheets[0].id
+        self._sheets = schematic.sheets
+        self._shown = None
         self.check_now()
+        self.pageChanged.emit()
+        self.sheetsChanged.emit()
         self.changed.emit()
         self.selectionChanged.emit()
 
@@ -84,15 +102,50 @@ class SheetState(QObject):
         return [p.key for p in net.pins] + [(s.id, "") for s in net.power]
 
     def undo(self) -> None:
+        edit = self.doc.last
         if label := self.doc.undo():
+            self._show_edit(edit)
             self.message.emit(f"Undid: {label}", False)
 
     def redo(self) -> None:
         if label := self.doc.redo():
+            self._show_edit(self.doc.last)
             self.message.emit(f"Redid: {label}", False)
 
+    def _show_edit(self, edit: Edit | None) -> None:
+        """Nobody should have to guess on which sheet something changed."""
+        if edit:
+            there = {sheet_of(o) for o in (*edit.before.values(), *edit.after.values())} - {""}
+            if there and self.page not in there:
+                self.show_page(next((s.id for s in self.design.sheets if s.id in there), self.page))
+
+    def show_page(self, page: str) -> None:
+        """Show another sheet. What was selected stays behind."""
+        if page != self.page and self.design.pages.find(page):
+            self.page = page
+            self.selection = {k for k in self.selection if sheet_of(self.design.objects.get(k)) == page}
+            self.pageChanged.emit()
+            self.selectionChanged.emit()
+
+    def page_of(self, ids: Iterable[str]) -> str | None:
+        """The sheet to show for some objects: the present one if any of them is there, else the first that has one."""
+        there = {sheet_of(self.design.objects.get(k)) for k in ids}
+        return self.page if self.page in there else next((s.id for s in self.design.sheets if s.id in there), None)
+
+    def _follow_sheets(self) -> None:
+        """After an edit, or after undoing one, the sheet that is shown may be gone."""
+        if self.design.sheets == self._sheets:
+            return
+        old, self._sheets = self._sheets, self.design.sheets
+        if not self.design.pages.find(self.page):
+            place = next((n for n, s in enumerate(old) if s.id == self.page), 0)
+            self.page = self._sheets[min(place, len(self._sheets) - 1)].id
+            self.pageChanged.emit()
+        self.sheetsChanged.emit()
+
     def _changed(self) -> None:
-        kept = {k for k in self.selection if k in self.design.objects}
+        self._follow_sheets()
+        kept = {k for k in self.selection if sheet_of(self.design.objects.get(k)) == self.page}
         self.changed.emit()
         if kept != self.selection:
             self.select(kept)
@@ -116,13 +169,23 @@ class SheetState(QObject):
     # -- selection --------------------------------------------------------
 
     def select(self, ids: Iterable[str], _pad: object = None) -> None:
-        new = {k for k in ids if k in self.design.objects and k != self.design.erc.id}
+        """Select objects of one sheet, and show that sheet."""
+        new = {k for k in ids if k in self.design.objects and k not in SETTINGS}
+        if new and (page := self.page_of(new)):
+            new = {k for k in new if sheet_of(self.design.objects[k]) == page}
+            if page != self.page:
+                self.page, self.selection = page, new
+                self.pageChanged.emit()
+                self.selectionChanged.emit()
+                return
         if new != self.selection:
             self.selection = new
             self.selectionChanged.emit()
 
     def set_highlight(self, net: str | None) -> None:
         self.highlight = net
+        if net and (page := self.page_of(self.highlighted_ids())):
+            self.show_page(page)
         self.highlightChanged.emit()
 
     def selected_symbols(self) -> list[Symbol]:

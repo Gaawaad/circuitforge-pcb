@@ -43,7 +43,8 @@ Acceptance: a user can draw a circuit, pass the electrical rules check, send it 
 | Configurable rules and documented exceptions | Done | `test_rules_can_be_changed_and_exceptions_are_documented`, `test_rules_dialog` |
 | Clicking a violation highlights the objects | Done | `test_clicking_a_violation_highlights_it_and_it_can_be_accepted` |
 | Version 1.0 projects still open | Done | `test_version_1_projects_open` |
-| Hierarchical sheets | Planned for 3.x | |
+| Several sheets | Done in 3.10 | `test_places_join_on_one_sheet_only_and_names_on_all` |
+| Sheets inside other sheets, and sheets that are used several times | Open | |
 
 ## Version 1.2: design rules check
 
@@ -440,6 +441,26 @@ Acceptance: a user can open finished boards with 4 and 6 copper layers and see h
 | Pictures of these boards on the project page | Done | |
 | The boards built and measured | Open | |
 
+## Version 3.10: schematics with several sheets
+
+Chosen by the user on 2027-01-01: large designs are split into pages, such as power, processor and connectors.
+
+Acceptance: a user can spread a circuit over several sheets and move parts between them without losing a connection, and every part of the program treats the sheets as one circuit.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Places join on one sheet, and names on all | Done | `test_places_join_on_one_sheet_only_and_names_on_all`, `test_draw_on_two_sheets_and_join_them_by_name` |
+| Add, rename, order and delete sheets, also with undo | Done | `test_sheets_are_added_named_ordered_and_deleted`, `test_tabs_keys_and_menus`, `test_a_tab_is_dragged_to_another_place` |
+| Move parts to another sheet and keep every connection | Done | `test_any_half_of_a_circuit_can_move_to_another_sheet`, `test_parts_move_to_another_sheet_and_back_with_one_undo` |
+| One circuit for the board, the rules check and the numbering | Done | `test_the_board_does_not_care_about_sheets`, `test_references_follow_the_order_of_the_sheets` |
+| Sheets are saved, and older projects open | Done | `test_files_keep_the_sheets_and_older_ones_get_one` |
+| A PDF with one page for each sheet | Done | `test_the_pdf_has_a_page_for_each_sheet` |
+| Imported projects keep their sheets | Done | `test_every_sheet_becomes_a_sheet`, `test_a_part_with_units_on_two_sheets_is_drawn_once` |
+| Actions for the assistant | Done | `test_the_assistant_sees_and_changes_sheets` |
+| An example on four sheets | Done | `test_the_large_example_reads_like_a_plan` |
+| Sheets inside other sheets, and one sheet used several times | Open | |
+| Buses | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -465,7 +486,8 @@ Acceptance: a user can open finished boards with 4 and 6 copper layers and see h
 | 3.7 | Done: text on the top and bottom silkscreen, in several fonts |
 | 3.8 | Done: several placements of the whole board from its inputs, outputs and shape, with a recommendation |
 | 3.9 | Done: five advanced examples with 4 and 6 copper layers |
-| 3.x | Schematics with several sheets, variants, board panels, KiCad export, long holes, keep-out areas |
+| 3.10 | Done: schematics with several sheets |
+| 3.x | Design variants, board panels, KiCad export, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.

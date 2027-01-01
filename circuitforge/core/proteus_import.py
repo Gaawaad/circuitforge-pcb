@@ -25,6 +25,7 @@ from .converting import (
     direction,
     middle,
     outlines,
+    shifted,
     sorted_names,
     without_repeats,
 )
@@ -356,7 +357,7 @@ class _Converter(Converter):
     # -- the schematic ----------------------------------------------------------------------------
 
     def _schematic(self, sheets: list[Sheet]) -> None:
-        offsets = _side_by_side(sheets)
+        offsets, boxes = _side_by_side(sheets)
         units: dict[Hashable, list[_Unit]] = {}
         generators = probes = gaps = 0
         missing: set[str] = set()
@@ -382,9 +383,7 @@ class _Converter(Converter):
             self._part(key if isinstance(key, int) else 0, group)
         self._name_groups()
         self._repair()
-
-        if len(sheets) > 1:
-            self.note(f"The schematic has {len(sheets)} sheets. They are next to each other on one sheet.", check=False)
+        self._onto_sheets([f"Sheet {n}" for n in range(1, len(sheets) + 1)], boxes)
         if missing:
             self.note("These parts could not be read and were left out.", sorted_names(missing))
         if gaps:
@@ -450,6 +449,8 @@ class _Converter(Converter):
         footprint = self.footprint_of.get(listed) if listed else None
         key = new_id("sym")
         single = len(group) == 1
+        if len({u.sheet for u in group}) > 1:
+            self.spread.add(key)
         rotation, mirrored = _quarter(first.place) if single else (0, False)
         origin = (first.place.x, first.place.y)
 
@@ -763,8 +764,8 @@ def _supply(name: str, ground: bool) -> SymbolDef:
     return replace(base, name=name, value=name, description=f"{name}: joins every net with this name")
 
 
-def _side_by_side(sheets: list[Sheet]) -> list[Point]:
-    """Offsets that put the sheets in a row around the middle of the page, on the grid."""
+def _side_by_side(sheets: list[Sheet]) -> tuple[list[Point], list[BBox]]:
+    """Offsets that put the sheets in a row around the middle of the page, on the grid, and where they are then."""
     offsets: list[Point] = []
     boxes: list[BBox] = []
     right: int | None = None
@@ -779,7 +780,7 @@ def _side_by_side(sheets: list[Sheet]) -> list[Point]:
         boxes.append((x0 + shift, y0, x1 + shift, y1))
     x0, y0, x1, y1 = bbox_union(boxes) or (0, 0, 0, 0)
     dx, dy = ((c - (a + b) // 2) // GRID * GRID for a, b, c in ((x0, x1, _MIDDLE[0]), (y0, y1, _MIDDLE[1])))
-    return [(x + dx, y + dy) for x, y in offsets]
+    return [(x + dx, y + dy) for x, y in offsets], shifted(boxes, [(dx, dy)] * len(boxes))
 
 
 def _one_of_a_panel(

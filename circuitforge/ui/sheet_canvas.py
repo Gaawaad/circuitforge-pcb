@@ -11,11 +11,11 @@ from PySide6.QtWidgets import QInputDialog
 
 from ..core.checks import Issue, Severity
 from ..core.geometry import BBox, Point, bbox_contains, bbox_of, bbox_overlap, bbox_union, point_segment_distance
-from ..core.schematic import GRID, Label, SheetObject, Symbol, Wire
+from ..core.schematic import GRID, Label, SheetObject, Symbol, Wire, sheet_of
 from ..core.sheet_ops import SheetChanges, snap
 from ..core.units import mm
 from .base_canvas import BaseCanvas
-from .sheet_render import SHEET, TEXT, SheetRenderer
+from .sheet_render import SHEET, TEXT, SheetRenderer, sheet_links
 from .sheet_tools import SheetSelectTool
 from .state import AppState
 
@@ -45,8 +45,23 @@ class SheetCanvas(BaseCanvas):
             signal.connect(self.update)
         for signal in (self.sheet.highlightChanged, state.viewChanged, state.boardChanged, self.sheet.checked):
             signal.connect(self.restyle)
+        self._views: dict[str, tuple[float, float, float]] = {}  # where the view was on the other sheets
+        self._page = self.sheet.page
+        self.sheet.pageChanged.connect(self._page_changed)
         for signal in (self.sheet.changed, self.sheet.selectionChanged, self.sheet.highlightChanged):
             signal.connect(self.end_spotlight)
+
+    def _page_changed(self) -> None:
+        """Show the other sheet as it was left, or all of it the first time."""
+        self._views[self._page] = (self.view.x, self.view.y, self.view.scale)
+        self._page = self.sheet.page
+        self.tool.cancel()
+        self.restyle()
+        if known := self._views.get(self._page):
+            self.view.x, self.view.y, self.view.scale = known
+            self._fitted = None
+        else:
+            self.zoom_fit()
 
     def _ask_text(self, title: str, question: str, text: str = "") -> str | None:
         answer, ok = QInputDialog.getText(self, title, question, text=text)
@@ -59,6 +74,8 @@ class SheetCanvas(BaseCanvas):
 
     def reset(self) -> None:
         self.marked = None
+        self._views = {}
+        self._page = self.sheet.page
         super().reset()
 
     def deselect(self) -> None:
@@ -70,23 +87,31 @@ class SheetCanvas(BaseCanvas):
     # -- places -----------------------------------------------------------
 
     def content_box(self) -> BBox:
-        box = self.sheet.design.bbox()
+        box = self.sheet.shown.bbox()
         if box is None:
             return SHEET
         # Room for the texts around the symbols.
         return (box[0] - mm(6), box[1] - mm(6), box[2] + mm(6), box[3] + mm(6))
 
     def show_objects(self, ids: tuple[str, ...]) -> None:
-        if ids and (box := self.sheet.design.bbox(ids)):
+        if page := self.sheet.page_of(ids):
+            self.sheet.show_page(page)
+        if ids and (box := self.sheet.shown.bbox(ids)):
             self.show_box(box, mm(18))
 
     def show_issue(self, issue: Issue) -> None:
+        if page := self.sheet.page_of(issue.objects):
+            self.sheet.show_page(page)
         self.marked = issue
-        boxes: list[BBox] = [box] if (box := self.sheet.design.bbox(issue.objects)) else []
-        if issue.location:
+        boxes: list[BBox] = [box] if (box := self.sheet.shown.bbox(issue.objects)) else []
+        if issue.location and self._is_here(issue):
             boxes.append(bbox_of((issue.location,)))
         if whole := bbox_union(boxes):
             self.show_box(whole, mm(18))
+
+    def _is_here(self, issue: Issue) -> bool:
+        """Whether the place of a problem is on the sheet that is shown. It is that of the first object."""
+        return not issue.objects or sheet_of(self.sheet.design.objects.get(issue.objects[0])) in ("", self.sheet.page)
 
     def to_grid(self, p: Point) -> Point:
         return snap(p)
@@ -108,7 +133,7 @@ class SheetCanvas(BaseCanvas):
         margin = self.view.nm(PICK_PIXELS)
         near = (p[0] - margin, p[1] - margin, p[0] + margin, p[1] + margin)
         found: list[tuple[float, SheetHit]] = []
-        for obj in self.sheet.design.objects.values():
+        for obj in self.sheet.shown.objects.values():
             if self.sheet.design.object_bbox(obj) is None:
                 continue
             box = self._box(obj)
@@ -141,7 +166,7 @@ class SheetCanvas(BaseCanvas):
         """Objects in a window: enclosed when dragged rightwards, touched otherwise."""
         area = bbox_of((a, b))
         found = set()
-        for obj in self.sheet.design.objects.values():
+        for obj in self.sheet.shown.objects.values():
             box = self.sheet.design.object_bbox(obj)
             if box is None:
                 continue
@@ -164,9 +189,10 @@ class SheetCanvas(BaseCanvas):
 
     def _paint_static(self, hidden: SheetChanges) -> QPixmap:
         """Everything that does not change while the mouse moves, cached."""
-        sheet, ratio, design = self.sheet, self.devicePixelRatioF(), self.sheet.design
+        sheet, ratio, design = self.sheet, self.devicePixelRatioF(), self.sheet.shown
         key = (
             id(sheet.doc),
+            sheet.page,
             design.revision,
             self.view.key(),
             self.size().toTuple(),
@@ -183,17 +209,21 @@ class SheetCanvas(BaseCanvas):
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         info = self.state.board.info
         self.renderer.draw_sheet(
-            p, self.view, info, self.state.display_name, self.width(), self.height(), design.bbox()
+            p, self.view, info, self.state.display_name, self.width(), self.height(), design.bbox(), self._title()
         )
         clip = self.view.visible_box(self.width(), self.height())
         objects = [o for k, o in design.objects.items() if k not in hidden]
         self.renderer.draw_objects(p, self.view, objects, clip)
         if not hidden:
             for net in sheet.netlist.nets:
+                if net.pins and net.pins[0].symbol.sheet != sheet.page:
+                    continue
                 if len(net.pins) == 1 and not (net.wires or net.power or net.labels or net.marks):
                     self.renderer.open_end(p, self.view, net.pins[0].position)
-            for dot in sheet.netlist.dots:
-                self.renderer.dot(p, self.view, dot, self.renderer.color("wire"))
+            for page, dot in sheet.netlist.dots:
+                if page == sheet.page:
+                    self.renderer.dot(p, self.view, dot, self.renderer.color("wire"))
+            self._paint_links(p)
         if sheet.highlight:
             self.dim(p, self.renderer.color("paper"))
             bright = [design.objects[k] for k in sheet.highlighted_ids() if k in design.objects]
@@ -210,7 +240,7 @@ class SheetCanvas(BaseCanvas):
         p.drawPixmap(QPoint(0, 0), self._paint_static(preview))
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         self.renderer.draw_objects(p, self.view, [o for o in preview.values() if o is not None])
-        objects = sheet.design.objects
+        objects = sheet.shown.objects
         if self.lit:
             self.dim(p, self.renderer.color("paper"))
             self.renderer.draw_objects(p, self.view, [objects[k] for k in self.lit if k in objects])
@@ -221,6 +251,19 @@ class SheetCanvas(BaseCanvas):
         self._paint_probes(p)
         self.tool.paint(p)
         p.end()
+
+    def _title(self) -> str:
+        """What the title block says about the sheet, when there are several."""
+        sheets = self.sheet.design.sheets
+        if len(sheets) == 1:
+            return ""
+        number = next((n for n, s in enumerate(sheets, 1) if s.id == self.sheet.page), 1)
+        return f"{self.sheet.design.sheet_name(self.sheet.page)}   Sheet {number} of {len(sheets)}"
+
+    def _paint_links(self, p: QPainter) -> None:
+        """Behind each label, the numbers of the other sheets that its net reaches."""
+        for label, text in sheet_links(self.sheet.design, self.sheet.netlist, self.sheet.page):
+            self.renderer.link(p, self.view, label, text)
 
     def _paint_probes(self, p: QPainter) -> None:
         """Flags in the colours of the curves."""
@@ -241,5 +284,5 @@ class SheetCanvas(BaseCanvas):
     def _paint_issues(self, p: QPainter) -> None:
         size = max(3.5, min(6.0, self.view.pixels(GRID) * 0.7))
         for issue in self.sheet.erc.issues:
-            if issue.severity is not Severity.INFO:
+            if issue.severity is not Severity.INFO and self._is_here(issue):
                 self.issue_marker(p, issue, self.marked is not None and issue.key == self.marked.key, size)

@@ -123,6 +123,10 @@ class BoardLink:
             window.show_message(f"{names} {verb} not {place}.", True)
         elif news:
             window.show_message(*news)
+        elif key == "schematic" and (away := len(found) - len(state.sheet.selection)) > 0:
+            window.show_message(
+                f"{plural(away, 'more part')} of the selection {'is' if away == 1 else 'are'} on other sheets.", False
+            )
         else:
             window.show_message("Click anywhere or press Esc to end the highlighting.", False)
 

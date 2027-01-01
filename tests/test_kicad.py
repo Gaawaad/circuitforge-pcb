@@ -212,3 +212,42 @@ def test_damaged_files_never_do_more_than_fail_politely(tmp_path):
         except ProjectError:
             pass
     assert opened > 50
+
+
+def test_every_sheet_becomes_a_sheet(opened):
+    design = opened.project.schematic
+    names = [s.name for s in design.sheets]
+    assert names[1:] == ["filter1", "filter2"]
+    where = {s.ref: design.sheet_name(s.sheet) for s in design.parts}
+    assert where["R1"] == where["U1"] == names[0] and {where["R2"], where["R3"]} == {"filter1", "filter2"}
+    for page in design.sheets:
+        box = design.on(page.id).bbox()
+        assert box and box[0] >= 0 and box[1] >= 0
+
+
+def test_a_part_with_units_on_two_sheets_is_drawn_once(tmp_path):
+    """The second gate of U1 is on the inner sheet. There a name leads to the part, and no connection is lost."""
+    inner = kf.sheet(
+        kf.symbol("GATES", "U1", "GATES", 70, 50, 40, 2, copies={f"/{kf.ROOT}/{kf._id(101)}": "U1"})
+        + kf.symbol("R", "R2", "10k", 50, 53.81, 41, copies={f"/{kf.ROOT}/{kf._id(101)}": "R2"})
+        + kf.wire((50, 50), (64.92, 50)),
+        kf.CHILD,
+    )
+    box = f"""(sheet (at 60 80) (size 20 10) (uuid "{kf._id(101)}") (property "Sheetname" "Gate" (at 60 79 0))
+      (property "Sheetfile" "filter.kicad_sch" (at 60 91 0)))"""
+    root = kf.sheet(
+        kf.symbol("R", "R1", "1k", 50, 50, 10)
+        + kf.symbol("GATES", "U1", "GATES", 70, 53.81, 11, 1)
+        + kf.wire((50, 53.81), (64.92, 53.81))
+        + box
+    )
+    folder = tmp_path / "demo"
+    kf.project(folder, root=root)
+    (folder / "filter.kicad_sch").write_text(inner, encoding="utf-8")
+    found = kicad_import.load(folder / "demo.kicad_sch")
+    design = found.project.schematic
+    assert [s.name for s in design.sheets][1:] == ["Gate"]
+    assert sum(s.ref == "U1" for s in design.symbols) == 1
+    joined = [sorted(p.label for p in n.pins) for n in build_netlist(design).nets if len(n.pins) > 1]
+    assert sorted(joined) == [["R1.2", "U1.1"], ["R2.1", "U1.3"]]
+    round_trip(found)

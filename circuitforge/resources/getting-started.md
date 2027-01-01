@@ -39,6 +39,15 @@ Other useful tools:
 
 Select a part to set its value and footprint in the Properties panel.
 
+### Use several sheets (optional)
+
+A large circuit is easier to read on several sheets, such as power, processor and connectors. The tabs below the schematic show them.
+
+- **+** adds a sheet. Double-click a tab to rename it, and drag it to change the order.
+- Places with the same label are connected on all sheets, and so are power symbols. An arrow beside a label shows the numbers of the sheets where the net goes on. Right-click the label to go there.
+- To move parts, select them, right-click and choose **Move to sheet**. Labels keep the connections to the parts that stay.
+- **File > Save schematic as PDF** writes one page for each sheet.
+
 ## 4. Check the schematic
 
 The Messages panel lists what the electrical rules check found. Click a line to see the place. If a violation is intended, choose **Accept** and write down why. **Rules** sets how serious each kind is.
@@ -259,7 +268,7 @@ KiCad 6 and newer can be opened. Open an older project in a new KiCad and save i
 2. Read the report. **Please check** lists what may need your attention, for example vias that end inside the board.
 3. Compare the schematic and the PCB with Altium, then press **Ctrl+S** to save a CircuitForge project. The Altium files stay as they are.
 
-A project with several sheets opens as one large sheet. Labels join the connections that go from one to another.
+A project with several sheets keeps them, with their names. Labels join the connections that go from one to another. A sheet inside another one comes as a sheet beside it.
 
 ## Look at Gerber and drill files
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.10.0
+
+Schematics with several sheets, so that a large design can be read one part at a time.
+
+- **Tabs below the schematic**, one for each sheet. **+** adds one, a double-click renames it, and dragging puts it elsewhere. **Ctrl+Page Down** and **Ctrl+Page Up** go through them. Everything is also in **Schematic > Sheets**
+- **Names join the sheets.** Labels and power symbols with the same name are one net on all sheets. A small arrow beside a label shows the numbers of the sheets where the net goes on, and a right-click takes you there
+- **Move parts to another sheet**: select them, right-click and choose **Move to sheet**. Wires between them go along. Where the move cuts a wire, labels with the name of the net join both ends, so no connection is lost. One **Ctrl+Z** takes it all back
+- The rules check, the bill of materials, the simulation and **Update PCB** see all sheets as one circuit. A click on a message, or on a part of the board, opens the right sheet
+- **File > Save schematic as PDF** writes one page for each sheet
+- **Projects from KiCad, Altium and Proteus keep their sheets**, with their names, instead of one large page
+- A circuit that is made from a document can go on a sheet of its own
+- The assistant knows the sheets: "move the power supply to a new sheet"
+- The STM32 board with Ethernet is now drawn on four sheets: power and USB, processor, Ethernet, and card and connectors. Its board is the same
+- A long project title no longer leaves the title block
+
+The sheets lie side by side. A sheet inside another one, or one circuit that is used several times, is not possible yet.
+
+Projects saved with this version cannot be opened with older ones.
+
 ## 3.9.0
 
 Five advanced examples with more than two copper layers, under **File > Open an example**.

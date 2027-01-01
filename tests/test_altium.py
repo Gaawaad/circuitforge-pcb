@@ -197,6 +197,7 @@ def test_ports_join_only_the_sheet_that_uses_them(tmp_path):
     top.wire((220, 350), (300, 350))
     found = sheets(tmp_path, Top=top, Child=child("IN", "OUT"))
     assert found.counts["sheets"] == 3
+    assert len(found.project.schematic.sheets) == 3
     assert joined(found) == [["R1_Left1.1", "R9.2"], ["R1_Left1.2", "R1_Right1.1"]]
     assert "may differ" not in notes(found)
 

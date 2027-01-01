@@ -6,7 +6,8 @@ an :class:`ObjectStore`, integer nanometres, X to the right and Y up.
 What is connected (see ``netlist.py``) follows only from positions:
 
 * a wire end, pin, label or no-connect mark joins anything it lies on;
-* wires that merely cross are joined only by a :class:`Junction`.
+* wires that merely cross are joined only by a :class:`Junction`;
+* a position counts on its own sheet only. Names reach over all sheets.
 """
 
 from __future__ import annotations
@@ -24,8 +25,11 @@ from .units import mm
 #: Pins, wires and labels sit on this grid (50 mil).
 GRID = mm(1.27)
 ERC_ID = "erc"
+PAGES_ID = "sheets"
+#: The sheet that a new schematic has.
+FIRST = "sheet1"
 #: Objects that every schematic has and that cannot be deleted.
-SETTINGS = (ERC_ID, SIM_ID)
+SETTINGS = (ERC_ID, SIM_ID, PAGES_ID)
 #: Category of symbols that exist only for the simulation.
 SIMULATION = "Simulation"
 
@@ -43,7 +47,7 @@ class PinType(StrEnum):
     NOT_CONNECTED = "not connected"
 
 
-#: Sheet sizes from A4 to A0, all wider than high.
+#: Paper sizes from A4 to A0, all wider than high.
 SHEETS = tuple((mm(w), mm(h)) for w, h in ((297, 210), (420, 297), (594, 420), (841, 594), (1189, 841)))
 
 
@@ -103,7 +107,7 @@ class SymbolDef:
 
 @dataclass(frozen=True, slots=True)
 class Symbol:
-    """A symbol placed on the sheet."""
+    """A symbol placed on a sheet."""
 
     id: str
     ref: str  # "R1", or "R?" while it has no number; "" for power symbols
@@ -117,6 +121,7 @@ class Symbol:
     pin_map: tuple[tuple[str, str], ...] = ()
     #: Free (name, value) properties such as a manufacturer part number.
     properties: tuple[tuple[str, str], ...] = ()
+    sheet: str = FIRST
 
     def to_sheet(self, p: Point) -> Point:
         return local_to_board(p, self.position, self.rotation, self.mirrored)
@@ -137,22 +142,25 @@ class Wire:
     id: str
     start: Point
     end: Point
+    sheet: str = FIRST
 
 
 @dataclass(frozen=True, slots=True)
 class Junction:
     id: str
     position: Point
+    sheet: str = FIRST
 
 
 @dataclass(frozen=True, slots=True)
 class Label:
-    """Names the net at its position. Equal labels join their nets."""
+    """Names the net at its position. Equal labels join their nets, on all sheets."""
 
     id: str
     position: Point
     text: str
     rotation: int = 0  # 0: reads away to the right, 180: away to the left, 90 and 270 likewise
+    sheet: str = FIRST
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +169,29 @@ class NoConnect:
 
     id: str
     position: Point
+    sheet: str = FIRST
+
+
+@dataclass(frozen=True, slots=True)
+class Sheet:
+    """One page of the schematic. What is drawn on it names it by its id."""
+
+    id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class SheetList:
+    """The sheets in their order."""
+
+    sheets: tuple[Sheet, ...] = (Sheet(FIRST, "Sheet 1"),)
+    id: str = PAGES_ID
+
+    def find(self, key: str) -> Sheet | None:
+        return next((s for s in self.sheets if s.id == key), None)
+
+    def named(self, name: str) -> Sheet | None:
+        return next((s for s in self.sheets if s.name.casefold() == name.strip().casefold()), None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,7 +202,8 @@ class ErcSettings:
     id: str = ERC_ID
 
 
-SheetObject = Symbol | Wire | Junction | Label | NoConnect | ErcSettings | SimSettings
+Drawn = Symbol | Wire | Junction | Label | NoConnect
+SheetObject = Drawn | ErcSettings | SimSettings | SheetList
 
 
 @dataclass
@@ -182,6 +214,7 @@ class Schematic(ObjectStore):
     def __post_init__(self) -> None:
         self.objects.setdefault(ERC_ID, ErcSettings())
         self.objects.setdefault(SIM_ID, SimSettings())
+        self.objects.setdefault(PAGES_ID, SheetList())
 
     @property
     def erc(self) -> ErcSettings:
@@ -194,6 +227,27 @@ class Schematic(ObjectStore):
         settings = self.objects[SIM_ID]
         assert isinstance(settings, SimSettings)
         return settings
+
+    @property
+    def pages(self) -> SheetList:
+        pages = self.objects[PAGES_ID]
+        assert isinstance(pages, SheetList)
+        return pages
+
+    @property
+    def sheets(self) -> tuple[Sheet, ...]:
+        return self.pages.sheets
+
+    def sheet_name(self, key: str) -> str:
+        found = self.pages.find(key)
+        return found.name if found else ""
+
+    def on(self, sheet: str) -> Schematic:
+        """Only what is drawn on one sheet, with the settings. Positions are clear only within one."""
+        if len(self.sheets) == 1:
+            return self
+        kept = {k: o for k, o in self.objects.items() if k in SETTINGS or sheet_of(o) == sheet}
+        return Schematic(kept, self.revision)
 
     @property
     def symbols(self) -> list[Symbol]:
@@ -233,11 +287,20 @@ class Schematic(ObjectStore):
     def _check(self, changes: Mapping[str, SheetObject | None]) -> None:
         if any(key not in self.objects for key in SETTINGS):
             raise IntegrityError("The settings of the schematic cannot be deleted")
+        sheets = {s.id for s in self.sheets}
+        if PAGES_ID in changes:
+            names = {s.name.casefold() for s in self.sheets}
+            if not sheets or len(sheets) != len(self.sheets) or len(names) != len(self.sheets) or "" in names:
+                raise IntegrityError("A schematic needs at least one sheet, and every sheet a name of its own")
+            if any(sheet_of(o) not in sheets for k, o in self.objects.items() if k not in SETTINGS):
+                raise IntegrityError("There is still something on a sheet that was deleted")
         for key, obj in changes.items():
             if obj is None:
                 continue
             if obj.id != key:
                 raise IntegrityError(f"Object {obj.id} was stored under {key}")
+            if key not in SETTINGS and sheet_of(obj) not in sheets:
+                raise IntegrityError("There is no such sheet")
             if isinstance(obj, Wire) and obj.start == obj.end:
                 raise IntegrityError("A wire needs a length")
             if isinstance(obj, Symbol) and obj.rotation not in (0, 90, 180, 270):
@@ -258,6 +321,11 @@ class Schematic(ObjectStore):
     def bbox(self, ids=None) -> BBox | None:
         objs = self.objects.values() if ids is None else [self.objects[i] for i in ids if i in self.objects]
         return bbox_union(b for o in objs if (b := self.object_bbox(o)))
+
+
+def sheet_of(obj: object) -> str:
+    """The id of the sheet that an object is drawn on, or nothing for settings."""
+    return getattr(obj, "sheet", "")
 
 
 def label_end(label: Label) -> Point:

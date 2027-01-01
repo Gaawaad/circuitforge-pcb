@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
@@ -30,7 +31,7 @@ from ..ai.proposals import Cache, Plan, Step, changed_zones, moved_parts, plan
 from ..ai.providers import Message, Picture
 from ..core.checks import Severity
 from ..core.model import Board, Layer
-from ..core.schematic import Schematic
+from ..core.schematic import SETTINGS, Schematic, sheet_of
 from ..core.units import mm
 from ..core.zones import fill_board
 from .render import Renderer, View
@@ -249,11 +250,15 @@ class SheetPicture(QWidget):
         super().__init__()
         self.palette_, self.title = palette, title
         self.renderer = SheetRenderer(palette)
-        self.sheet, self.marked = Schematic(), set[str]()
+        self.sheet, self.marked, self.page = Schematic(), set[str](), ""
         self.setMinimumSize(260, 200)
 
     def set_sheet(self, sheet: Schematic, marked: Sequence[str]) -> None:
-        self.sheet, self.marked = sheet, set(marked)
+        # One sheet at a time: the one where most of it is.
+        known = [sheet_of(sheet.objects[k]) for k in marked if k in sheet.objects and k not in SETTINGS]
+        page = Counter(known).most_common(1)[0][0] if known else sheet.sheets[0].id
+        self.sheet, self.marked = sheet.on(page), set(marked)
+        self.page = sheet.sheet_name(page) if len(sheet.sheets) > 1 else ""
         self.update()
 
     def sizeHint(self) -> QSize:
@@ -264,6 +269,7 @@ class SheetPicture(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor(theme.canvas))
+        said = f"{self.title}, sheet {self.page}" if self.page else self.title
         box = self.sheet.bbox(self.marked or None) or self.sheet.bbox()
         if box:
             # Enough around it to recognise the place.
@@ -277,7 +283,7 @@ class SheetPicture(QWidget):
             self.renderer.draw_selection(p, view, self.sheet, [objects[k] for k in self.marked if k in objects])
         p.fillRect(QRectF(0, 0, self.width(), 22), QColor(theme.canvas))
         p.setPen(QColor(theme.muted))
-        p.drawText(QRectF(8, 4, self.width() - 16, 18), Qt.AlignmentFlag.AlignLeft, self.title)
+        p.drawText(QRectF(8, 4, self.width() - 16, 18), Qt.AlignmentFlag.AlignLeft, said)
         p.end()
 
 
