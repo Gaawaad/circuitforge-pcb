@@ -51,7 +51,7 @@ class SelectionFilter:
     @property
     def edges_only(self) -> bool:
         """Whether the board edges are the only kind that can be selected."""
-        return self.outline and not (self.components or self.traces or self.vias or self.zones)
+        return self.outline and not (self.components or self.traces or self.vias or self.zones or self.texts)
 
     def _side(self, layer: Layer) -> bool:
         if self.layer:

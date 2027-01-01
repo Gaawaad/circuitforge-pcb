@@ -172,7 +172,7 @@ def test_names():
     assert EVERYTHING.switched("vias", False).switched("bottom", False).name == (
         "Components, Traces, Zones, Texts, Edges (top and inner)"
     )
-    assert SelectionFilter(*[False] * 8).name == "Nothing"
+    assert SelectionFilter(*[False] * 9).name == "Nothing"
 
 
 def press(ui, key):  # noqa: F811
@@ -316,3 +316,7 @@ def test_select_all_takes_the_board_edge_only_by_itself(pcb):
     assert not pcb.state.selection
     press(pcb, "invert")
     assert pcb.state.selection == edges
+    # Texts are another kind, so that they are not deleted together with the board.
+    pcb.state.set_filter(PRESETS["Board edges only"].switched("texts", True))
+    press(pcb, "select_all")
+    assert pcb.state.selection == {"hole"}

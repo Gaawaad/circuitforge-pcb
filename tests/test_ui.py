@@ -115,10 +115,10 @@ def ui(app, tmp_path, monkeypatch):
     yield driver
     for editor in driver.w.own_parts._editors.values():
         editor.model.doc.mark_saved()
-    assert not errors, chr(10).join(errors)
     driver.state.mark_saved()
     driver.w.close()
     driver.w.deleteLater()
+    assert not errors, chr(10).join(errors)  # last, because a window left open disturbs the next test
 
 
 def test_the_version_1_acceptance_workflow(ui, tmp_path):
