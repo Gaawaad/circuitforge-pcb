@@ -26,7 +26,6 @@ from ..core.document import Document
 from ..core.geometry import Point
 from ..core.model import (
     OUTLINE_ID,
-    BoardInfo,
     Component,
     Cutout,
     FootprintDef,
