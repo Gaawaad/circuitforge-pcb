@@ -39,6 +39,14 @@ class Issue:
     found: str = ""
     needed: str = ""
 
+    def worse_than(self, measured: int | None) -> bool:
+        """Whether this is farther from what is required than a length that was measured before."""
+        if self.measured is None or measured is None:
+            return False
+        if self.required is not None and self.measured > self.required:  # something is too long
+            return self.measured > measured
+        return self.measured < measured
+
 
 @dataclass(slots=True)
 class CheckResult:
@@ -81,7 +89,7 @@ def judge(
         entry = known.get(issue.key)
         if entry is None:
             result.issues.append(issue)
-        elif entry.measured is not None and issue.measured is not None and issue.measured < entry.measured:
+        elif issue.worse_than(entry.measured):
             text = f"{issue.text}. This was accepted, but it has become worse since"
             result.issues.append(replace(issue, text=text))
         else:

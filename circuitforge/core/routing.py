@@ -64,13 +64,16 @@ class ObstacleMap:
         self.default = board.rules.limits.clearance
         self.hole_clearance = board.rules.limits.hole_clearance
         self.holes = [(p.label, p.shape, p.component_id) for p in board.all_pads() if p.kind is PadKind.HOLE]
+        self.partner = {net: pair.other(net) for pair in board.rules.pairs for net in pair.nets}
         self._index = BoxIndex(item.shape.bbox for item in self.items)
         self._farthest = max([self.default, *self.clearance.values()])
 
-    def blocking(self, shape: Shape, layers: Collection[Layer], net: str | None) -> Obstacle | None:
+    def blocking(
+        self, shape: Shape, layers: Collection[Layer], net: str | None, loose: bool = False
+    ) -> Obstacle | None:
         """The first foreign copper or mounting hole the shape touches.
 
-        Copper without a net never blocks, and neither does anything when the
+        Copper without a net only blocks with ``loose``, and neither does anything when the
         new copper itself has no net yet, except holes.
         """
         box = shape.bbox
@@ -81,7 +84,7 @@ class ObstacleMap:
             return None
         for item in (self.items[k] for k in self._index.near(box)):
             if (
-                item.net is not None
+                (loose or item.net is not None)
                 and item.net != net
                 and not item.layers.isdisjoint(layers)
                 and shape.distance(item.shape) <= 0
@@ -110,6 +113,8 @@ class ObstacleMap:
             for item in (self.items[k] for k in self._index.near((x0 - far, y0 - far, x1 + far, y1 + far))):
                 if item.net != net and not item.layers.isdisjoint(layers):
                     needed = max(own, self.default if item.net is None else self.clearance.get(item.net, self.default))
+                    if item.net is not None and self.partner.get(net) == item.net:
+                        needed = self.default
                     consider(item.label, item.shape, needed)
         return worst
 

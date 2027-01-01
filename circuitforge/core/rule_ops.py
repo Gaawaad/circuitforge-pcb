@@ -8,7 +8,7 @@ from dataclasses import replace
 from .checks import Issue
 from .model import Board, Changes, Net, new_id
 from .ops import OperationError
-from .rules import RULES_ID, AcceptedIssue, DesignRules, LengthGroup, NetLimits
+from .rules import RULES_ID, AcceptedIssue, DesignRules, DiffPair, LengthGroup, NetLimits
 
 
 def change_rules(
@@ -85,3 +85,48 @@ def set_group_nets(board: Board, nets: Collection[str], group: str) -> Changes:
 def delete_length_group(board: Board, group: str) -> Changes:
     rules = replace(board.rules, length_groups=tuple(g for g in board.rules.length_groups if g.id != group))
     return {RULES_ID: rules} | set_group_nets(board, (), group)
+
+
+# -- differential pairs ----------------------------------------------------------
+
+
+def add_pair(board: Board, positive: str, negative: str, name: str = "") -> tuple[str, Changes]:
+    taken = {p.name.casefold() for p in board.rules.pairs}
+    name = name.strip() or "Pair"
+    if name.casefold() in taken:
+        name = next(f"{name} {k}" for k in range(2, len(taken) + 3) if f"{name} {k}".casefold() not in taken)
+    limits = board.rules.limits
+    pair = DiffPair(new_id("pair"), name, positive, negative)
+    pair = replace(pair, width=max(pair.width, limits.trace_width), gap=max(pair.gap, limits.clearance))
+    return pair.id, change_pair(board, pair)
+
+
+def change_pair(board: Board, pair: DiffPair) -> Changes:
+    """Put a pair in the place of the one with the same id, or add it."""
+    pairs = board.rules.pairs
+    if not pair.name.strip():
+        raise OperationError("A differential pair needs a name")
+    if any(p.name.casefold() == pair.name.casefold() and p.id != pair.id for p in pairs):
+        raise OperationError(f"There is already a differential pair called {pair.name}")
+    if pair.positive == pair.negative or not all(isinstance(board.objects.get(n), Net) for n in pair.nets):
+        raise OperationError("A differential pair needs two different nets")
+    for net in pair.nets:
+        if (other := next((p for p in pairs if p.id != pair.id and net in p.nets), None)) is not None:
+            raise OperationError(f"{board.net_name(net)} is in the pair {other.name} already")
+    limits = board.rules.limits
+    if pair.gap < limits.clearance:
+        raise OperationError(
+            f"The gap is smaller than the copper clearance of the board, {limits.clearance / 1e6:g} mm"
+        )
+    least = max(limits.trace_width, *(board.net_limits(n).trace_width or 0 for n in pair.nets))
+    if pair.width < least:
+        raise OperationError(f"The traces are narrower than the design rules allow, {least / 1e6:g} mm")
+    if pair.impedance is not None and not 20 <= pair.impedance <= 300:
+        raise OperationError("The impedance of a pair is between 20 and 300 Ω")
+    known = any(p.id == pair.id for p in pairs)
+    new = tuple(pair if p.id == pair.id else p for p in pairs) if known else (*pairs, pair)
+    return {RULES_ID: replace(board.rules, pairs=new)}
+
+
+def delete_pair(board: Board, key: str) -> Changes:
+    return {RULES_ID: replace(board.rules, pairs=tuple(p for p in board.rules.pairs if p.id != key))}

@@ -22,6 +22,7 @@ from .model import (
     Component,
     Cutout,
     FootprintDef,
+    Gap,
     LabelPlace,
     Layer,
     Net,
@@ -490,9 +491,12 @@ def set_net(board: Board, ids: Iterable[str], net_id: str | None) -> Changes:
     return changes
 
 
-def set_layers(board: Board, inner: Sequence[tuple[Layer | None, str]]) -> Changes:
+def set_layers(board: Board, inner: Sequence[tuple[Layer | None, str]], gaps: Sequence[Gap] | None = None) -> Changes:
     """New inner layers from top to bottom: for each one the layer that it is now, or None for an empty one, and
-    its name. Copper goes with its layer, and copper on layers that are not in the list is deleted."""
+    its name. Copper goes with its layer, and copper on layers that are not in the list is deleted.
+
+    ``gaps`` is the material between the layers, () for what is usual. None keeps it while the number of layers does
+    not change."""
     if len(inner) > len(INNER_LAYERS):
         raise OperationError(f"A board can have up to {len(Layer)} copper layers")
     old = [layer for layer, _ in inner if layer is not None]
@@ -500,7 +504,13 @@ def set_layers(board: Board, inner: Sequence[tuple[Layer | None, str]]) -> Chang
         raise OperationError("Every inner layer can be used once")
     place = dict(zip(SIDES, SIDES, strict=True))
     place |= {layer: new for new, (layer, _) in zip(INNER_LAYERS, inner, strict=False) if layer is not None}
-    stack = replace(board.stack, inner=tuple(" ".join(name.split()) for _, name in inner))
+    if gaps is None:
+        gaps = board.stack.gaps if len(inner) == len(board.stack.inner) else ()
+    if gaps and len(gaps) != len(inner) + 1:
+        raise OperationError("There has to be one distance between every two copper layers")
+    if any(g.height < 1000 or not 1 <= g.er <= 20 for g in gaps):
+        raise OperationError("Between layers there has to be some material, with a dielectric constant from 1 to 20")
+    stack = replace(board.stack, inner=tuple(" ".join(name.split()) for _, name in inner), gaps=tuple(gaps))
     changes: Changes = {} if stack == board.stack else {stack.id: stack}
     copper: list[Trace | Zone] = [*board.traces, *board.zones]
     for obj in copper:

@@ -66,6 +66,8 @@ circuitforge/
     tidy.py           shorter ways and better angles for existing traces
     lengths.py        how long the traces of a net are, and whether a group is equal
     matching.py       waves that make the traces of a group equally long
+    impedance.py      impedance of a trace or a pair between the planes around it
+    pairs.py          differential pairs: finding, measuring and drawing them
     calculators.py    engineering formulas with their assumptions
     quantity.py       values such as 4k7 or 100n
     decoupling.py     which capacitors serve which supply pin
@@ -140,6 +142,8 @@ circuitforge/
     tools.py          select, place, route, via, connect, outline, cut-outs, measure
     panels.py         explorer, library, nets, properties, layers, messages
     lengths_panel.py  groups of nets that are to be equally long
+    pairs_panel.py    differential pairs, and the dialog for one
+    pair_tool.py      draws both traces of a pair together
     sheet_*.py        the same parts for the schematic
     own_parts.py      the Library menu: new, edit, save, delete, import and export
     part_finder.py    the window that searches the parts collection, and the fetching of 3D models
@@ -273,6 +277,10 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Waves have a fixed form.** `matching.py` draws every wave with the same proportions and works out its height from the missing length. The project stores only ordinary traces. A wave is recognised by its proportions, so matching again can take it out first, and a way around an obstacle is not mistaken for one. The result is measured and checked by the design rules on a copy like any other proposal.
 
+**A pair is two ordinary traces.** `pairs.py` draws one centre line with the traces at a fixed distance to both sides, and fans out to the pads. The project stores the traces and, in the design rules, which nets belong together. Everything about a pair is measured from the copper, so traces drawn one by one or imported count as well.
+
+**Impedance is calculated from the field.** `impedance.py` solves the charge on the traces with mirror images in the planes, so the same code covers outer and inner layers, one trace and a pair. Tests compare it with published formulas.
+
 **The router proposes, the rules decide.** `autoroute.py` searches on a grid, but every piece of trace is measured with the exact shapes before it is used, with the same distances the design rules check asks for.
 
 **Data leaves only on purpose.** `Connection.local` is true for loopback addresses alone. Everything else needs permission for each project, given in a window that shows the messages as they will be sent. Keys travel only in headers, are not sent over unencrypted connections or after a redirect, and are removed from error texts. The project file has no field for AI settings.
@@ -287,7 +295,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 A project is a UTF-8 JSON file ending in `.cforge`:
 
-- `format_version` is 9. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, version 7 the groups of equal length, version 8 the inner copper layers, and version 9 round corners and cut-outs. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
+- `format_version` is 10. Version 2 added the schematic, version 3 the design rules, version 4 zones, output settings and printed names, version 5 the simulation settings, version 6 turned pads and their corner radius, version 7 the groups of equal length, version 8 the inner copper layers, version 9 round corners and cut-outs, and version 10 differential pairs and the distances between layers. Older files are upgraded by functions registered in `MIGRATIONS`. Files from newer versions are refused with an explanation.
 - Objects are sorted by id, so saving an unchanged project changes only the modification date.
 - Each footprint and symbol in use is stored in the file. A later change to the library cannot alter an existing board.
 - `editor` holds grid, units and default sizes. It is separate from the design and is not part of undo.

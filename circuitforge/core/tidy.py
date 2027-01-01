@@ -62,6 +62,11 @@ def tidy(
     Raises :class:`OperationError` when nothing gets better."""
     stop = time.monotonic() + seconds
     drawn = {t.net for t in board.traces if t.net}
+    # Drawn again one by one, the traces of a differential pair would part.
+    paired = {n for p in board.rules.pairs for n in p.nets}
+    if nets is not None and drawn & set(nets) and not (drawn & set(nets)) - paired:
+        raise OperationError("The traces of differential pairs stay as they are, so that they remain side by side")
+    drawn -= paired
     if not (drawn if nets is None else drawn & set(nets)):
         raise OperationError("There are no traces to tidy")
     names = {n.id: n.name for n in board.nets}

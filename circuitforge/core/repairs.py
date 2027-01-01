@@ -24,7 +24,7 @@ from .edge import problem_of
 from .effects import Checked, Effect, check_board, check_sheet, compare_boards, compare_sheets
 from .geometry import Point, Shape, bbox_of, dist
 from .library import footprint_library
-from .matching import match_net
+from .matching import match_net, match_pair
 from .model import (
     Board,
     Changes,
@@ -805,6 +805,7 @@ _ORDER = (
     "zone-empty",
     "trace-end",
     "length-mismatch",
+    "pair-skew",
     "silk-overlap",
     "silk-over-pad",
 )
@@ -822,6 +823,8 @@ def _board_ways(issue: Issue, board: Board, now: Checked, stop: float) -> Iterat
         case "length-mismatch":
             key = issue.key.split("|")[1]
             yield f"Make {board.net_name(key)} as long as its group", lambda: (match_net(board, key).changes, {})
+        case "pair-skew" if pair := board.rules.pair(issue.key.split("|")[1]):
+            yield f"Make both traces of {pair.name} equally long", lambda: (match_pair(board, pair).changes, {})
         case "trace-width":
             yield from _wider(board, now, copper, stop)
         case "via-diameter" | "drill" | "annular-ring" if copper:

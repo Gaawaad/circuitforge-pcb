@@ -43,7 +43,7 @@ Acceptance: a user can draw a circuit, pass the electrical rules check, send it 
 | Configurable rules and documented exceptions | Done | `test_rules_can_be_changed_and_exceptions_are_documented`, `test_rules_dialog` |
 | Clicking a violation highlights the objects | Done | `test_clicking_a_violation_highlights_it_and_it_can_be_accepted` |
 | Version 1.0 projects still open | Done | `test_version_1_projects_open` |
-| Hierarchical sheets | Planned for 3.0 | |
+| Hierarchical sheets | Planned for 3.x | |
 
 ## Version 1.2: design rules check
 
@@ -244,7 +244,8 @@ Asked for by the user on 2026-12-31: "add an option to group the traces when con
 | What does not fit is said | Done | `test_too_little_room_is_said` |
 | Waves can be replaced and taken out | Done | `test_a_chosen_length_and_matching_once_more`, `test_ways_around_something_are_not_taken_for_waves` |
 | A design rule with a repair, and an action for the assistant | Done | `test_fix_all_matches_lengths`, `test_the_assistant_can_match_lengths` |
-| Differential pairs, and equal delay instead of equal length | Open | |
+| Differential pairs | Done in 3.6 | |
+| Equal delay instead of equal length | Open | |
 
 ## Version 2.10.1: widths and angles of traces
 
@@ -307,7 +308,7 @@ Acceptance: a user can give a board inner layers, route on them, use them as pla
 | Inner layers of Altium, KiCad and Proteus | Done | `test_altium_layers_come_in_the_order_of_the_board`, `test_kicad_layers_keep_their_names`, `test_proteus_layers_that_are_used_are_kept`; 8 public sample boards with 4 to 10 layers outside this repository |
 | Older projects open | Done | `test_older_files_have_two_layers_and_odd_ones_are_refused` |
 | Blind and buried vias | Open; they become normal vias | |
-| Thickness and material of each layer, impedance | Open | |
+| Distance and material between layers, impedance | Done in 3.6 | |
 
 ## Version 3.2: board edge and cut-outs
 
@@ -373,6 +374,23 @@ Acceptance: a user finds a common part by typing its name or purpose, sees its s
 | Real downloads of SnapMagic, Ultra Librarian and Component Search Engine | Open; needs accounts there | |
 | Prices, stock and order numbers | Open | |
 
+## Version 3.6: differential pairs
+
+Acceptance: a user can make a pair of two nets, get the width for its impedance, route both traces together, and is told when the pair would not work as intended.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Pairs found by name, edited, saved and deleted | Done | `test_pairs_are_found_by_their_names`, `test_finding_editing_and_deleting`, `test_pairs_are_saved_and_older_files_open` |
+| Distance and material between layers | Done | `test_own_distances_between_layers`, `test_distances_between_layers` |
+| Impedance of traces and pairs | Done | `test_a_trace_on_the_surface_agrees_with_the_usual_formula`, `test_a_pair_between_planes_agrees_with_the_exact_result`, `test_the_width_for_an_impedance` |
+| Both traces routed together, around corners and through vias | Done | `test_a_pair_is_routed_with_two_clicks`, `test_corners_vias_and_steps_back`, `test_the_distance_stays_the_same_around_corners` |
+| What cannot be routed is explained | Done | `test_what_the_tool_refuses`, `test_crossed_ends_are_told` |
+| Rules for length, distance and impedance | Done | `test_unequal_halves_get_waves`, `test_traces_that_part_are_reported`, `test_the_impedance_is_checked` |
+| A repair for unequal lengths, and actions for the assistant | Done | `test_fix_all_makes_a_pair_equal`, `test_orders_to_the_assistant` |
+| Automatic routing of pairs | Open | |
+| Pairs and layer distances from KiCad and Altium projects | Open | |
+| Solder mask in the impedance | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -394,7 +412,8 @@ Acceptance: a user finds a common part by typing its name or purpose, sees its s
 | 3.3 | Done: a new look for the chat, earlier chats, voice input and answers read aloud |
 | 3.4 | Done: a board edge that follows the parts |
 | 3.5 | Done: a collection of parts with symbol, footprint and 3D model, and the import of downloaded parts |
-| 3.x | Long holes, keep-out areas, differential pairs, variants, KiCad export |
+| 3.6 | Done: differential pairs with impedance |
+| 3.x | Schematics with several sheets, variants, board panels, KiCad export, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.

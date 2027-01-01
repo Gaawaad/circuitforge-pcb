@@ -28,6 +28,7 @@ from .model import (
     Component,
     Cutout,
     FootprintDef,
+    Gap,
     IntegrityError,
     Islands,
     LabelPlace,
@@ -55,7 +56,7 @@ from .output_settings import (
     ModelRef,
     OutputSettings,
 )
-from .rules import NET_LIMITS, OFF, AcceptedIssue, DesignRules, LengthGroup, Limits, NetClass, NetLimits
+from .rules import NET_LIMITS, OFF, AcceptedIssue, DesignRules, DiffPair, LengthGroup, Limits, NetClass, NetLimits
 from .schematic import (
     ErcSettings,
     Junction,
@@ -74,7 +75,7 @@ from .simulation import Analysis, Probe, SimSettings
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 9
+FORMAT_VERSION = 10
 SUFFIX = ".cforge"
 
 
@@ -194,6 +195,12 @@ def _add_cutouts(raw: dict[str, Any]) -> dict[str, Any]:
     return {**raw, "board": {**raw["board"], "outline": outline, "cutouts": []}}
 
 
+def _add_pairs(raw: dict[str, Any]) -> dict[str, Any]:
+    """9 to 10: differential pairs, and the material between copper layers."""
+    board = raw["board"]
+    return {**raw, "board": {**board, "layer_gaps": [], "rules": {**board["rules"], "pairs": []}}}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     1: _add_schematic,
@@ -204,6 +211,7 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     6: _add_length_groups,
     7: _add_inner_layers,
     8: _add_cutouts,
+    9: _add_pairs,
 }
 
 
@@ -301,6 +309,7 @@ def _rules_out(rules: DesignRules) -> dict[str, Any]:
         "severities": dict(rules.severities),
         "accepted": [asdict(a) for a in rules.accepted],
         "length_groups": [asdict(g) for g in rules.length_groups],
+        "pairs": [asdict(p) for p in rules.pairs],
     }
 
 
@@ -452,6 +461,7 @@ def to_dict(project: Project) -> dict[str, Any]:
         "board": {
             "info": {"title": info.title, "revision": info.revision, "author": info.author},
             "inner_layers": list(board.stack.inner),
+            "layer_gaps": [asdict(g) for g in board.stack.gaps],
             "outline": _edge_out(outline) if outline else None,
             "cutouts": [{"id": c.id, **_edge_out(c)} for c in sorted(board.cutouts, key=lambda c: c.id)],
             "rules": _rules_out(board.rules),
@@ -673,7 +683,30 @@ def _rules_in(raw: dict[str, Any]) -> DesignRules:
         _severities_in(raw["severities"]),
         accepted,
         length_groups=groups,
+        pairs=_pairs_in(raw["pairs"]),
     )
+
+
+def _pairs_in(raw: Any) -> tuple[DiffPair, ...]:
+    what = "a differential pair"
+    pairs = tuple(
+        DiffPair(
+            _str(p["id"], what),
+            _str(p["name"], what),
+            _str(p["positive"], what),
+            _str(p["negative"], what),
+            _int(p["width"], what, 1),
+            _int(p["gap"], what, 1),
+            None if p["impedance"] is None else _real(p["impedance"], what, 1),
+            _int(p["tolerance"], what, 0),
+            _int(p["apart"], what, 0),
+        )
+        for p in raw
+    )
+    nets = [n for p in pairs for n in p.nets]
+    if len({p.id for p in pairs}) != len(pairs) or len(set(nets)) != len(nets):
+        raise ProjectError("The file is damaged: two differential pairs share an id or a net")
+    return pairs
 
 
 def _choice(value: Any, allowed: Collection[str], what: str) -> str:
@@ -886,7 +919,10 @@ def _read(raw: dict[str, Any]) -> Project:
     objects.append(BoardInfo(*(_str(info[k], k) for k in ("title", "revision", "author"))))
     if not isinstance(data["inner_layers"], list):
         raise ProjectError("The list of inner copper layers is damaged")
-    objects.append(LayerStack(tuple(_str(name, "the name of a layer") for name in data["inner_layers"])))
+    what = "the distance between copper layers"
+    gaps = tuple(Gap(_int(g["height"], what, 1), _real(g["er"], what, 1)) for g in data["layer_gaps"])
+    inner = tuple(_str(name, "the name of a layer") for name in data["inner_layers"])
+    objects.append(LayerStack(inner, gaps=gaps))
     objects.append(_rules_in(data["rules"]))
     objects.append(_output_in(data["output"]))
     objects += [_zone_in(z) for z in data["zones"]]

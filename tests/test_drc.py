@@ -337,6 +337,7 @@ def test_every_rule_has_a_test_and_every_issue_is_complete():
     source += Path(__file__).with_name("test_zones.py").read_text(encoding="utf-8")
     source += Path(__file__).with_name("test_mechanics.py").read_text(encoding="utf-8")
     source += Path(__file__).with_name("test_lengths.py").read_text(encoding="utf-8")
+    source += Path(__file__).with_name("test_pairs.py").read_text(encoding="utf-8")
     for rule in RULES.values():
         assert f'"{rule.id}"' in source or rule.id in ("duplicate-reference", "pad-without-net"), rule.id
         assert rule.title and rule.explanation

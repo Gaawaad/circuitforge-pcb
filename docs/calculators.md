@@ -164,6 +164,29 @@ Capacitors that keep a supply steady when a circuit suddenly draws current.
 - Usual practice: 100 nF at every supply pin, as close as possible, and one larger capacitor of 1 to 10 µF for each circuit.
 - Ceramic capacitors lose much of their capacitance near their rated voltage.
 
+## Impedance
+
+The impedance of a trace, or of a differential pair, over a copper plane.
+
+| Input | Unit | Start value | Note |
+| --- | --- | --- | --- |
+| Traces |  | One trace / Differential pair |  |
+| Place |  | On the surface / Between two planes |  |
+| Wanted impedance | Ω | 90 | USB 90, Ethernet, HDMI and LVDS 100, one trace usually 50 |
+| Trace width | mm | 0.28 |  |
+| Gap between the traces | mm | 0.15 | Not used for one trace |
+| Distance to the plane | mm | 0.21 | The thickness of the material between them |
+| Dielectric constant |  | 4.4 | About 4 to 4.6 for FR-4 |
+| Copper thickness | µm | 35 |  |
+
+**Formula.** Impedance = √(L / C), from the electric field around the traces, which is worked out numerically (method of moments with mirror images).
+
+**Assumptions and limits.**
+
+- Within about 1 % of the exact result for the shape that is given. The real board differs more: the thickness and the material vary, so manufacturers promise 10 % at best.
+- Solder mask is left out. It lowers the impedance of traces on the surface by a few per cent.
+- The plane reaches far to both sides without gaps. Other copper beside the traces is left out, and lowers the impedance when it is closer than about the distance to the plane.
+
 ## Supply pins of your design
 
 The Decoupling page also lists the supply pins of every circuit with the capacitors to ground on the same net and, when the board is placed, the distance between the pads. It points out a pin without a capacitor, one without a capacitor of 1 µF or less, and one whose closest small capacitor is more than 5 mm away. It looks at the connections, not at the path the current takes. What a circuit really needs is in its datasheet.

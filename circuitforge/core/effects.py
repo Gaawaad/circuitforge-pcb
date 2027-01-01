@@ -75,7 +75,7 @@ def _by_net(issues: Iterable[Issue]) -> dict[str, list[Issue]]:
 def _compare(old: list[Issue], new: list[Issue], skip: Collection[str]) -> Effect:
     was, now = ({i.key: i for i in issues if i.code not in skip} for issues in (old, new))
     solved = [i for k, i in was.items() if k not in now]
-    fresh = [i for k, i in now.items() if k not in was or _worse(i, was[k])]
+    fresh = [i for k, i in now.items() if k not in was or i.worse_than(was[k].measured)]
     # Islands of a zone are only numbered, and get other numbers when the filling changes.
     counts = Counter(i.objects for i in solved if i.code == "zone-island")
     for issue in [i for i in fresh if i.code == "zone-island"]:
@@ -84,7 +84,3 @@ def _compare(old: list[Issue], new: list[Issue], skip: Collection[str]) -> Effec
             fresh.remove(issue)
             solved.remove(next(i for i in solved if i.code == "zone-island" and i.objects == issue.objects))
     return Effect(solved, fresh)
-
-
-def _worse(now: Issue, then: Issue) -> bool:
-    return now.measured is not None and then.measured is not None and now.measured < then.measured
