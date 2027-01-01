@@ -174,7 +174,7 @@ def test_a_plane_leaves_room_for_other_vias_and_joins_its_own(b):
 
 def test_a_via_counts_its_way_to_an_inner_layer(b):
     thick = b.board.output.thickness
-    assert [depth(b.board, layer) for layer in b.board.layers] == [0, thick // 3, 2 * thick // 3, thick]
+    assert [depth(b.board, layer) for layer in b.board.layers] == [0, mm(0.21), thick - mm(0.21), thick]
 
 
 # -- routing -----------------------------------------------------------------------------------

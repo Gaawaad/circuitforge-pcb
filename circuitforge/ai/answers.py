@@ -30,6 +30,7 @@ ACTIONS = (
     "arrange_parts",
     "tidy_traces",
     "match_lengths",
+    "make_pair",
     "change_zone",
     "remove_zone",
     "add_trace",

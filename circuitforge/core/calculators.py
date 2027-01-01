@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from itertools import pairwise
 
+from .impedance import Surroundings, differential, single, width_for
 from .quantity import format_quantity as fmt
 from .quantity import parse_quantity
 
@@ -181,6 +182,32 @@ def _via(v: Values) -> list[Row]:
 
 
 # -- power ---------------------------------------------------------------------
+
+
+def _impedance(v: Values) -> list[Row]:
+    pair, inside = v["kind"] > 0, v["place"] > 0
+    gap = v["gap"] if pair else None
+    where = Surroundings(v["height"], v["er"], v["thickness"], second=v["height"] if inside else None)
+    if v["er"] < 1:
+        raise InputError("The dielectric constant is 1 for air and more for everything else")
+
+    def ohms(width: float) -> float:
+        return differential(width, gap, where) if gap else single(width, where)
+
+    now = ohms(v["width"])
+    rows = [Row("Impedance", f"{now:.1f} Ω", now, True)]
+    if gap:
+        half, alone = now / 2, single(v["width"], where)
+        rows += [
+            Row("Each trace to ground", f"{half:.1f} Ω, with the opposite signal on the other", half),
+            Row("One trace alone", f"{alone:.1f} Ω", alone),
+        ]
+    wanted = width_for(v["wanted"], gap, where, 0.02 * MM, 20 * MM)
+    if wanted is None:
+        rows.append(Row(f"Width for {v['wanted']:g} Ω", "none between 0.02 and 20 mm", warning=True))
+    else:
+        rows.append(Row(f"Width for {v['wanted']:g} Ω", f"{wanted / MM:.3g} mm ({wanted / MIL:.3g} mil)", wanted))
+    return rows
 
 
 def _power(v: Values) -> list[Row]:
@@ -413,6 +440,31 @@ CALCULATORS: tuple[Calculator, ...] = (
         (
             "Direct current. At high frequencies the current keeps to the surface and the drop is larger.",
             "Joints, connectors and vias add to it. The Vias calculator gives their share.",
+        ),
+    ),
+    Calculator(
+        "impedance",
+        "Impedance",
+        "The impedance of a trace, or of a differential pair, over a copper plane.",
+        (
+            Field("kind", "Traces", "", "1", choices=(("One trace", 0.0), ("Differential pair", 1.0))),
+            Field("place", "Place", "", "0", choices=(("On the surface", 0.0), ("Between two planes", 1.0))),
+            Field("wanted", "Wanted impedance", "Ω", "90", "USB 90, Ethernet, HDMI and LVDS 100, one trace usually 50"),
+            Field("width", "Trace width", "mm", "0.28"),
+            Field("gap", "Gap between the traces", "mm", "0.15", "Not used for one trace"),
+            Field("height", "Distance to the plane", "mm", "0.21", "The thickness of the material between them"),
+            Field("er", "Dielectric constant", "", "4.4", "About 4 to 4.6 for FR-4"),
+            Field("thickness", "Copper thickness", "um", "35"),
+        ),
+        _impedance,
+        "Impedance = √(L / C), from the electric field around the traces, which is worked out numerically (method of "
+        "moments with mirror images).",
+        (
+            "Within about 1 % of the exact result for the shape that is given. The real board differs more: the "
+            "thickness and the material vary, so manufacturers promise 10 % at best.",
+            "Solder mask is left out. It lowers the impedance of traces on the surface by a few per cent.",
+            "The plane reaches far to both sides without gaps. Other copper beside the traces is left out, and lowers "
+            "the impedance when it is closer than about the distance to the plane.",
         ),
     ),
     Calculator(

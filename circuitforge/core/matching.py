@@ -25,13 +25,17 @@ from .lengths import Spot, Stretch, group_nets, group_status, measure, trace_of
 from .model import Board, Changes, Layer, Net, Trace, new_id
 from .ops import OperationError
 from .pacing import breathe
-from .rules import LengthGroup
+from .rules import DiffPair, LengthGroup
 
 #: A wave as high as twice its corners gains this much for each unit of height; corners cost some length.
 _CORNER = 8 - 4 * math.sqrt(2)
 _FLAT = 2 * math.sqrt(2) - 2
 #: Rounding of slanted waves, when they are looked for.
 _NEAR = 20
+#: Problems that changing a length may cause for the moment.
+_LENGTHS = ("length-mismatch", "pair-skew")
+#: Waves that make up for the corners of a pair reach this far to the side.
+PAIR_WAVES = 1_500_000
 #: Waves are at most this many times as high as their lines are apart, unless that is not enough.
 USUAL = 3
 _CLOSE = 1_000  # a length that is this close is right
@@ -113,6 +117,29 @@ def match_net(board: Board, net_id: str) -> Matched:
     return Matched(_difference(board, work.board), {net.name: length - row.route.length})
 
 
+def match_pair(board: Board, pair: DiffPair) -> Matched:
+    """Make both traces of a differential pair equally long, with waves on the shorter one."""
+    before = measure(board, pair.nets)
+    if len(before) < 2:
+        raise OperationError(f"Both nets of {pair.name} have to be routed first")
+    lengths = [before[n].length for n in pair.nets]
+    if abs(lengths[0] - lengths[1]) <= pair.tolerance + 500:
+        raise OperationError(f"The traces of {pair.name} are equally long already")
+    work = _Work(board, LengthGroup(pair.id, pair.name, tolerance=pair.tolerance, height=PAIR_WAVES))
+    work.straighten(pair.nets)
+    routes = measure(work.board, pair.nets)
+    short, long = sorted(pair.nets, key=lambda n: routes[n].length)
+    net = work.board.objects[short]
+    assert isinstance(net, Net)
+    work.lengthen(net, routes[long].length)
+    routes = measure(work.board, pair.nets)
+    rest = routes[short].length - routes[long].length
+    if abs(rest) > pair.tolerance + 500:
+        raise OperationError(f"{net.name}: {_why(rest)}. There is no room for waves beside {pair.name}")
+    gains = {board.net_name(n): routes[n].length - before[n].length for n in pair.nets}
+    return Matched(_difference(board, work.board), {n: g for n, g in gains.items() if abs(g) > _CLOSE})
+
+
 def remove_waves(board: Board, nets: Collection[str]) -> Changes:
     """Changes that take the waves out of the traces of some nets again."""
     if not (changes := _straight(board, nets)):
@@ -120,7 +147,7 @@ def remove_waves(board: Board, nets: Collection[str]) -> Changes:
     copy = _with(board, changes)
     effect = compare_boards(check_board(board), check_board(copy))
     if effect.missing[1] > effect.missing[0] or any(
-        i.severity is Severity.ERROR and i.code != "length-mismatch" for i in effect.new
+        i.severity is Severity.ERROR and i.code not in _LENGTHS for i in effect.new
     ):
         raise OperationError("Something is in the way of the straight traces now, so the waves have to stay")
     return changes
@@ -241,7 +268,7 @@ class _Work:
         checked = check_board(copy)
         effect = compare_boards(self.now, checked)
         if effect.missing[1] > effect.missing[0] or any(
-            i.severity is not Severity.INFO and i.code != "length-mismatch" for i in effect.new
+            i.severity is not Severity.INFO and i.code not in _LENGTHS for i in effect.new
         ):
             return False
         self.board, self.now = copy, checked
@@ -496,4 +523,4 @@ def _is_wave(points: list[Point]) -> bool:
     )
 
 
-__all__ = ["Matched", "match_group", "match_net", "remove_waves"]
+__all__ = ["Matched", "match_group", "match_net", "match_pair", "remove_waves"]

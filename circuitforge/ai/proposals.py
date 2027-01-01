@@ -17,7 +17,7 @@ from ..core.autoroute import route_missing
 from ..core.checks import Issue, Severity
 from ..core.effects import Effect, check_board, compare_boards, compare_sheets
 from ..core.library import footprint_library
-from ..core.matching import match_group
+from ..core.matching import match_group, match_pair
 from ..core.model import Board, Changes, Component, IntegrityError, Layer, natural_key
 from ..core.ops import OperationError
 from ..core.repairs import Repair, repair, repair_all, route_nets, update_board
@@ -266,6 +266,13 @@ def _matched(change: Change, board: Board, wanted: Callable[[], bool]) -> Edit:
     groups, target = board.rules.length_groups, change.target.strip()
     if group := next((g for g in groups if g.name.casefold() == target.casefold()), None):
         found = match_group(board, group, wanted)
+        return Edit(found.changes, {}, found.text)
+    # "pair USB" is always the pair, and "USB" as well when no group has that name.
+    wanted_name = target.casefold()
+    if pair := next(
+        (p for p in board.rules.pairs if wanted_name in (f"pair {p.name}".casefold(), p.name.casefold())), None
+    ):
+        found = match_pair(board, pair)
         return Edit(found.changes, {}, found.text)
     if target.casefold() in EVERYTHING:
         if not groups:

@@ -217,6 +217,17 @@ Compare your footprint with the datasheet once more before you order a board.
 
 Projects of Proteus 8.6 and 8.13 were tested. Simulation models are not taken over.
 
+## Route a differential pair
+
+USB, Ethernet, HDMI and other fast signals use two nets that run side by side. Their impedance depends on the width of the traces, the gap between them and the distance to the copper plane below, so a board with 4 layers suits them best.
+
+1. Open the **Pairs** panel and press **Find**. It makes pairs of nets with names such as USB_D+ and USB_D-. **New** makes a pair of any two nets.
+2. Press **Edit**, choose the impedance, such as 90 Ω for USB, and press **Work out width**. The distances between the layers are under **Board > Copper layers**. Enter those of your board maker there.
+3. Press **D** and click a pad of the pair. Click to add corners, **V** changes the layer with two vias, and a click on a pad at the other end finishes both traces.
+4. The panel shows both lengths and the impedance. **Match** adds waves to the shorter trace.
+
+The plane needs to be a copper zone that covers the whole way. When the two nets arrive the wrong way round, turn a part, or swap the pins if the circuit allows it.
+
 ## Make a board with 4 layers
 
 1. Choose **Board > Copper layers**, pick **4 layers**, and give the inner ones names such as GND and 3V3.

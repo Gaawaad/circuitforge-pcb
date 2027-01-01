@@ -297,8 +297,7 @@ class _Room:
         self.layers, self.planes = _routable(board, net)
         for i, item in enumerate(conn.items):
             if conn.identity[i] != net:
-                other = board.net_limits(item.net).clearance if item.net else limits.clearance
-                self.things.append((item.shape, max(own, other or 0), item.layers))
+                self.things.append((item.shape, board.clearance_between(net, item.net), item.layers))
         for pad in board.all_pads():
             if pad.drill:
                 hole = Shape((pad.center,), pad.drill // 2)

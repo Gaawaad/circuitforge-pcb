@@ -31,6 +31,7 @@ from .geometry import (
 from .lengths import group_status
 from .model import SIDES, Board, Component, Cutout, Pad, PadKind, Trace, Via
 from .pacing import breathe
+from .pairs import IMPEDANCE_TOLERANCE, pair_status
 from .routing import TOLERANCE
 
 
@@ -69,7 +70,7 @@ def run_drc(board: Board, conn: Connectivity | None = None) -> CheckResult:
     """Check everything. ``conn`` must have been made with :func:`reach_for` if it is given."""
     conn = conn or analyse(board, reach_for(board))
     out = _Findings()
-    for check in (_shorts, _clearance, _connections, _lengths, _zones, _parts, _bodies):
+    for check in (_shorts, _clearance, _connections, _lengths, _pairs, _zones, _parts, _bodies):
         check(board, conn, out)
     _sizes(board, out)
     holes = list(_holes(board))
@@ -132,11 +133,14 @@ def _shorts(board: Board, conn: Connectivity, out: _Findings) -> None:
 def _clearance(board: Board, conn: Connectivity, out: _Findings) -> None:
     default = _board_clearance(board)
     wanted = {net.id: board.net_limits(net.id).clearance or 0 for net in board.nets}
+    partners = {frozenset(p.nets) for p in board.rules.pairs}
     for i, j, gap in conn.near:
         breathe()
         if gap <= 0 or conn.identity[i] == conn.identity[j]:
             continue
         need = max(wanted.get(conn.identity[i], default), wanted.get(conn.identity[j], default))
+        if need > default and frozenset((conn.identity[i], conn.identity[j])) in partners:
+            need = default  # they are close on purpose
         if gap >= need - TOLERANCE:
             continue
         a, b = conn.items[i], conn.items[j]
@@ -254,6 +258,44 @@ def _lengths(board: Board, conn: Connectivity, out: _Findings) -> None:
                 measured=round(row.route.length),
                 required=round(status.target) - group.tolerance if shorter else round(status.target) + group.tolerance,
             )
+
+
+def _pairs(board: Board, conn: Connectivity, out: _Findings) -> None:
+    for pair in board.rules.pairs:
+        status = pair_status(board, pair, conn)
+        a, b = status.routes
+        if not a or not b:
+            continue
+        traces = (*a.traces, *b.traces)
+        run = status.main
+        at = run.at if run else a.ends[0]
+        if not status.equal:
+            longer, shorter = (pair.positive, pair.negative) if a.length > b.length else (pair.negative, pair.positive)
+            out.add(
+                "pair-skew",
+                f"{board.net_name(longer)} is longer than {board.net_name(shorter)}, its partner in {pair.name}",
+                traces,
+                at,
+                pair.id,
+                measured=abs(a.length - b.length),
+                required=pair.tolerance,
+            )
+        if status.apart > pair.apart:
+            text = f"The traces of {pair.name} are apart for a part of their way"
+            out.add("pair-apart", text, traces, at, pair.id, measured=status.apart, required=pair.apart)
+        for run in status.runs if pair.impedance else ():
+            name = board.layer_name(run.layer)
+            key = (pair.id, run.layer.value)
+            wanted = f"{pair.impedance:g} Ω"
+            if run.impedance is None or run.bare > 0.1:
+                share = "no plane" if run.impedance is None else f"no plane under {run.bare:.0%}"
+                text = f"{pair.name} has no continuous copper plane under it on {name.lower()}"
+                out.add("pair-impedance", text, traces, run.at, *key, found=share, needed="a plane")
+            elif abs(status.off(run)) > IMPEDANCE_TOLERANCE:
+                text = (
+                    f"The impedance of {pair.name} on {name.lower()} is too {'high' if status.off(run) > 0 else 'low'}"
+                )
+                out.add("pair-impedance", text, traces, run.at, *key, found=f"{run.impedance:.0f} Ω", needed=wanted)
 
 
 def _zones(board: Board, conn: Connectivity, out: _Findings) -> None:

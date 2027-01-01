@@ -37,6 +37,8 @@ from .fit_dialog import FitBoardDialog
 from .fixing import ARRANGED, MATCHED, ROUTED, TIDIED
 from .layers_dialog import CopperLayersDialog
 from .lengths_panel import LengthsPanel, selected_nets
+from .pair_tool import PairTool
+from .pairs_panel import PairsPanel
 from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
 from .render import Renderer
 from .rules_dialog import DesignRulesDialog
@@ -71,6 +73,7 @@ if TYPE_CHECKING:
 TOOLS: dict[str, type[Tool]] = {
     "select": SelectTool,
     "route": RouteTool,
+    "pair": PairTool,
     "via": ViaTool,
     "connect": ConnectTool,
     "zone": ZoneTool,
@@ -106,6 +109,7 @@ class BoardWorkspace(Workspace):
         self.library = LibraryPanel(self.renderer)
         self.nets = NetsPanel(state)
         self.lengths = LengthsPanel(state)
+        self.pairs = PairsPanel(state)
         self.properties = PropertiesPanel(state)
         self.layers = LayersPanel(state, colors)
         self.messages = DrcPanel(state, colors)
@@ -118,6 +122,9 @@ class BoardWorkspace(Workspace):
         self.explorer.showRequested.connect(self._show_from_explorer)
         self.lengths.showRequested.connect(self._show_from_explorer)
         self.lengths.matchRequested.connect(self.match_lengths)
+        self.pairs.showRequested.connect(self._show_from_explorer)
+        self.pairs.matchRequested.connect(self.match_pair)
+        self.pairs.routeRequested.connect(self.route_pair)
         self.messages.showRequested.connect(self.show_issue)
         self.messages.acceptRequested.connect(self.accept_issue)
         self.messages.restoreRequested.connect(
@@ -145,6 +152,7 @@ class BoardWorkspace(Workspace):
             ("select", "&Select and move", "S", "Select and move objects"),
             ("connect", "&Connect pads", "C", "Put two pads on the same net"),
             ("route", "&Route trace", "X", "Draw copper traces"),
+            ("pair", "Route &pair", "D", "Draw both traces of a differential pair together"),
             ("via", "Place &via", "V", "Place a via, or change layer while routing"),
             ("zone", "Copper &zone", "N", "Draw an area that is filled with copper, such as a ground plane"),
             ("outline_rect", "&Rectangular board", "B", "Draw a rectangular board edge"),
@@ -610,6 +618,37 @@ class BoardWorkspace(Workspace):
         self.canvas.tool.cancel()
         self.window.fixer.ask("match_lengths", group or "all", MATCHED, "Matching the lengths…")
 
+    def match_pair(self, name: str) -> None:
+        self.canvas.tool.cancel()
+        self.window.fixer.ask("match_lengths", f"pair {name}", MATCHED, "Making the pair equally long…")
+
+    def route_pair(self, key: str) -> None:
+        """Show the pads of a pair and take the tool that routes it."""
+        if pair := self.state.board.rules.pair(key):
+            pads = {p.component_id for p in self.state.board.all_pads() if p.net in pair.nets}
+            self.canvas.show_objects(tuple(pads))
+        self.use_tool("pair")
+
+    def show_pairs(self) -> None:
+        self.window.docks["pairs"].show()
+        self.window.docks["pairs"].raise_()
+
+    def _pair_menu(self, menu: QMenu) -> None:
+        nets, board = selected_nets(self.state), self.state.board
+        known = next((p for n in nets if (p := board.rules.pair_of(n))), None)
+        if known:
+            menu.addAction(f"Differential pair {known.name}…", lambda: self._edit_pair(known.id))
+        elif len(nets) == 2:
+            menu.addAction("Make a differential pair…", lambda: self._edit_pair(None, nets))
+
+    def _edit_pair(self, key: str | None, nets: list[str] | None = None) -> None:
+        self.show_pairs()
+        if key:
+            self.pairs.select(key)
+            self.pairs.edit_pair()
+        else:
+            self.pairs.new_pair(nets)
+
     def show_lengths(self) -> None:
         self.window.docks["lengths"].show()
         self.window.docks["lengths"].raise_()
@@ -641,7 +680,7 @@ class BoardWorkspace(Workspace):
         if layer is self.state.active_layer:
             self.refresh()
             return
-        if isinstance(self.canvas.tool, RouteTool) and self.canvas.tool.busy:
+        if isinstance(self.canvas.tool, (RouteTool, PairTool)) and self.canvas.tool.busy:
             self.canvas.tool.add_via(layer)
             self.canvas.update()
             self.refresh()
@@ -657,7 +696,9 @@ class BoardWorkspace(Workspace):
         self.canvas.tool.cancel()
         dialog = CopperLayersDialog(self.state, self.window)
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.state.run("Change copper layers", lambda: ops.set_layers(self.state.board, dialog.layers()))
+            self.state.run(
+                "Change copper layers", lambda: ops.set_layers(self.state.board, dialog.layers(), dialog.gaps())
+            )
 
     def place_footprint(self, footprint: FootprintDef) -> None:
         self.canvas.set_tool(PlaceTool(self.canvas, footprint))
@@ -811,11 +852,12 @@ class BoardWorkspace(Workspace):
                 menu.addAction(self.window.actions_["highlight"])
                 menu.addAction(self.window.actions_["select_net"])
                 self._length_menu(menu)
+                self._pair_menu(menu)
             if len(state.selection) == 1 and state.selected(Component):
                 menu.addSeparator()
                 menu.addAction("Edit footprint…", self.window.own_parts.edit_selected)
         else:
-            for key_ in ("tool_route", "tool_connect", "tool_via", "place", "fit"):
+            for key_ in ("tool_route", "tool_pair", "tool_connect", "tool_via", "place", "fit"):
                 menu.addAction(self.window.actions_[key_])
         menu.addSeparator()
         menu.addMenu(self.filter_menu)

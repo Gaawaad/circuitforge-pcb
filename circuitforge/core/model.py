@@ -27,6 +27,10 @@ from .rules import INHERIT, RULES_ID, DesignRules, NetLimits
 INFO_ID = "info"
 STACK_ID = "layers"
 OUTLINE_ID = "outline"
+#: Dielectric constant of usual board material (FR-4).
+FR4 = 4.4
+#: Usual distance from an outer layer to the next one on boards with inner layers.
+OUTER_GAP = 210_000
 #: Line width of footprint silkscreen.
 SILK_WIDTH = 150_000
 #: Height of the reference on the silkscreen, and its distance from the part.
@@ -194,12 +198,22 @@ class BoardInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class Gap:
+    """The material between two neighbouring copper layers."""
+
+    height: int
+    er: float = FR4
+
+
+@dataclass(frozen=True, slots=True)
 class LayerStack:
     """The copper layers of a board."""
 
     #: Names of the inner layers from top to bottom, such as "GND". A name may be empty.
     inner: tuple[str, ...] = ()
     id: str = STACK_ID
+    #: What is between the layers from top to bottom, or nothing when it is not known: see :attr:`Board.gaps`.
+    gaps: tuple[Gap, ...] = ()
 
     @property
     def layers(self) -> tuple[Layer, ...]:
@@ -545,6 +559,18 @@ class Board(ObjectStore):
         """The same as a set: where vias and plated holes have copper."""
         return frozenset(self.stack.layers)
 
+    @property
+    def gaps(self) -> tuple[Gap, ...]:
+        """What is between the copper layers. Without own values, what is usual for this thickness."""
+        return self.stack.gaps or usual_gaps(self.output.thickness, len(self.layers))
+
+    def clearance_between(self, a: str | None, b: str | None) -> int:
+        """Smallest distance between the copper of two nets. The larger of their limits counts, except between
+        the nets of a differential pair, which are close on purpose: there, only the limit of the board does."""
+        if a and b and (pair := self.rules.pair_of(a)) and pair.other(a) == b:
+            return self.rules.limits.clearance
+        return max(self.net_limits(a).clearance or 0, self.net_limits(b).clearance or 0)
+
     def layer_name(self, layer: Layer) -> str:
         """For example "Inner copper 1 (GND)"."""
         inner = self.stack.inner
@@ -706,6 +732,8 @@ class Board(ObjectStore):
         for obj in self.objects.values() if STACK_ID in changes else changes.values():
             if isinstance(obj, (Trace, Zone)) and obj.layer not in copper:
                 raise IntegrityError(f"The board does not have the layer {obj.layer.label.lower()}")
+            if isinstance(obj, LayerStack) and obj.gaps and len(obj.gaps) != len(copper) - 1:
+                raise IntegrityError("There has to be one distance between every two copper layers")
             if isinstance(obj, Component) and obj.side not in SIDES:
                 raise IntegrityError(f"{obj.ref} is inside the board")
         removed = {key for key in changes if key not in self.objects}
@@ -728,6 +756,16 @@ class Board(ObjectStore):
             groups = {g.id for g in self.rules.length_groups}
             if any(n.length_group is not None and n.length_group not in groups for n in self.nets):
                 raise IntegrityError("A net belongs to a length group that does not exist")
+
+
+def usual_gaps(thickness: int, layers: int) -> tuple[Gap, ...]:
+    """Outer layers are close to their neighbours, and the rest of the thickness is shared out inside."""
+    count = layers - 1
+    if count < 3:
+        return (Gap(thickness // count),) * count
+    outer = min(OUTER_GAP, thickness // count)
+    inside = Gap((thickness - 2 * outer) // (count - 2))
+    return (Gap(outer), *(inside,) * (count - 2), Gap(outer))
 
 
 def net_refs(obj: BoardObject) -> list[str]:

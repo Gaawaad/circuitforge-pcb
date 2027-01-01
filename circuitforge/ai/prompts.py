@@ -103,7 +103,11 @@ puts decoupling capacitors next to supply pins and draws the traces again. Prefe
   - tidy_traces: target is a net, or "all". The program draws existing traces again where that makes them shorter \
 or replaces odd angles and sharp corners by 45° ones.
   - match_lengths: target is a length group, or nets such as "D0, D1, D2" to put in a new group, with value as its \
-name. The program adds waves to the shorter traces until all are equally long. Only for signals that need it.
+name. The program adds waves to the shorter traces until all are equally long. Only for signals that need it. \
+"pair NAME" does it for a differential pair.
+  - make_pair: target is the positive and negative net of a differential pair, such as "USB_D+, USB_D-", or the \
+name of a pair to change. value may be its name. settings impedance in ohms, gap, width, layer, such as \
+["impedance=90"]. Without a width, the program works it out. The user routes it with Route pair.
 """
 REMEMBER = """\
 - remember: when the user corrects you or states a preference that also holds for other tasks, that rule as one short \

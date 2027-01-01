@@ -59,6 +59,28 @@ RULES = {
             "waves to the shorter traces, or allow a larger difference for the group.",
         ),
         Rule(
+            "pair-skew",
+            "One trace of a pair is longer",
+            W,
+            "Both halves of a differential signal have to arrive together, or part of it turns into noise. Use Match "
+            "in the Pairs panel, which adds small waves to the shorter trace, or allow a larger difference.",
+        ),
+        Rule(
+            "pair-apart",
+            "Traces of a pair are not side by side",
+            W,
+            "Away from each other, the traces pick up noise and have another impedance. Draw them together with "
+            "Route pair, or allow a longer way apart for this pair.",
+        ),
+        Rule(
+            "pair-impedance",
+            "Pair does not have its impedance",
+            W,
+            "A wrong impedance reflects part of the signal. It depends on the width of the traces, the gap between "
+            "them and the copper plane below. Put a ground zone on the next layer, without interruptions along the "
+            "pair, and use the width that the pair's settings work out for this layer.",
+        ),
+        Rule(
             "trace-width",
             "Trace is too narrow",
             E,

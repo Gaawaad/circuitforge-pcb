@@ -387,6 +387,20 @@ class _View:
         groups = {g.name: [n.name for n in self.board.nets if n.length_group == g.id] for g in rules.length_groups}
         if groups := {name: members for name, members in groups.items() if nets.intersection(members)}:
             found["length_groups"] = groups
+        names = {p.name: [self.board.net_name(n) for n in p.nets] for p in rules.pairs}
+        pairs = [p for p in rules.pairs if nets.intersection(names[p.name])]
+        if pairs:
+            found["differential_pairs"] = [
+                {
+                    "name": p.name,
+                    "positive": names[p.name][0],
+                    "negative": names[p.name][1],
+                    "width": _mm(p.width),
+                    "gap": _mm(p.gap),
+                    **({"impedance": p.impedance} if p.impedance else {}),
+                }
+                for p in pairs
+            ]
         return found
 
     @staticmethod

@@ -10,12 +10,14 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from typing import Any
 
 from ..core import ops, rule_ops, sheet_ops
 from ..core.corners import is_sharp
 from ..core.edge import circle
 from ..core.fitting import fit_board, fit_changes
 from ..core.geometry import Point, bbox_of, dist, point_in_polygon, segment_distance
+from ..core.impedance import differential, width_for
 from ..core.library import footprint_library
 from ..core.model import (
     Board,
@@ -34,6 +36,7 @@ from ..core.model import (
 )
 from ..core.netlist import build_netlist
 from ..core.ops import OperationError
+from ..core.pairs import expected, likely_pairs
 from ..core.routing import CornerMode, ObstacleMap, corner_path, path_shapes
 from ..core.rules import LIMIT_LABELS, NET_LIMITS, NetClass
 from ..core.schematic import Schematic
@@ -722,6 +725,50 @@ def _rules(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Ed
     return Edit(changes, {}, text)
 
 
+def _pair(change: Change, board: Board, _sheet: Schematic, _follow: bool) -> Edit:
+    settings, target = _keys(_settings(change)), change.target.strip()
+    allowed = ("impedance", "gap", "width", "layer", "tolerance", "apart")
+    if extra := [k for k in settings if k not in allowed]:
+        raise _unknown(extra[0], allowed)
+    copy, name = Board(dict(board.objects)), (change.value or "").strip()
+    pair = next((p for p in board.rules.pairs if p.name.casefold() == target.casefold()), None)
+    if pair is None:
+        nets = [need_net(board, n) for n in target.replace(",", " ").split()]
+        if len(nets) != 2:
+            raise OperationError("A differential pair needs its positive and its negative net")
+        pair = next((p for p in board.rules.pairs if set(p.nets) == set(nets)), None)
+    if pair is None:
+        guess = next((found for found, *both in likely_pairs(board) if set(both) == set(nets)), "")
+        key, changes = rule_ops.add_pair(board, nets[0], nets[1], name or guess)
+        copy.apply(changes)
+        pair = copy.rules.pair(key)
+        assert pair
+    elif name:
+        pair = replace(pair, name=name)
+    values: dict[str, Any] = {k: _length(settings[k]) for k in ("gap", "width", "tolerance", "apart") if k in settings}
+    layer = layer_in(settings.get("layer", "top"), board)
+    if layer is None:
+        raise OperationError(f"The board has no layer {settings['layer']}")
+    if "impedance" in settings:
+        try:
+            values["impedance"] = float(re.sub(r"(?i)\s*(ω|ohms?)\s*$", "", settings["impedance"]))
+        except ValueError as exc:
+            raise OperationError("The impedance has to be a number such as 90") from exc
+    pair = replace(pair, **values)
+    where, _ = expected(board, layer)
+    if "width" not in values and pair.impedance:
+        least = board.rules.limits.trace_width
+        exact = width_for(pair.impedance, pair.gap, where, least, max(5_000_000, 2 * least))
+        if exact is None:
+            raise OperationError(f"No usual width gives {pair.impedance:g} Ω with a gap of {pair.gap / 1e6:g} mm")
+        pair = replace(pair, width=max(least, int(round(exact, -4))))
+    changes = rule_ops.change_pair(copy, pair)
+    text = f"Differential pair {pair.name}: {board.net_name(pair.positive)} and {board.net_name(pair.negative)}, "
+    text += f"{pair.width / 1e6:g} mm wide with a gap of {pair.gap / 1e6:g} mm"
+    ohms = differential(pair.width, pair.gap, where)
+    return Edit(changes, {}, f"{text}, about {ohms:.0f} Ω on the {layer_text(layer, board)}")
+
+
 def _accept(change: Change, board: Board, sheet: Schematic, _follow: bool) -> Edit:
     issue = change.issue
     if issue is None:
@@ -811,6 +858,7 @@ EDITS: dict[str, Work] = {
     "rename_net": _rename_net,
     "remove_net": _remove_net,
     "set_rules": _rules,
+    "make_pair": _pair,
     "accept_problem": _accept,
     "set_properties": _properties,
     "set_project_info": _info,

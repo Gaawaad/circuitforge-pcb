@@ -337,6 +337,7 @@ class MainWindow(QMainWindow):
             ("explorer", "Project", left),
             ("nets", "Nets", left),
             ("lengths", "Lengths", left),
+            ("pairs", "Pairs", left),
             ("library", "Library", left),
             ("properties", "Properties", right),
             ("layers", "Layers", right),
@@ -346,7 +347,7 @@ class MainWindow(QMainWindow):
         ):
             dock = QDockWidget(title, self)
             dock.setObjectName(f"dock_{key}")
-            if key in ("nets", "lengths", "layers"):  # only of use for the PCB
+            if key in ("nets", "lengths", "pairs", "layers"):  # only of use for the PCB
                 dock.setWidget(Shrinkable(getattr(self.pcb, key), _LEAST_HEIGHT))
                 self.pcb.bars.append(dock)
             elif key == "simulation":
@@ -364,6 +365,7 @@ class MainWindow(QMainWindow):
             self.docks[key] = dock
         self.tabifyDockWidget(self.docks["explorer"], self.docks["nets"])
         self.tabifyDockWidget(self.docks["nets"], self.docks["lengths"])
+        self.tabifyDockWidget(self.docks["lengths"], self.docks["pairs"])
         # The assistant has the full height of a column of its own, opened when it is wanted.
         self.splitDockWidget(self.docks["properties"], self.docks["assistant"], Qt.Orientation.Horizontal)
         self.splitDockWidget(self.docks["properties"], self.docks["layers"], Qt.Orientation.Vertical)

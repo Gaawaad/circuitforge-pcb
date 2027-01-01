@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.6.0
+
+Differential pairs, for fast signals such as USB, Ethernet and HDMI.
+
+- **Pairs panel.** **Find** makes pairs of nets whose names belong together, such as USB_D+ and USB_D-. You can also right-click two selected traces and choose **Make a differential pair**
+- **Width from impedance.** Choose 90 Ω for USB or 100 Ω for Ethernet, and **Work out width** finds the trace width for the layers of your board
+- **Route pair** (**D**) draws both traces together, with the same gap around corners and through vias. Start on a pad of one net and click a pad at the other end
+- The panel shows how long both traces are and the impedance that they reach. **Match** adds waves to the shorter one
+- Three new design rules report a pair whose traces differ in length, run apart for too long, or miss the impedance. **Fix** can repair the length
+- **Board > Copper layers** has the distance to the next layer and its dielectric constant. **Usual distances** fills in common values. Ask your board maker for the ones they use
+- A new calculator, **Impedance**, for a trace or a pair over a plane or between two
+- The assistant can make pairs and set their impedance
+- On boards with 4 and more layers, the length through a via now uses these distances instead of equal ones, so the lengths of some groups change a little
+
+Projects saved with this version cannot be opened with older ones.
+
 ## 3.5.0
 
 Thousands of parts to search, each with its symbol, footprint and 3D model.

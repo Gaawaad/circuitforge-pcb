@@ -102,6 +102,38 @@ class LengthGroup:
 
 
 @dataclass(frozen=True, slots=True)
+class DiffPair:
+    """Two nets that carry one signal and its opposite, and run side by side."""
+
+    id: str
+    name: str
+    #: Ids of its nets. One of them can be gone from the board, and the pair then waits for another one.
+    positive: str
+    negative: str
+    width: int = mm(0.2)
+    #: Free space between the two traces.
+    gap: int = mm(0.2)
+    #: The impedance between them that is wanted, in ohms.
+    impedance: float | None = None
+    #: How much longer one of them may be.
+    tolerance: int = mm(0.15)
+    #: How much of the way they may be apart, for the ends at the pads.
+    apart: int = mm(10)
+
+    @property
+    def nets(self) -> tuple[str, str]:
+        return self.positive, self.negative
+
+    @property
+    def spacing(self) -> int:
+        """From the middle of one trace to the middle of the other."""
+        return self.width + self.gap
+
+    def other(self, net: str) -> str:
+        return self.negative if net == self.positive else self.positive
+
+
+@dataclass(frozen=True, slots=True)
 class DesignRules:
     limits: Limits = Limits()
     #: Key of the preset the limits were taken from; they may have been edited since.
@@ -112,6 +144,13 @@ class DesignRules:
     accepted: tuple[AcceptedIssue, ...] = ()
     id: str = RULES_ID
     length_groups: tuple[LengthGroup, ...] = ()
+    pairs: tuple[DiffPair, ...] = ()
+
+    def pair(self, key: str | None) -> DiffPair | None:
+        return next((p for p in self.pairs if p.id == key), None)
+
+    def pair_of(self, net: str | None) -> DiffPair | None:
+        return next((p for p in self.pairs if net in p.nets), None)
 
     def length_group(self, key: str | None) -> LengthGroup | None:
         return next((g for g in self.length_groups if g.id == key), None)
