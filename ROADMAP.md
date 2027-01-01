@@ -187,6 +187,7 @@ Acceptance: a user can open an Altium project and get the same connections and t
 | Damaged files do no harm | Done | `test_damaged_files_never_do_more_than_fail_politely` |
 | Edits asked for in the chat, with a preview, also without an AI service | Done | `test_an_order_is_carried_out_without_a_service`, `test_an_order_to_the_model_opens_the_preview`; with simulated answers, not with real models |
 | Selecting by kind of object and board side, also within what is selected | Done | `test_select_all_takes_what_the_filter_allows`, `test_a_selection_is_narrowed_and_can_be_changed_again`, `test_a_selection_box_and_clicks_obey_the_filter` |
+| Board edges and cut-outs selected with one click | Done with 3.6.1 | `test_the_button_selects_the_board_edges`, `test_select_all_takes_the_board_edge_only_by_itself` |
 | Quick choices of what to select: all, none, the rest, similar objects, one kind, one layer | Done with 3.3.1 | `test_all_off_then_only_what_is_wanted`, `test_ctrl_click_chooses_one_kind_or_side_and_all_again`, `test_unselect_all_and_invert`, `test_similar_objects`, `test_one_layer_of_a_board_with_many` |
 | Boards of CircuitMaker and CircuitStudio | Open, no files to test with | |
 | Inner layers | Done in 3.1 | `test_altium_layers_come_in_the_order_of_the_board` |

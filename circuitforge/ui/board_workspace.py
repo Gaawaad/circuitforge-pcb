@@ -26,7 +26,6 @@ from ..core.document import Document
 from ..core.geometry import Point
 from ..core.model import (
     OUTLINE_ID,
-    BoardInfo,
     Component,
     Cutout,
     FootprintDef,
@@ -42,7 +41,6 @@ from ..core.model import SIDES as OUTER
 from ..core.project import write_atomic
 from ..core.report import to_csv, to_html
 from ..core.routing import CornerMode
-from ..core.rules import DesignRules
 from ..core.units import Unit
 from .base_canvas import ToolEvent
 from .canvas import BoardCanvas
@@ -206,6 +204,14 @@ class BoardWorkspace(Workspace):
                 "Select si&milar",
                 self.select_similar,
                 tip="Add parts of the same value and footprint, traces of the same width and layer, vias of the same size",
+            )
+        )
+        board.addAction(
+            add(
+                "select_edges",
+                "Select board &edges",
+                self.select_edges,
+                tip="Select the edge of the board and all cut-outs, whatever the filter says",
             )
         )
         board.addSeparator()
@@ -410,9 +416,14 @@ class BoardWorkspace(Workspace):
         self.filter_layer.picked.connect(lambda layer: state.set_filter(state.filter.on_layer(layer)))
         self._filter_layer_action = chooser.addWidget(self.filter_layer)
         chooser.addSeparator()
-        for key, short in (("invert", "Invert"), ("select_similar", "Similar"), ("select_net", "Whole net")):
+        for key, short in (
+            ("select_edges", "Board edges"),
+            ("invert", "Invert"),
+            ("select_similar", "Similar"),
+            ("select_net", "Whole net"),
+        ):
             self.window.actions_[key].setIconText(short)  # the bar has to fit on a small screen
-        for key in ("select_all", "select_none", "invert", "select_similar", "select_net"):
+        for key in ("select_all", "select_none", "select_edges", "invert", "select_similar", "select_net"):
             chooser.addAction(self.window.actions_[key])
         self.window.addToolBar(Qt.ToolBarArea.BottomToolBarArea, chooser)  # below the board, as wide as it needs
         self.window.addToolBarBreak()
@@ -856,10 +867,12 @@ class BoardWorkspace(Workspace):
 
     def select_all(self) -> None:
         if not self.tool_takes("select_all"):
-            self.state.pick(
-                k
-                for k, o in self.state.board.objects.items()
-                if not isinstance(o, (BoardInfo, DesignRules)) and k != "outline"
+            self.state.select_all()
+
+    def select_edges(self) -> None:
+        if not self.state.select_edges():
+            self.window.show_message(
+                "This board has no edge yet. Draw one with B, or use Board > Board edge and cut-outs", True
             )
 
     def invert_selection(self) -> None:

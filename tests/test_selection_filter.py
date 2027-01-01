@@ -12,7 +12,8 @@ from PySide6.QtWidgets import QToolBar
 from test_ui import SHIFT, app, ui  # noqa: F401
 
 from circuitforge.core import ops
-from circuitforge.core.model import SIDES, STACK_ID, Component, Layer, LayerStack, Trace, Via, Zone
+from circuitforge.core.model import SIDES, STACK_ID, Component, Cutout, Layer, LayerStack, Trace, Via, Zone
+from circuitforge.core.units import mm
 from circuitforge.ui.selection_filter import EVERYTHING, KINDS, NOTHING, PRESETS, SelectionFilter
 
 
@@ -169,7 +170,7 @@ def test_the_filter_rests_in_the_schematic(pcb):
 def test_names():
     assert [f.name for f in PRESETS.values()] == list(PRESETS)
     assert EVERYTHING.switched("vias", False).switched("bottom", False).name == (
-        "Components, Traces, Zones, Texts, Outline (top and inner)"
+        "Components, Traces, Zones, Texts, Edges (top and inner)"
     )
     assert SelectionFilter(*[False] * 8).name == "Nothing"
 
@@ -272,3 +273,46 @@ def test_one_layer_of_a_board_with_many(pcb):
     pcb.key(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
     pcb.key(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
     assert pcb.state.filter == EVERYTHING and not bar._filter_layer_action.isVisible()
+
+
+def add_cutout(ui):  # noqa: F811
+    edge = ui.board.outline
+    x, y = edge.corners[0]
+    step = mm(2)
+    hole = Cutout("hole", ((x + step, y + step), (x + 2 * step, y + step), (x + 2 * step, y + 2 * step)))
+    assert ui.state.run("Cut-out", {hole.id: hole})
+    ui.settle()
+    return {edge.id, hole.id}
+
+
+def test_the_button_selects_the_board_edges(pcb):
+    edges = add_cutout(pcb)
+    press(pcb, "select_edges")
+    assert pcb.state.selection == edges
+    choose(pcb, "Traces only")  # the filter still narrows what is selected
+    assert not pcb.state.selection
+    press(pcb, "select_edges")  # but it does not keep the button from working
+    assert pcb.state.selection == edges
+    pcb.state.run("No edges", dict.fromkeys(edges))
+    pcb.settle()
+    press(pcb, "select_edges")
+    assert not pcb.state.selection and "no edge yet" in pcb.w.hint.text()
+
+
+def test_select_all_takes_the_board_edge_only_by_itself(pcb):
+    edges = add_cutout(pcb)
+    press(pcb, "select_all")
+    most = set(pcb.state.selection)
+    assert most & edges == {"hole"}
+    choose(pcb, "Board edges only")
+    assert pcb.state.selection == edges
+    choose(pcb, "Everything")
+    assert pcb.state.selection == most
+    press(pcb, "select_none")
+    choose(pcb, "Board edges only")
+    press(pcb, "select_all")
+    assert pcb.state.selection == edges
+    press(pcb, "invert")
+    assert not pcb.state.selection
+    press(pcb, "invert")
+    assert pcb.state.selection == edges
