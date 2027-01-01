@@ -40,6 +40,7 @@ from .lengths_panel import LengthsPanel, selected_nets
 from .pair_tool import PairTool
 from .pairs_panel import PairsPanel
 from .panels import DrcPanel, ExplorerPanel, LayersPanel, LibraryPanel, NetsPanel, PropertiesPanel
+from .placements_dialog import Choices, PlacementsDialog
 from .render import Renderer
 from .rules_dialog import DesignRulesDialog
 from .selection_filter import EVERYTHING, INNER_ONLY, KINDS, NOTHING, PRESETS, SIDES
@@ -64,7 +65,7 @@ from .tools import (
     insert_corner,
     zone_net,
 )
-from .widgets import ChoiceCombo, ask_new_net, value_combo
+from .widgets import ChoiceCombo, ask_new_net, plural, value_combo
 from .workspace import Workspace
 
 if TYPE_CHECKING:
@@ -113,6 +114,7 @@ class BoardWorkspace(Workspace):
         self.properties = PropertiesPanel(state)
         self.layers = LayersPanel(state, colors)
         self.messages = DrcPanel(state, colors)
+        self.port_choices: Choices = {}  # what the user said about connectors, for the next suggestions
         self.canvas.toolChanged.connect(self._tool_changed)
         self.canvas.menuRequested.connect(self.context_menu)
         self.library.placeRequested.connect(self.place_footprint)
@@ -206,12 +208,20 @@ class BoardWorkspace(Workspace):
         board.addSeparator()
         board.addAction(
             add(
+                "placements",
+                "Recommend &placements…",
+                self.recommend_placements,
+                None,
+                "arrange",
+                "Compare several ways to place the connectors and all other parts",
+            )
+        )
+        board.addAction(
+            add(
                 "arrange",
                 "&Arrange parts…",
                 self.arrange,
-                None,
-                "arrange",
-                "Suggest places for the selected parts, or for all",
+                tip="Suggest places for the selected parts, or for all. Connectors stay where they are",
             )
         )
         board.addAction(
@@ -340,7 +350,7 @@ class BoardWorkspace(Workspace):
             elif key not in EDGE_TOOLS:
                 tools.addAction(self.window.actions_[f"tool_{key}"])
         tools.addSeparator()
-        for key in ("arrange", "route_missing", "match_lengths"):
+        for key in ("placements", "route_missing", "match_lengths"):
             tools.addAction(self.window.actions_[key])
         tools.addSeparator()
         for key in ("drc", "drc_rules", "update_pcb"):
@@ -593,6 +603,29 @@ class BoardWorkspace(Workspace):
         target = ", ".join(refs) if len(refs) > 1 else "all"
         self.canvas.tool.cancel()
         self.window.fixer.ask("arrange_parts", target, ARRANGED, "Looking for a good arrangement…")
+
+    def recommend_placements(self) -> None:
+        """Show several placements of the whole board, and use the one that the user picks."""
+        self.canvas.tool.cancel()
+        board = self.state.board
+        if board.outline is None or not any(c.pad_nets for c in board.components):
+            self.window.show_message(
+                "Draw the board edge first. The parts are placed inside it."
+                if board.outline is None
+                else "There are no parts with connections to place yet.",
+                True,
+            )
+            return
+        dialog = PlacementsDialog(self.state, self.window.colors, self.port_choices, self.window)
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        chosen = dialog.chosen
+        dialog.deleteLater()
+        if accepted and chosen and self.state.run("Place parts", chosen.changes):
+            self.state.check_now()
+            self.canvas.zoom_fit()
+            self.window.show_message(
+                f"{plural(len(chosen.moved), 'part')} placed: {chosen.name}. Ctrl+Z takes it back.", False
+            )
 
     def route_missing(self) -> None:
         self.canvas.tool.cancel()

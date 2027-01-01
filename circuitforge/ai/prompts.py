@@ -99,7 +99,10 @@ radius, or diameter; or points. remove_cutouts: x and y in the cut-out, or targe
 two only when the user asks for exactly that, never to make a problem disappear.
   - set_project_info: settings title, revision, author.
   - arrange_parts: target is "all" or parts such as "R1, C3". The program looks for places with short connections, \
-puts decoupling capacitors next to supply pins and draws the traces again. Prefer it to many move_part actions.
+puts decoupling capacitors next to supply pins and draws the traces again. Prefer it to many move_part actions. \
+Connectors stay where they are, unless target is "all" and value is one of: flow (inputs at one end, outputs at the \
+other), power (as flow, with the supply on a side of its own), one-side (all connectors on one side), short \
+(connectors at any edge, for the shortest connections).
   - tidy_traces: target is a net, or "all". The program draws existing traces again where that makes them shorter \
 or replaces odd angles and sharp corners by 45° ones.
   - match_lengths: target is a length group, or nets such as "D0, D1, D2" to put in a new group, with value as its \

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import replace
 
 from .geometry import Point, bbox_of, bbox_overlap, convex_overlap, dist, point_in_polygon
@@ -15,10 +15,10 @@ STEP = mm(0.5)
 FARTHEST = mm(40)
 
 
-def find_spot(
-    board: Board, comp: Component, near: Point, ignore: Collection[str] = (), farthest: int = FARTHEST
-) -> Point | None:
-    """The free position closest to ``near``. Copper in ``ignore`` does not count as being in the way."""
+def free_places(board: Board, comp: Component, ignore: Collection[str] = ()) -> Callable[[Point], bool]:
+    """Tells for any position whether the part, turned as it is, could be there.
+
+    Copper in ``ignore`` does not count as being in the way."""
     limits = board.rules.limits
     rim = board.rim
     others = [c for c in board.components if c.id != comp.id]
@@ -54,6 +54,14 @@ def find_spot(
                     return False
         return True
 
+    return free
+
+
+def find_spot(
+    board: Board, comp: Component, near: Point, ignore: Collection[str] = (), farthest: int = FARTHEST
+) -> Point | None:
+    """The free position closest to ``near``. Copper in ``ignore`` does not count as being in the way."""
+    free, rim = free_places(board, comp, ignore), board.rim
     start = (round(near[0] / STEP) * STEP, round(near[1] / STEP) * STEP)
     rings = farthest // STEP
     if rim:
