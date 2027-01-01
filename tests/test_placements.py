@@ -221,7 +221,7 @@ def test_what_cannot_be_placed_is_said():
         compare_placements(Board({k: o for k, o in board.objects.items() if k != "outline"}), sheet)
     with pytest.raises(OperationError, match="no parts"):
         compare_placements(Board({k: o for k, o in board.objects.items() if k == "outline"}))
-    with pytest.raises(OperationError, match="no room|do not fit"):
+    with pytest.raises(OperationError, match=r"no room|do not fit|more room"):
         compare_placements(beside(board, ops.rectangle((0, 0), (mm(14), mm(12)))), sheet)
     with pytest.raises(OperationError, match="Stopped"):
         compare_placements(board, sheet, wanted=lambda: False)

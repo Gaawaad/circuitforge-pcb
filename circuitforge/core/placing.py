@@ -6,7 +6,7 @@ import math
 from collections.abc import Callable, Collection
 from dataclasses import replace
 
-from .geometry import Point, bbox_of, bbox_overlap, convex_overlap, dist, point_in_polygon
+from .geometry import BoxIndex, Point, bbox_of, convex_overlap, dist, point_in_polygon
 from .geometry import Shape as _Shape
 from .model import Board, Component, PadKind, place_pads
 from .units import mm
@@ -28,6 +28,8 @@ def free_places(board: Board, comp: Component, ignore: Collection[str] = ()) -> 
     copper += [(v.shape(), frozenset(type(comp.side)), v.net, None) for v in board.vias if v.id not in ignore]
     things = [(s.bbox, s, layers, net, kind) for s, layers, net, kind in [*pads, *copper]]
     gap = limits.clearance
+    # On a large board only what is near a place is looked at.
+    near_yards, near_things = BoxIndex(b for b, _ in yards), BoxIndex(t[0] for t in things)
     origin = replace(comp, position=(0, 0))
     own_pads, own_yard = place_pads(origin), origin.courtyard()
 
@@ -36,7 +38,7 @@ def free_places(board: Board, comp: Component, ignore: Collection[str] = ()) -> 
         box = bbox_of(yard)
         if rim and (not all(point_in_polygon(p, rim.outer) for p in yard) or rim.over_cutout(yard)):
             return False
-        if any(bbox_overlap(box, b) and convex_overlap(yard, y) > 0 for b, y in yards):
+        if any(convex_overlap(yard, yards[k][1]) > 0 for k in near_yards.near(box)):
             return False
         for pad in own_pads:
             shape = _Shape(tuple((x + at[0], y + at[1]) for x, y in pad.shape.points), pad.shape.radius)
@@ -44,9 +46,8 @@ def free_places(board: Board, comp: Component, ignore: Collection[str] = ()) -> 
             if rim and rim.gap(shape, limits.edge_clearance)[1] is not None:
                 return False
             wide = (x0 - gap, y0 - gap, x1 + gap, y1 + gap)
-            for b, other, layers, net, kind in things:
-                if not bbox_overlap(wide, b):
-                    continue
+            for k in near_things.near(wide):
+                _, other, layers, net, kind = things[k]
                 hole = kind is PadKind.HOLE or pad.kind is PadKind.HOLE
                 if not hole and (layers.isdisjoint(pad.layers) or (net is not None and net == pad.net)):
                     continue

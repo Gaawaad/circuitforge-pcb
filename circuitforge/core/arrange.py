@@ -306,9 +306,14 @@ class _Table:
         """How far a part overlaps with others or leaves the board. Those ``at_edge`` are meant to touch it."""
         box, side = self.box(i, places[i]), self.parts[i].side
         total = 0.0
-        for k, place in enumerate(places):
-            if k != i and (self.parts[k].side is side or self.through[k] or self.through[i]):
-                total += _overlap(box, self.box(k, place), GAP)
+        # Most parts are far away, and this runs millions of times, so that is found out first.
+        low_x, low_y, high_x, high_y = box[0] - GAP, box[1] - GAP, box[2] + GAP, box[3] + GAP
+        for k, (x, y, turn) in enumerate(places):
+            a, b, c, d = self.boxes[k][turn]
+            if x + a >= high_x or x + c <= low_x or y + b >= high_y or y + d <= low_y or k == i:
+                continue
+            if self.parts[k].side is side or self.through[k] or self.through[i]:
+                total += _overlap(box, (x + a, y + b, x + c, y + d), GAP)
         for other, where, through in self.fixed:
             if where is side or through or self.through[i]:
                 total += _overlap(box, other, GAP)
@@ -428,9 +433,15 @@ def _anneal(
 
 
 def _legalise(
-    board: Board, parts: list[Component], places: list[Place], rails: Mapping[int, Sequence[Place]] | None = None
+    board: Board,
+    parts: list[Component],
+    places: list[Place],
+    rails: Mapping[int, Sequence[Place]] | None = None,
+    spare: Callable[[Board, Component, Point], Component | None] = lambda *_: None,
 ) -> Board | None:
-    """The parts at allowed positions close to the suggested ones, those on rails and the large ones first."""
+    """The parts at allowed positions close to the suggested ones, those on rails and the large ones first.
+
+    ``spare`` finds another place for a part whose rail is full."""
     rails = rails or {}
     ids = {c.id for c in parts}
     placed = Board({k: o for k, o in board.objects.items() if k not in ids})
@@ -442,6 +453,7 @@ def _legalise(
             comp = _first_free(
                 placed, parts[i], sorted(rail, key=lambda p: (math.dist(p[:2], (x, y)), p[2] != turn, p))
             )
+            comp = comp or spare(placed, parts[i], (x, y))
             if comp is None:
                 return None
             placed.apply({comp.id: comp})

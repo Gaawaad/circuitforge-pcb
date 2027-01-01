@@ -32,6 +32,7 @@ from .geometry import BBox, Point, bbox_of, dist, segments_intersect
 from .model import Board, Changes, Component, natural_key
 from .ops import OperationError
 from .pacing import breathe
+from .placing import find_spot
 from .ports import EDGES, OUTWARD, Place, Port, Role, Side, edge_places, find_ports, side_of, upright
 from .schematic import Schematic
 from .units import mm
@@ -39,6 +40,7 @@ from .units import mm
 #: Longer than this by so much, and a board has two ends that inputs and outputs belong at.
 LONG = 1.15
 END = 0.25  # the share of the board that counts as its end
+FULL = 1.2  # times the length of an end: what the connectors there may need, as a few can go elsewhere
 SEEDS = 2
 MANY = 60  # parts, from which on each plan is tried only once
 MOST_LINES = 1500  # connections, above which their crossings are not counted
@@ -61,7 +63,7 @@ NAMES = {
     Kind.FLOW: "From input to output",
     Kind.POWER: "Supply on its own side",
     Kind.ONE_SIDE: "All connectors on one side",
-    Kind.SHORT: "Shortest connections",
+    Kind.SHORT: "Any edge, short connections",
     Kind.KEEP: "Connectors stay",
 }
 SUITS = {
@@ -102,6 +104,7 @@ class Placement:
     changes: Changes = field(default_factory=dict)
     sides: dict[str, Side | None] = field(default_factory=dict)  # by the key of the port
     moved: list[str] = field(default_factory=list)  # references
+    spilled: list[str] = field(default_factory=list)  # connectors that found no room at the edge they belong at
     score: float = 0.0
     good: list[str] = field(default_factory=list)
     weak: list[str] = field(default_factory=list)
@@ -142,7 +145,7 @@ class Comparison:
     def advice(self) -> str:
         best = self.best
         if best:
-            return f"Recommended: {best.name}. {'. '.join(best.good[:2]) or SUITS[best.kind]}."
+            return f"Recommended: {best.name}. {'. '.join(best.good[:2]) or SUITS[best.kind].rstrip('.')}."
         if self.found:
             return (
                 "None of these is clearly better than the board as it is now. Choose one if its layout suits you more."
@@ -184,7 +187,7 @@ def compare_placements(
     route = any(True for _ in board.traces) if route is None else route
     now = Placement(Kind.NOW, board, _measure(board, sheet, ports), sides=_sides(board, ports))
     result = Comparison(now, routed=route, fits_now=_is_legal(board, wired))
-    plans = [(k, s) for k, s in _plans(board, ports) if kinds is None or k in kinds]
+    plans = [(k, s) for k, s in _plans(board, ports, result.left_out) if kinds is None or k in kinds]
     made: list[Placement] = []
     for number, (kind, sides) in enumerate(plans):
         if not wanted():
@@ -214,8 +217,8 @@ def compare_placements(
 # -- plans ---------------------------------------------------------------------
 
 
-def _plans(board: Board, ports: Sequence[Port]) -> list[tuple[Kind, Sides]]:
-    """The plans that differ from each other on this board."""
+def _plans(board: Board, ports: Sequence[Port], left_out: dict[Kind, str]) -> list[tuple[Kind, Sides]]:
+    """The plans that differ from each other on this board. ``left_out`` gets the reasons against the others."""
     assert board.outline
     x0, y0, x1, y1 = bbox_of(board.outline.points)
     tall = y1 - y0 > LONG * (x1 - x0)
@@ -240,7 +243,9 @@ def _plans(board: Board, ports: Sequence[Port]) -> list[tuple[Kind, Sides]]:
         flow[port.key] = (less,)
         load[less] += size[port.key]
     result: list[tuple[Kind, Sides]] = []
-    if plugs:
+    if max(load.values()) > FULL * ((x1 - x0) if tall else (y1 - y0)):
+        left_out[Kind.FLOW] = "The connectors need more room than the ends of the board have"
+    elif plugs:
         result.append((Kind.FLOW, made(flow)))
         power = {k: long_sides if role[k] is Role.POWER else v for k, v in flow.items()}
         if power != flow:
@@ -276,6 +281,8 @@ class _Work:
         self, board: Board, sheet: Schematic | None, ports: Sequence[Port], sides: Sides, wanted: Callable[[], bool]
     ) -> None:
         self.old, self.sheet, self.ports, self.sides, self.wanted = board, sheet, ports, sides, wanted
+        self.nowhere: list[str] = []  # connectors for whose edge the plan has no place at all
+        self.spilled: list[str] = []
 
     def run(self, kind: Kind, route: bool, routing: float) -> Placement | None:
         old = self.old
@@ -288,19 +295,21 @@ class _Work:
         nets = {n for c in parts for _, n in c.pad_nets}
         bare = without_copper(old, nets)
         bare.apply({c.id: c for c in parts})
-        rails = self._rails(bare, parts, ends=kind in (Kind.FLOW, Kind.POWER))
-        effort = min(1.0, MANY / len(parts))
-        best: tuple[float, Board] | None = None
+        rails = self._rails(bare, parts, kind)
+        effort = min(1.0, 2 * MANY / len(parts))
+        best: tuple[float, Board, list[str]] | None = None
         for seed in range(SEEDS if len(parts) < MANY else 1):
             if best and not self.wanted():
                 break
             places = _anneal(bare, self.sheet, parts, seed, self.wanted, rails, effort)
-            placed = _legalise(bare, parts, places, rails)
+            self.spilled = list(self.nowhere)
+            placed = _legalise(bare, parts, places, rails, lambda b, c, at: self._spare(kind, b, c, at))
             if placed is None:
                 continue
+            spilled = self.spilled
             rank = connection_length(placed) + mm(10) * (_crossings(placed) or 0)
             if best is None or rank < best[0]:
-                best = rank, placed
+                best = rank, placed, spilled
         if best is None:
             if not self.wanted():
                 return None
@@ -320,7 +329,21 @@ class _Work:
             difference(old, placed),
             _sides(placed, ports),
             sorted(moved, key=natural_key),
+            spilled=sorted(best[2], key=natural_key),
         )
+
+    def _spare(self, kind: Kind, board: Board, comp: Component, near: Point) -> Component | None:
+        """Another place for a connector whose edge is full, unless the user or the plan insists on that edge."""
+        chosen = {p.key for p in self.ports if p.side is not Side.AUTO}
+        if comp.id in chosen or kind is Kind.ONE_SIDE:
+            where = " or ".join(s.value.lower() for s in self.sides[comp.id])
+            raise OperationError(f"{comp.ref} finds no room at the {where} edge")
+        self.spilled.append(comp.ref)
+        if places := edge_places(board, comp, EDGES):
+            x, y, turn = min(places, key=lambda p: (dist(p[:2], near), p))
+            return replace(comp, position=(x, y), rotation=(comp.rotation + 90 * turn) % 360)
+        spot = find_spot(board, comp, near)
+        return replace(comp, position=spot) if spot else None
 
     def _route(self, placed: Board, nets: set[str], seconds: float) -> None:
         placed.apply(route_again(placed, self.old, nets, seconds).changes)
@@ -339,8 +362,9 @@ class _Work:
         others = [c for c in old.components if c.id not in known and c.pad_nets and is_fixed(c)]
         return stay | {c.id for c in others if _is_legal(old, [c])}
 
-    def _rails(self, bare: Board, parts: list[Component], ends: bool) -> dict[int, list[Place]]:
-        """The places at the edges that the plan allows. With ``ends``, a step in the edge is no end of the board."""
+    def _rails(self, bare: Board, parts: list[Component], kind: Kind) -> dict[int, list[Place]]:
+        """The places at the edges that the plan allows."""
+        ends = kind in (Kind.FLOW, Kind.POWER)  # a step in the edge is no end of the board
         ids = {c.id for c in parts}
         chosen = {p.key for p in self.ports if p.side is not Side.AUTO}
         empty = Board({k: o for k, o in bare.objects.items() if k not in ids})
@@ -349,6 +373,13 @@ class _Work:
             if comp.id not in self.sides:
                 continue
             places = edge_places(empty, comp, self.sides[comp.id])
+            if not places and comp.id not in chosen and kind is not Kind.ONE_SIDE:
+                places = edge_places(empty, comp, EDGES)
+                if not places:
+                    continue  # too large for any edge, so it goes wherever there is room
+                self.nowhere.append(comp.ref)
+                rails[i] = places
+                continue
             if not places:
                 where = " or ".join(s.value.lower() for s in self.sides[comp.id])
                 raise OperationError(f"{comp.ref} finds no room at the {where} edge")
@@ -499,6 +530,9 @@ def _explain(one: Placement, result: Comparison, made: list[Placement], span: in
         weak.append(f"The design rules check reports {m.errors} {'error' if m.errors == 1 else 'errors'}")
     if result.routed and m.missing:
         weak.append(f"{m.missing} {'connection finds' if m.missing == 1 else 'connections find'} no way")
+    if one.spilled:
+        names = ", ".join(one.spilled[:5]) + (f" and {len(one.spilled) - 5} more" if len(one.spilled) > 5 else "")
+        weak.append(f"No room for {names} at the edge meant for {'it' if len(one.spilled) == 1 else 'them'}")
     if m.apart is not None:
         text = f"{m.apart / 1e6:.0f} mm between input and output"
         if m.apart >= 0.6 * span:
@@ -523,6 +557,8 @@ def _explain(one: Placement, result: Comparison, made: list[Placement], span: in
         there, count = m.at_edge
         if there == count:
             usual.append("All connectors and controls are at an edge" if count > 1 else "The connector is at an edge")
+        elif result.fits_now and there > now.at_edge[0]:
+            good.append(f"{there} of {count} connectors and controls are at an edge, instead of {now.at_edge[0]}")
         else:
             weak.append(f"{count - there} of {count} connectors and controls are not at an edge")
     if m.capacitors is not None:
