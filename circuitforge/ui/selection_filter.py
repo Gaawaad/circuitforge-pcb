@@ -12,7 +12,7 @@ KINDS = {
     "traces": "Traces",
     "vias": "Vias",
     "zones": "Zones",
-    "outline": "Outline",  # and cut-outs
+    "outline": "Edges",  # the board edge and cut-outs
 }
 SIDES = {"top": "Top", "inner": "Inner", "bottom": "Bottom"}
 
@@ -44,6 +44,11 @@ class SelectionFilter:
             return self.vias and self.top and self.bottom
         return self.outline if isinstance(obj, (Outline, Cutout)) else True
 
+    @property
+    def edges_only(self) -> bool:
+        """Whether the board edges are the only kind that can be selected."""
+        return self.outline and not (self.components or self.traces or self.vias or self.zones)
+
     def _side(self, layer: Layer) -> bool:
         if self.layer:
             return layer is self.layer
@@ -74,8 +79,8 @@ class SelectionFilter:
             return f"{replace(self, layer=None).name} on {self.layer.label.lower()}"
         kinds = [label for key, label in KINDS.items() if getattr(self, key)]
         sides = [label.lower() for key, label in SIDES.items() if getattr(self, key)]
-        if not kinds or (not sides and kinds != ["Outline"]):
-            return "Nothing" if not self.outline else "Outline"
+        if not kinds or (not sides and kinds != ["Edges"]):
+            return "Nothing" if not self.outline else "Edges"
         text = ", ".join(kinds)
         if len(sides) == len(SIDES):
             return text
@@ -97,6 +102,7 @@ PRESETS = {
     "Traces only": _only("traces"),
     "Vias only": _only("vias"),
     "Zones only": _only("zones"),
+    "Board edges only": _only("outline"),
     "Top copper only": _only("traces", "zones", side="top"),
     INNER_ONLY: _only("traces", "zones", side="inner"),
     "Bottom copper only": _only("traces", "zones", side="bottom"),

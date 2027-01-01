@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.6.1
+
+Board edges are as easy to select as everything else.
+
+- **Board edges** in the bar below the board selects the edge of the board and all cut-outs with one click, whatever the filter says. It is in the **Board** menu too
+- The filter has a choice **Board edges only**, and its button **Outline** is now called **Edges**
+- **Select all** still leaves out the edge of the board, so that moving or deleting everything does not take the board along. When only edges are chosen in the filter, it selects them
+
 ## 3.6.0
 
 Differential pairs, for fast signals such as USB, Ethernet and HDMI.
