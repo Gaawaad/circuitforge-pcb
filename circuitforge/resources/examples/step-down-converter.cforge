@@ -1,0 +1,4808 @@
+{
+ "format": "circuitforge-project",
+ "format_version": 10,
+ "app_version": "3.6.0",
+ "units": "nm",
+ "project": {
+  "id": "prj_7e55470e71bf4a8d",
+  "created": "2027-01-01T09:37:24+00:00",
+  "modified": "2027-01-01T09:37:28+00:00"
+ },
+ "board": {
+  "info": {
+   "title": "12 V to 5 V step-down converter, 3 A",
+   "revision": "A",
+   "author": ""
+  },
+  "inner_layers": [
+   "GND",
+   "5V"
+  ],
+  "layer_gaps": [],
+  "outline": {
+   "corners": [
+    [
+     0,
+     0
+    ],
+    [
+     64000000,
+     0
+    ],
+    [
+     64000000,
+     40000000
+    ],
+    [
+     0,
+     40000000
+    ]
+   ],
+   "radii": []
+  },
+  "cutouts": [],
+  "rules": {
+   "preset": "generic",
+   "limits": {
+    "clearance": 200000,
+    "trace_width": 200000,
+    "via_diameter": 600000,
+    "via_drill": 300000,
+    "via_ring": 150000,
+    "pad_drill": 300000,
+    "pad_ring": 200000,
+    "hole_spacing": 300000,
+    "hole_clearance": 250000,
+    "edge_clearance": 300000,
+    "silk_clearance": 100000
+   },
+   "classes": [
+    {
+     "id": "w60",
+     "name": "0.6 mm wide",
+     "limits": {
+      "trace_width": 600000
+     }
+    },
+    {
+     "id": "w100",
+     "name": "1 mm wide",
+     "limits": {
+      "trace_width": 1000000
+     }
+    }
+   ],
+   "severities": {},
+   "accepted": [
+    {
+     "key": "pad-open|cmp_13fdd64cc00c4f8a",
+     "text": "U1 has pads without a net: 2, 3, 5",
+     "reason": "Not needed in this circuit",
+     "measured": null
+    }
+   ],
+   "length_groups": [],
+   "pairs": []
+  },
+  "output": {
+   "export": {
+    "units": "mm",
+    "origin": "board",
+    "origin_x": 0,
+    "origin_y": 0,
+    "names": "descriptive",
+    "mask_margin": 50000,
+    "paste_margin": 0,
+    "tent_vias": true,
+    "clip_silk": true,
+    "merge_drill": false,
+    "place_through_hole": false,
+    "bottom_angle": "through",
+    "angle_offsets": {}
+   },
+   "thickness": 1600000,
+   "mask_color": "green",
+   "max_height_top": 0,
+   "max_height_bottom": 0,
+   "models": {}
+  },
+  "nets": [
+   {
+    "id": "net_5e5669136c044e7c",
+    "name": "+12V",
+    "class": "w100",
+    "limits": {},
+    "length_group": null
+   },
+   {
+    "id": "net_84ccf8b3fd804004",
+    "name": "PH",
+    "class": "w100",
+    "limits": {},
+    "length_group": null
+   },
+   {
+    "id": "net_9178304e9be94e00",
+    "name": "GND",
+    "class": "w60",
+    "limits": {},
+    "length_group": null
+   },
+   {
+    "id": "net_a59a88c1a1dd4cf8",
+    "name": "BOOT",
+    "class": null,
+    "limits": {},
+    "length_group": null
+   },
+   {
+    "id": "net_bd9c1a4d230142c8",
+    "name": "N_D2_2",
+    "class": null,
+    "limits": {},
+    "length_group": null
+   },
+   {
+    "id": "net_cce2ce65e7b14b95",
+    "name": "+5V",
+    "class": "w100",
+    "limits": {},
+    "length_group": null
+   },
+   {
+    "id": "net_fc7190f75952463b",
+    "name": "FB",
+    "class": null,
+    "limits": {},
+    "length_group": null
+   }
+  ],
+  "footprints": {
+   "CP_EIA-7343-31_Kemet-D": {
+    "name": "CP_EIA-7343-31_Kemet-D",
+    "category": "Capacitor Tantalum SMD",
+    "description": "Tantalum Capacitor SMD Kemet-D (7343-31 Metric), IPC-7352 nominal, (Body size from: http://www.kemet.com/Lists/ProductCatalog/Attachments/253/KEM_TC101_STD.pdf)",
+    "prefix": "U",
+    "courtyard": [
+     -4410000,
+     -2400000,
+     4410000,
+     2400000
+    ],
+    "pads": [
+     {
+      "number": "1",
+      "name": "",
+      "x": -3120000,
+      "y": 0,
+      "width": 2070000,
+      "height": 2590000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": 250000
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": 3120000,
+      "y": 0,
+      "width": 2070000,
+      "height": 2590000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": 250000
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        -4415000,
+        2260000
+       ],
+       [
+        -4415000,
+        -2260000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -4415000,
+        -2260000
+       ],
+       [
+        3650000,
+        -2260000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        3650000,
+        2260000
+       ],
+       [
+        -4415000,
+        2260000
+       ]
+      ],
+      "radius": 0
+     }
+    ],
+    "model": {
+     "path": "kicad:Capacitor_Tantalum_SMD.3dshapes/CP_EIA-7343-31_Kemet-D.step",
+     "offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "scale": 1.0,
+     "extent": [
+      -3.65,
+      -2.15,
+      -0.0,
+      3.65,
+      2.15,
+      3.1
+     ]
+    }
+   },
+   "CP_Radial_D8.0_P3.50": {
+    "name": "CP_Radial_D8.0_P3.50",
+    "category": "Capacitors",
+    "description": "Electrolytic capacitor, 8 mm diameter, 3.5 mm pitch, pin 1 positive",
+    "prefix": "C",
+    "courtyard": [
+     -5550000,
+     -4250000,
+     4250000,
+     4250000
+    ],
+    "pads": [
+     {
+      "number": "1",
+      "name": "+",
+      "x": -1750000,
+      "y": 0,
+      "width": 1600000,
+      "height": 1600000,
+      "shape": "rect",
+      "kind": "through",
+      "drill": 800000,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "2",
+      "name": "-",
+      "x": 1750000,
+      "y": 0,
+      "width": 1600000,
+      "height": 1600000,
+      "shape": "circle",
+      "kind": "through",
+      "drill": 800000,
+      "rotation": 0.0,
+      "corner": null
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        0,
+        0
+       ]
+      ],
+      "radius": 4000000
+     },
+     {
+      "points": [
+       [
+        -5300000,
+        0
+       ],
+       [
+        -4300000,
+        0
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -4800000,
+        -500000
+       ],
+       [
+        -4800000,
+        500000
+       ]
+      ],
+      "radius": 0
+     }
+    ]
+   },
+   "C_0603": {
+    "name": "C_0603",
+    "category": "Capacitors",
+    "description": "Ceramic chip capacitor 0603 (1608 metric)",
+    "prefix": "C",
+    "courtyard": [
+     -1475000,
+     -925000,
+     1475000,
+     925000
+    ],
+    "pads": [
+     {
+      "number": "1",
+      "name": "",
+      "x": -800000,
+      "y": 0,
+      "width": 850000,
+      "height": 950000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": 800000,
+      "y": 0,
+      "width": 850000,
+      "height": 950000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        -375000,
+        675000
+       ],
+       [
+        375000,
+        675000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -375000,
+        -675000
+       ],
+       [
+        375000,
+        -675000
+       ]
+      ],
+      "radius": 0
+     }
+    ]
+   },
+   "C_1206": {
+    "name": "C_1206",
+    "category": "Capacitors",
+    "description": "Ceramic chip capacitor 1206 (3216 metric)",
+    "prefix": "C",
+    "courtyard": [
+     -2275000,
+     -1350000,
+     2275000,
+     1350000
+    ],
+    "pads": [
+     {
+      "number": "1",
+      "name": "",
+      "x": -1450000,
+      "y": 0,
+      "width": 1150000,
+      "height": 1800000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": 1450000,
+      "y": 0,
+      "width": 1150000,
+      "height": 1800000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        -875000,
+        1100000
+       ],
+       [
+        875000,
+        1100000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -875000,
+        -1100000
+       ],
+       [
+        875000,
+        -1100000
+       ]
+      ],
+      "radius": 0
+     }
+    ]
+   },
+   "D_SMA": {
+    "name": "D_SMA",
+    "category": "Diodes",
+    "description": "SMA (DO-214AC) diode, pin 1 cathode",
+    "prefix": "D",
+    "courtyard": [
+     -3700000,
+     -1750000,
+     3500000,
+     1750000
+    ],
+    "pads": [
+     {
+      "number": "1",
+      "name": "K",
+      "x": -2000000,
+      "y": 0,
+      "width": 2500000,
+      "height": 1800000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "2",
+      "name": "A",
+      "x": 2000000,
+      "y": 0,
+      "width": 2500000,
+      "height": 1800000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        2000000,
+        1500000
+       ],
+       [
+        -3450000,
+        1500000
+       ],
+       [
+        -3450000,
+        -1500000
+       ],
+       [
+        2000000,
+        -1500000
+       ]
+      ],
+      "radius": 0
+     }
+    ]
+   },
+   "LED_0805": {
+    "name": "LED_0805",
+    "category": "LEDs",
+    "description": "Chip LED 0805 (2012 metric), pin 1 cathode",
+    "prefix": "D",
+    "courtyard": [
+     -1900000,
+     -1150000,
+     1700000,
+     1150000
+    ],
+    "pads": [
+     {
+      "number": "1",
+      "name": "K",
+      "x": -950000,
+      "y": 0,
+      "width": 1000000,
+      "height": 1400000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "2",
+      "name": "A",
+      "x": 950000,
+      "y": 0,
+      "width": 1000000,
+      "height": 1400000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        950000,
+        900000
+       ],
+       [
+        -1650000,
+        900000
+       ],
+       [
+        -1650000,
+        -900000
+       ],
+       [
+        950000,
+        -900000
+       ]
+      ],
+      "radius": 0
+     }
+    ]
+   },
+   "L_12x12mm_H6mm": {
+    "name": "L_12x12mm_H6mm",
+    "category": "Inductor SMD",
+    "description": "Choke, SMD, 12x12mm 6mm height",
+    "prefix": "U",
+    "courtyard": [
+     -6860000,
+     -6600000,
+     6860000,
+     6600000
+    ],
+    "pads": [
+     {
+      "number": "1",
+      "name": "",
+      "x": -4950000,
+      "y": 0,
+      "width": 2900000,
+      "height": 5400000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": 4950000,
+      "y": 0,
+      "width": 2900000,
+      "height": 5400000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        -6300000,
+        6300000
+       ],
+       [
+        6300000,
+        6300000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -6300000,
+        3300000
+       ],
+       [
+        -6300000,
+        6300000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -6300000,
+        -6300000
+       ],
+       [
+        -6300000,
+        -3300000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        6300000,
+        6300000
+       ],
+       [
+        6300000,
+        3300000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        6300000,
+        -3300000
+       ],
+       [
+        6300000,
+        -6300000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        6300000,
+        -6300000
+       ],
+       [
+        -6300000,
+        -6300000
+       ]
+      ],
+      "radius": 0
+     }
+    ]
+   },
+   "MountingHole_M3": {
+    "name": "MountingHole_M3",
+    "category": "Mechanical",
+    "description": "M3 mounting hole, 3.2 mm, not plated",
+    "prefix": "H",
+    "courtyard": [
+     -3250000,
+     -3250000,
+     3250000,
+     3250000
+    ],
+    "pads": [
+     {
+      "number": "",
+      "name": "",
+      "x": 0,
+      "y": 0,
+      "width": 3200000,
+      "height": 3200000,
+      "shape": "circle",
+      "kind": "hole",
+      "drill": 3200000,
+      "rotation": 0.0,
+      "corner": null
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        0,
+        0
+       ]
+      ],
+      "radius": 3000000
+     }
+    ]
+   },
+   "R_0603": {
+    "name": "R_0603",
+    "category": "Resistors",
+    "description": "Chip resistor 0603 (1608 metric)",
+    "prefix": "R",
+    "courtyard": [
+     -1475000,
+     -925000,
+     1475000,
+     925000
+    ],
+    "pads": [
+     {
+      "number": "1",
+      "name": "",
+      "x": -800000,
+      "y": 0,
+      "width": 850000,
+      "height": 950000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": 800000,
+      "y": 0,
+      "width": 850000,
+      "height": 950000,
+      "shape": "roundrect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        -375000,
+        675000
+       ],
+       [
+        375000,
+        675000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -375000,
+        -675000
+       ],
+       [
+        375000,
+        -675000
+       ]
+      ],
+      "radius": 0
+     }
+    ]
+   },
+   "TI_SO-PowerPAD-8": {
+    "name": "TI_SO-PowerPAD-8",
+    "category": "Package SO",
+    "description": "8-Lead Plastic PSOP, Exposed Die Pad (TI DDA0008B, see http://www.ti.com/lit/ds/symlink/lm3404.pdf)",
+    "prefix": "U",
+    "courtyard": [
+     -4000000,
+     -2700000,
+     4000000,
+     2700000
+    ],
+    "pads": [
+     {
+      "number": "1",
+      "name": "",
+      "x": -2780000,
+      "y": 1905000,
+      "width": 1910000,
+      "height": 610000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": -2780000,
+      "y": 635000,
+      "width": 1910000,
+      "height": 610000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "3",
+      "name": "",
+      "x": -2780000,
+      "y": -635000,
+      "width": 1910000,
+      "height": 610000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "4",
+      "name": "",
+      "x": -2780000,
+      "y": -1905000,
+      "width": 1910000,
+      "height": 610000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "5",
+      "name": "",
+      "x": 2780000,
+      "y": -1905000,
+      "width": 1910000,
+      "height": 610000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "6",
+      "name": "",
+      "x": 2780000,
+      "y": -635000,
+      "width": 1910000,
+      "height": 610000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "7",
+      "name": "",
+      "x": 2780000,
+      "y": 635000,
+      "width": 1910000,
+      "height": 610000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "8",
+      "name": "",
+      "x": 2780000,
+      "y": 1905000,
+      "width": 1910000,
+      "height": 610000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "9",
+      "name": "",
+      "x": -602500,
+      "y": 775000,
+      "width": 1205000,
+      "height": 1550000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "9",
+      "name": "",
+      "x": -602500,
+      "y": -775000,
+      "width": 1205000,
+      "height": 1550000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "9",
+      "name": "",
+      "x": 602500,
+      "y": 775000,
+      "width": 1205000,
+      "height": 1550000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "9",
+      "name": "",
+      "x": 602500,
+      "y": -775000,
+      "width": 1205000,
+      "height": 1550000,
+      "shape": "rect",
+      "kind": "smd",
+      "drill": 0,
+      "rotation": 0.0,
+      "corner": null
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        -2075000,
+        2575000
+       ],
+       [
+        2075000,
+        2575000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -2075000,
+        -2575000
+       ],
+       [
+        2075000,
+        -2575000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -2500000,
+        2500000
+       ],
+       [
+        -2740000,
+        2830000
+       ],
+       [
+        -2260000,
+        2830000
+       ],
+       [
+        -2500000,
+        2500000
+       ]
+      ],
+      "radius": 0
+     }
+    ],
+    "model": {
+     "path": "kicad:Package_SO.3dshapes/TI_SO-PowerPAD-8.step",
+     "offset": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "scale": 1.0,
+     "extent": [
+      -2.7,
+      -2.45,
+      -0.0,
+      2.7,
+      2.45,
+      1.1
+     ]
+    }
+   },
+   "TerminalBlock_2P_P5.08": {
+    "name": "TerminalBlock_2P_P5.08",
+    "category": "Connectors",
+    "description": "Screw terminal block, 2 way, 5.08 mm pitch, wires enter from below",
+    "prefix": "J",
+    "courtyard": [
+     -5630000,
+     -5750000,
+     5330000,
+     5050000
+    ],
+    "pads": [
+     {
+      "number": "1",
+      "name": "",
+      "x": -2540000,
+      "y": 0,
+      "width": 2600000,
+      "height": 2600000,
+      "shape": "rect",
+      "kind": "through",
+      "drill": 1300000,
+      "rotation": 0.0,
+      "corner": null
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": 2540000,
+      "y": 0,
+      "width": 2600000,
+      "height": 2600000,
+      "shape": "oval",
+      "kind": "through",
+      "drill": 1300000,
+      "rotation": 0.0,
+      "corner": null
+     }
+    ],
+    "silk": [
+     {
+      "points": [
+       [
+        -5080000,
+        -5500000
+       ],
+       [
+        5080000,
+        -5500000
+       ],
+       [
+        5080000,
+        4500000
+       ],
+       [
+        -5080000,
+        4500000
+       ],
+       [
+        -5080000,
+        -5500000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -5380000,
+        3000000
+       ],
+       [
+        -5380000,
+        4800000
+       ],
+       [
+        -3880000,
+        4800000
+       ]
+      ],
+      "radius": 0
+     },
+     {
+      "points": [
+       [
+        -5080000,
+        -4500000
+       ],
+       [
+        5080000,
+        -4500000
+       ]
+      ],
+      "radius": 0
+     }
+    ]
+   }
+  },
+  "components": [
+   {
+    "id": "cmp_13fdd64cc00c4f8a",
+    "ref": "U1",
+    "value": "TPS5430DDA",
+    "footprint": "TI_SO-PowerPAD-8",
+    "position": [
+     27000000,
+     22000000
+    ],
+    "rotation": 0,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_a59a88c1a1dd4cf8",
+     "4": "net_fc7190f75952463b",
+     "6": "net_9178304e9be94e00",
+     "7": "net_5e5669136c044e7c",
+     "8": "net_84ccf8b3fd804004",
+     "9": "net_9178304e9be94e00"
+    },
+    "symbol": "sym_06f4193cf9ad4bb5",
+    "label": "above"
+   },
+   {
+    "id": "cmp_2361ca9f31424b28",
+    "ref": "H2",
+    "value": "",
+    "footprint": "MountingHole_M3",
+    "position": [
+     60000000,
+     4000000
+    ],
+    "rotation": 0.0,
+    "side": "top",
+    "pad_nets": {},
+    "symbol": null,
+    "label": "hidden"
+   },
+   {
+    "id": "cmp_2cbbc4d659874882",
+    "ref": "D2",
+    "value": "Green",
+    "footprint": "LED_0805",
+    "position": [
+     47000000,
+     30500000
+    ],
+    "rotation": 90.0,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_9178304e9be94e00",
+     "2": "net_bd9c1a4d230142c8"
+    },
+    "symbol": "sym_33fea2dd24614919",
+    "label": "above"
+   },
+   {
+    "id": "cmp_47bca421df394778",
+    "ref": "H1",
+    "value": "",
+    "footprint": "MountingHole_M3",
+    "position": [
+     4000000,
+     4000000
+    ],
+    "rotation": 0.0,
+    "side": "top",
+    "pad_nets": {},
+    "symbol": null,
+    "label": "hidden"
+   },
+   {
+    "id": "cmp_4aecfd8e58304251",
+    "ref": "L1",
+    "value": "15uH 4A",
+    "footprint": "L_12x12mm_H6mm",
+    "position": [
+     20500000,
+     33000000
+    ],
+    "rotation": 90.0,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_84ccf8b3fd804004",
+     "2": "net_cce2ce65e7b14b95"
+    },
+    "symbol": "sym_d2da55795b314731",
+    "label": "left"
+   },
+   {
+    "id": "cmp_5c64eb9cd03e4e74",
+    "ref": "R2",
+    "value": "3.24k",
+    "footprint": "R_0603",
+    "position": [
+     28000000,
+     17000000
+    ],
+    "rotation": 0.0,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_fc7190f75952463b",
+     "2": "net_9178304e9be94e00"
+    },
+    "symbol": "sym_14fe8a4840fe4bff",
+    "label": "above"
+   },
+   {
+    "id": "cmp_5d3ebb2bfbbc485e",
+    "ref": "H4",
+    "value": "",
+    "footprint": "MountingHole_M3",
+    "position": [
+     4000000,
+     36000000
+    ],
+    "rotation": 0.0,
+    "side": "top",
+    "pad_nets": {},
+    "symbol": null,
+    "label": "hidden"
+   },
+   {
+    "id": "cmp_6361322528fc470e",
+    "ref": "J1",
+    "value": "12V DC",
+    "footprint": "TerminalBlock_2P_P5.08",
+    "position": [
+     7850000,
+     19850000
+    ],
+    "rotation": 270,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_5e5669136c044e7c",
+     "2": "net_9178304e9be94e00"
+    },
+    "symbol": "sym_52e3d1ab17f74073",
+    "label": "above"
+   },
+   {
+    "id": "cmp_64c71180c6154b75",
+    "ref": "D1",
+    "value": "B340A",
+    "footprint": "D_SMA",
+    "position": [
+     32500000,
+     28000000
+    ],
+    "rotation": 0.0,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_84ccf8b3fd804004",
+     "2": "net_9178304e9be94e00"
+    },
+    "symbol": "sym_9aae2309dab5446a",
+    "label": "above"
+   },
+   {
+    "id": "cmp_69598d0c6c8c4057",
+    "ref": "R3",
+    "value": "1k",
+    "footprint": "R_0603",
+    "position": [
+     43500000,
+     32000000
+    ],
+    "rotation": 270.0,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_cce2ce65e7b14b95",
+     "2": "net_bd9c1a4d230142c8"
+    },
+    "symbol": "sym_bd6c3acf23db417f",
+    "label": "above"
+   },
+   {
+    "id": "cmp_97c2c37f6cf54b45",
+    "ref": "C5",
+    "value": "100n",
+    "footprint": "C_0603",
+    "position": [
+     41000000,
+     27500000
+    ],
+    "rotation": 180.0,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_cce2ce65e7b14b95",
+     "2": "net_9178304e9be94e00"
+    },
+    "symbol": "sym_b7611ec6eb114c4d",
+    "label": "above"
+   },
+   {
+    "id": "cmp_9d94b6d900124288",
+    "ref": "H3",
+    "value": "",
+    "footprint": "MountingHole_M3",
+    "position": [
+     60000000,
+     36000000
+    ],
+    "rotation": 0.0,
+    "side": "top",
+    "pad_nets": {},
+    "symbol": null,
+    "label": "hidden"
+   },
+   {
+    "id": "cmp_c4b9cc2cc1c64a6f",
+    "ref": "C3",
+    "value": "10n",
+    "footprint": "C_0603",
+    "position": [
+     21000000,
+     23000000
+    ],
+    "rotation": 90.0,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_a59a88c1a1dd4cf8",
+     "2": "net_84ccf8b3fd804004"
+    },
+    "symbol": "sym_391ff001f63f49b9",
+    "label": "above"
+   },
+   {
+    "id": "cmp_d073a1dc3bc546e8",
+    "ref": "C4",
+    "value": "220uF 10V",
+    "footprint": "CP_EIA-7343-31_Kemet-D",
+    "position": [
+     42500000,
+     20500000
+    ],
+    "rotation": 0.0,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_cce2ce65e7b14b95",
+     "2": "net_9178304e9be94e00"
+    },
+    "symbol": "sym_2ddee31e60dc4295",
+    "label": "above"
+   },
+   {
+    "id": "cmp_d322c51d28fe4887",
+    "ref": "R1",
+    "value": "10k",
+    "footprint": "R_0603",
+    "position": [
+     24500000,
+     16500000
+    ],
+    "rotation": 90.0,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_cce2ce65e7b14b95",
+     "2": "net_fc7190f75952463b"
+    },
+    "symbol": "sym_2eec39efe2d74ab3",
+    "label": "above"
+   },
+   {
+    "id": "cmp_d661693de0664c6f",
+    "ref": "J2",
+    "value": "5V 3A",
+    "footprint": "TerminalBlock_2P_P5.08",
+    "position": [
+     56150000,
+     20150000
+    ],
+    "rotation": 90,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_cce2ce65e7b14b95",
+     "2": "net_9178304e9be94e00"
+    },
+    "symbol": "sym_b7f817a1e6e5483a",
+    "label": "above"
+   },
+   {
+    "id": "cmp_f974a2bdbff54732",
+    "ref": "C2",
+    "value": "10u 25V",
+    "footprint": "C_1206",
+    "position": [
+     34000000,
+     22500000
+    ],
+    "rotation": 90,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_5e5669136c044e7c",
+     "2": "net_9178304e9be94e00"
+    },
+    "symbol": "sym_982eb6d46912471d",
+    "label": "above"
+   },
+   {
+    "id": "cmp_ff87f46bea5a4eeb",
+    "ref": "C1",
+    "value": "100uF 35V",
+    "footprint": "CP_Radial_D8.0_P3.50",
+    "position": [
+     18000000,
+     12850000
+    ],
+    "rotation": 270,
+    "side": "top",
+    "pad_nets": {
+     "1": "net_5e5669136c044e7c",
+     "2": "net_9178304e9be94e00"
+    },
+    "symbol": "sym_a8c26f9b950e49c2",
+    "label": "above"
+   }
+  ],
+  "traces": [
+   {
+    "id": "trc_04fa7a36e1fc4078",
+    "layer": "top",
+    "start": [
+     28800000,
+     17000000
+    ],
+    "end": [
+     29550000,
+     17000000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_076941779f1d4509",
+    "layer": "top",
+    "start": [
+     20500000,
+     28050000
+    ],
+    "end": [
+     30450000,
+     28050000
+    ],
+    "width": 1000000,
+    "net": "net_84ccf8b3fd804004"
+   },
+   {
+    "id": "trc_08af6e6a0fb54f45",
+    "layer": "top",
+    "start": [
+     45620000,
+     20500000
+    ],
+    "end": [
+     46928148,
+     19191852
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_0aa22c5bbe4a4d79",
+    "layer": "top",
+    "start": [
+     20500000,
+     37950000
+    ],
+    "end": [
+     20500000,
+     36200000
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_109508beb25d4dcf",
+    "layer": "top",
+    "start": [
+     21000000,
+     27550000
+    ],
+    "end": [
+     20500000,
+     28050000
+    ],
+    "width": 1000000,
+    "net": "net_84ccf8b3fd804004"
+   },
+   {
+    "id": "trc_20c383009009423e",
+    "layer": "top",
+    "start": [
+     45620000,
+     20500000
+    ],
+    "end": [
+     45620000,
+     18900000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_229226d4a694410f",
+    "layer": "top",
+    "start": [
+     20500000,
+     37950000
+    ],
+    "end": [
+     17497392,
+     39193721
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_2729cf9197bd47e3",
+    "layer": "top",
+    "start": [
+     41800000,
+     27500000
+    ],
+    "end": [
+     42550000,
+     27500000
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_284e3b444a0a430b",
+    "layer": "top",
+    "start": [
+     43500000,
+     32800000
+    ],
+    "end": [
+     43500000,
+     33550000
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_2c2d4bfff30c4ada",
+    "layer": "top",
+    "start": [
+     39380000,
+     20500000
+    ],
+    "end": [
+     38071852,
+     19191852
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_2db6360267c84a83",
+    "layer": "top",
+    "start": [
+     34000000,
+     23950000
+    ],
+    "end": [
+     35025305,
+     24975305
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_2fb8da32c41448b9",
+    "layer": "top",
+    "start": [
+     43750000,
+     31450000
+    ],
+    "end": [
+     43500000,
+     31200000
+    ],
+    "width": 200000,
+    "net": "net_bd9c1a4d230142c8"
+   },
+   {
+    "id": "trc_2fbf2114380343a0",
+    "layer": "top",
+    "start": [
+     26900000,
+     17300000
+    ],
+    "end": [
+     27200000,
+     17000000
+    ],
+    "width": 200000,
+    "net": "net_fc7190f75952463b"
+   },
+   {
+    "id": "trc_2fca20ae6a234c0d",
+    "layer": "top",
+    "start": [
+     22705000,
+     23905000
+    ],
+    "end": [
+     24220000,
+     23905000
+    ],
+    "width": 200000,
+    "net": "net_a59a88c1a1dd4cf8"
+   },
+   {
+    "id": "trc_31c896e1cc3c4974",
+    "layer": "top",
+    "start": [
+     15640000,
+     14600000
+    ],
+    "end": [
+     7850000,
+     22390000
+    ],
+    "width": 1000000,
+    "net": "net_5e5669136c044e7c"
+   },
+   {
+    "id": "trc_31f8c866b6204205",
+    "layer": "top",
+    "start": [
+     34000000,
+     23950000
+    ],
+    "end": [
+     35200000,
+     23950000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_33355f81436d495e",
+    "layer": "top",
+    "start": [
+     24500000,
+     15700000
+    ],
+    "end": [
+     24500000,
+     14950000
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_422465151cd04e50",
+    "layer": "top",
+    "start": [
+     24500000,
+     17300000
+    ],
+    "end": [
+     24500000,
+     19815000
+    ],
+    "width": 200000,
+    "net": "net_fc7190f75952463b"
+   },
+   {
+    "id": "trc_47fd76e8760343fc",
+    "layer": "top",
+    "start": [
+     45620000,
+     20500000
+    ],
+    "end": [
+     46928148,
+     21808148
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_487650dd542e4d80",
+    "layer": "top",
+    "start": [
+     34500000,
+     28000000
+    ],
+    "end": [
+     35631371,
+     26868629
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_551e58c3080140b6",
+    "layer": "top",
+    "start": [
+     39380000,
+     20500000
+    ],
+    "end": [
+     38030000,
+     20500000
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_567adfc3ffba42e8",
+    "layer": "top",
+    "start": [
+     34000000,
+     20000000
+    ],
+    "end": [
+     34000000,
+     21050000
+    ],
+    "width": 1000000,
+    "net": "net_5e5669136c044e7c"
+   },
+   {
+    "id": "trc_588461ec1681457b",
+    "layer": "top",
+    "start": [
+     30450000,
+     28050000
+    ],
+    "end": [
+     30500000,
+     28000000
+    ],
+    "width": 1000000,
+    "net": "net_84ccf8b3fd804004"
+   },
+   {
+    "id": "trc_6bcd6a5f6d1c483c",
+    "layer": "top",
+    "start": [
+     29780000,
+     21365000
+    ],
+    "end": [
+     28578957,
+     21862488
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_72320d03532d45a3",
+    "layer": "top",
+    "start": [
+     18000000,
+     14600000
+    ],
+    "end": [
+     18850000,
+     13750000
+    ],
+    "width": 1000000,
+    "net": "net_5e5669136c044e7c"
+   },
+   {
+    "id": "trc_7255421922964643",
+    "layer": "top",
+    "start": [
+     34500000,
+     28000000
+    ],
+    "end": [
+     36050000,
+     28000000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_7269188fc66b44e4",
+    "layer": "top",
+    "start": [
+     32415000,
+     22635000
+    ],
+    "end": [
+     34000000,
+     21050000
+    ],
+    "width": 1000000,
+    "net": "net_5e5669136c044e7c"
+   },
+   {
+    "id": "trc_77a46e735e4a47e9",
+    "layer": "top",
+    "start": [
+     34500000,
+     28000000
+    ],
+    "end": [
+     34500000,
+     29200000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_7f37e451e8a94340",
+    "layer": "top",
+    "start": [
+     18850000,
+     13750000
+    ],
+    "end": [
+     27750000,
+     13750000
+    ],
+    "width": 1000000,
+    "net": "net_5e5669136c044e7c"
+   },
+   {
+    "id": "trc_845c0231e4a54920",
+    "layer": "top",
+    "start": [
+     47000000,
+     31450000
+    ],
+    "end": [
+     43750000,
+     31450000
+    ],
+    "width": 200000,
+    "net": "net_bd9c1a4d230142c8"
+   },
+   {
+    "id": "trc_8894c0c391a34b02",
+    "layer": "top",
+    "start": [
+     29780000,
+     23905000
+    ],
+    "end": [
+     29780000,
+     27280000
+    ],
+    "width": 1000000,
+    "net": "net_84ccf8b3fd804004"
+   },
+   {
+    "id": "trc_8c39c288a9094392",
+    "layer": "top",
+    "start": [
+     39380000,
+     20500000
+    ],
+    "end": [
+     39380000,
+     22100000
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_956aaa361c3a49d0",
+    "layer": "top",
+    "start": [
+     47000000,
+     29550000
+    ],
+    "end": [
+     47000000,
+     28750000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_973790c084f6444e",
+    "layer": "top",
+    "start": [
+     34000000,
+     23950000
+    ],
+    "end": [
+     34000000,
+     24850000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_991006ae10e4426d",
+    "layer": "top",
+    "start": [
+     27750000,
+     13750000
+    ],
+    "end": [
+     34000000,
+     20000000
+    ],
+    "width": 1000000,
+    "net": "net_5e5669136c044e7c"
+   },
+   {
+    "id": "trc_a975b84892b34228",
+    "layer": "top",
+    "start": [
+     29780000,
+     22635000
+    ],
+    "end": [
+     32415000,
+     22635000
+    ],
+    "width": 1000000,
+    "net": "net_5e5669136c044e7c"
+   },
+   {
+    "id": "trc_ae1ac9da942547e1",
+    "layer": "top",
+    "start": [
+     24500000,
+     17300000
+    ],
+    "end": [
+     26900000,
+     17300000
+    ],
+    "width": 200000,
+    "net": "net_fc7190f75952463b"
+   },
+   {
+    "id": "trc_ae216fdd82da411d",
+    "layer": "top",
+    "start": [
+     39380000,
+     20500000
+    ],
+    "end": [
+     38071852,
+     21808148
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_c072ec32487042cb",
+    "layer": "top",
+    "start": [
+     21000000,
+     22200000
+    ],
+    "end": [
+     22705000,
+     23905000
+    ],
+    "width": 200000,
+    "net": "net_a59a88c1a1dd4cf8"
+   },
+   {
+    "id": "trc_c1b288ad08124001",
+    "layer": "top",
+    "start": [
+     45620000,
+     20500000
+    ],
+    "end": [
+     46970000,
+     20500000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_c3792b756ff14c0b",
+    "layer": "top",
+    "start": [
+     40200000,
+     27500000
+    ],
+    "end": [
+     39450000,
+     27500000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_c9f2589f3e4341b2",
+    "layer": "top",
+    "start": [
+     18000000,
+     14600000
+    ],
+    "end": [
+     15640000,
+     14600000
+    ],
+    "width": 1000000,
+    "net": "net_5e5669136c044e7c"
+   },
+   {
+    "id": "trc_d1cb3e833e194899",
+    "layer": "top",
+    "start": [
+     20500000,
+     37950000
+    ],
+    "end": [
+     23502608,
+     39193721
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_dd801f01de784a89",
+    "layer": "top",
+    "start": [
+     34000000,
+     23950000
+    ],
+    "end": [
+     32800000,
+     23950000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_e1a8753581174eb2",
+    "layer": "top",
+    "start": [
+     29780000,
+     27280000
+    ],
+    "end": [
+     30500000,
+     28000000
+    ],
+    "width": 1000000,
+    "net": "net_84ccf8b3fd804004"
+   },
+   {
+    "id": "trc_e2c64de5adee4aea",
+    "layer": "top",
+    "start": [
+     20500000,
+     37950000
+    ],
+    "end": [
+     17500000,
+     37950000
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_e44673992e45466e",
+    "layer": "top",
+    "start": [
+     21000000,
+     23800000
+    ],
+    "end": [
+     21000000,
+     27550000
+    ],
+    "width": 1000000,
+    "net": "net_84ccf8b3fd804004"
+   },
+   {
+    "id": "trc_e6c059b1cb104247",
+    "layer": "top",
+    "start": [
+     34000000,
+     23950000
+    ],
+    "end": [
+     32974695,
+     24975305
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_eba32b5459354b15",
+    "layer": "top",
+    "start": [
+     39380000,
+     20500000
+    ],
+    "end": [
+     39380000,
+     18900000
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_ed29b07885ae4445",
+    "layer": "top",
+    "start": [
+     34500000,
+     28000000
+    ],
+    "end": [
+     35631371,
+     29131371
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_f12696909f51435d",
+    "layer": "top",
+    "start": [
+     20500000,
+     37950000
+    ],
+    "end": [
+     23500000,
+     37950000
+    ],
+    "width": 1000000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "trc_f45a1a74f07e451d",
+    "layer": "top",
+    "start": [
+     34500000,
+     28000000
+    ],
+    "end": [
+     34500000,
+     26800000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_f6b4256b80d6481b",
+    "layer": "top",
+    "start": [
+     45620000,
+     20500000
+    ],
+    "end": [
+     45620000,
+     22100000
+    ],
+    "width": 600000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "trc_fb93044da5024977",
+    "layer": "top",
+    "start": [
+     24500000,
+     19815000
+    ],
+    "end": [
+     24220000,
+     20095000
+    ],
+    "width": 200000,
+    "net": "net_fc7190f75952463b"
+   }
+  ],
+  "vias": [
+   {
+    "id": "via_0d6dafa5a06346e6",
+    "position": [
+     38071852,
+     21808148
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_1611c8f5a83d4a05",
+    "position": [
+     39380000,
+     18900000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_2147b943c99b4229",
+    "position": [
+     38030000,
+     20500000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_260d74f066224c6f",
+    "position": [
+     26397500,
+     22775000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_2ab6dce3ccac4977",
+    "position": [
+     45620000,
+     22100000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_345485ad3e39436d",
+    "position": [
+     26397500,
+     21225000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_436c3cc29c844d0e",
+    "position": [
+     32974695,
+     24975305
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_591325431d194d89",
+    "position": [
+     27602500,
+     21225000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_5fc832f72a244f5b",
+    "position": [
+     34500000,
+     26800000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_5ff0480719ec486b",
+    "position": [
+     23500000,
+     37950000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_64e9141fa9084c1a",
+    "position": [
+     35200000,
+     23950000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_650d7adead0b486e",
+    "position": [
+     28578957,
+     21862488
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_657437cb278941aa",
+    "position": [
+     17497392,
+     39193721
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_6d5fce3ad9324a00",
+    "position": [
+     39450000,
+     27500000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_71486b2ee25f48ab",
+    "position": [
+     27602500,
+     22775000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_822f1a030dc64691",
+    "position": [
+     35025305,
+     24975305
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_85638787e9c14fcf",
+    "position": [
+     46928148,
+     21808148
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_8da0f3f4e5664ac2",
+    "position": [
+     35631371,
+     29131371
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_8db0da5d94b64c9d",
+    "position": [
+     24500000,
+     14950000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_90677d4a848f4465",
+    "position": [
+     32800000,
+     23950000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_93d05cf3f01343e9",
+    "position": [
+     42550000,
+     27500000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_a5de8c9c5f104823",
+    "position": [
+     34000000,
+     24850000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_a834bc7b58c3478d",
+    "position": [
+     45620000,
+     18900000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_b4a19231a1f745b3",
+    "position": [
+     46970000,
+     20500000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_b8bbfadaee97437b",
+    "position": [
+     29550000,
+     17000000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_c84afa551ea24608",
+    "position": [
+     47000000,
+     28750000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_c86be76295fc4018",
+    "position": [
+     36050000,
+     28000000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_ccbfbf7e0ae14d20",
+    "position": [
+     20500000,
+     36200000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_cfa6d5b712ca4cdf",
+    "position": [
+     43500000,
+     33550000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_d023025774724342",
+    "position": [
+     23502608,
+     39193721
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_e2b997416a5b4384",
+    "position": [
+     35631371,
+     26868629
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_e2d96aefd1fd4c17",
+    "position": [
+     34500000,
+     29200000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_ee9322a0bdfb4f26",
+    "position": [
+     38071852,
+     19191852
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_f575714af2b24a3c",
+    "position": [
+     46928148,
+     19191852
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_9178304e9be94e00"
+   },
+   {
+    "id": "via_f67aea13645e413b",
+    "position": [
+     39380000,
+     22100000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   },
+   {
+    "id": "via_fd7abbcdefe4434f",
+    "position": [
+     17500000,
+     37950000
+    ],
+    "diameter": 600000,
+    "drill": 300000,
+    "net": "net_cce2ce65e7b14b95"
+   }
+  ],
+  "zones": [
+   {
+    "id": "zon_087864c7d6764497",
+    "layer": "in1",
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      64000000,
+      0
+     ],
+     [
+      64000000,
+      40000000
+     ],
+     [
+      0,
+      40000000
+     ]
+    ],
+    "net": "net_9178304e9be94e00",
+    "clearance": 250000,
+    "min_width": 200000,
+    "connection": "thermal",
+    "thermal_gap": 300000,
+    "spoke_width": 400000,
+    "islands": "remove",
+    "priority": 0
+   },
+   {
+    "id": "zon_f154857e53424478",
+    "layer": "in2",
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      64000000,
+      0
+     ],
+     [
+      64000000,
+      40000000
+     ],
+     [
+      0,
+      40000000
+     ]
+    ],
+    "net": "net_cce2ce65e7b14b95",
+    "clearance": 250000,
+    "min_width": 200000,
+    "connection": "thermal",
+    "thermal_gap": 300000,
+    "spoke_width": 400000,
+    "islands": "remove",
+    "priority": 0
+   },
+   {
+    "id": "zon_f207b2ba28904427",
+    "layer": "bottom",
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      64000000,
+      0
+     ],
+     [
+      64000000,
+      40000000
+     ],
+     [
+      0,
+      40000000
+     ]
+    ],
+    "net": "net_9178304e9be94e00",
+    "clearance": 250000,
+    "min_width": 200000,
+    "connection": "thermal",
+    "thermal_gap": 300000,
+    "spoke_width": 400000,
+    "islands": "remove",
+    "priority": 0
+   }
+  ]
+ },
+ "schematic": {
+  "symbols": {
+   "+12V": {
+    "name": "+12V",
+    "category": "Power",
+    "description": "Supply +12V: joins every net with this name",
+    "prefix": "",
+    "value": "+12V",
+    "footprints": [],
+    "power": true,
+    "show_pins": false,
+    "pins": [
+     {
+      "number": "1",
+      "name": "",
+      "x": 0,
+      "y": 0,
+      "angle": 90,
+      "length": 0,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        -1397000,
+        1905000
+       ],
+       [
+        1397000,
+        1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "+5V": {
+    "name": "+5V",
+    "category": "Power",
+    "description": "Supply +5V: joins every net with this name",
+    "prefix": "",
+    "value": "+5V",
+    "footprints": [],
+    "power": true,
+    "show_pins": false,
+    "pins": [
+     {
+      "number": "1",
+      "name": "",
+      "x": 0,
+      "y": 0,
+      "angle": 90,
+      "length": 0,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        -1397000,
+        1905000
+       ],
+       [
+        1397000,
+        1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "Capacitor": {
+    "name": "Capacitor",
+    "category": "Passive",
+    "description": "Capacitor, not polarised",
+    "prefix": "C",
+    "value": "",
+    "footprints": [
+     "C_0805",
+     "C_0402",
+     "C_0603",
+     "C_1206",
+     "C_Disc_P2.50",
+     "C_Disc_P5.00"
+    ],
+    "power": false,
+    "show_pins": false,
+    "pins": [
+     {
+      "number": "1",
+      "name": "",
+      "x": -5080000,
+      "y": 0,
+      "angle": 0,
+      "length": 4572000,
+      "type": "passive"
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": 5080000,
+      "y": 0,
+      "angle": 180,
+      "length": 4572000,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        -508000,
+        -1905000
+       ],
+       [
+        -508000,
+        1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        508000,
+        -1905000
+       ],
+       [
+        508000,
+        1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "Capacitor_Polarised": {
+    "name": "Capacitor_Polarised",
+    "category": "Passive",
+    "description": "Electrolytic capacitor, pin 1 positive",
+    "prefix": "C",
+    "value": "",
+    "footprints": [
+     "CP_Radial_D6.3_P2.50",
+     "CP_Radial_D5.0_P2.00",
+     "CP_Radial_D8.0_P3.50"
+    ],
+    "power": false,
+    "show_pins": false,
+    "pins": [
+     {
+      "number": "1",
+      "name": "+",
+      "x": -5080000,
+      "y": 0,
+      "angle": 0,
+      "length": 4572000,
+      "type": "passive"
+     },
+     {
+      "number": "2",
+      "name": "-",
+      "x": 5080000,
+      "y": 0,
+      "angle": 180,
+      "length": 4572000,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        -508000,
+        -1905000
+       ],
+       [
+        -508000,
+        1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        508000,
+        -1905000
+       ],
+       [
+        508000,
+        1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        508000,
+        1905000
+       ],
+       [
+        889000,
+        1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        508000,
+        -1905000
+       ],
+       [
+        889000,
+        -1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        -2286000,
+        1524000
+       ],
+       [
+        -1270000,
+        1524000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        -1778000,
+        1016000
+       ],
+       [
+        -1778000,
+        2032000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "Connector_02": {
+    "name": "Connector_02",
+    "category": "Connectors",
+    "description": "Connector, 2 pins in one row",
+    "prefix": "J",
+    "value": "",
+    "footprints": [
+     "PinHeader_1x02_P2.54",
+     "TerminalBlock_2P_P5.08",
+     "WireToBoard_2P_P2.50"
+    ],
+    "power": false,
+    "show_pins": true,
+    "pins": [
+     {
+      "number": "1",
+      "name": "",
+      "x": 3810000,
+      "y": 2540000,
+      "angle": 180,
+      "length": 2540000,
+      "type": "passive"
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": 3810000,
+      "y": 0,
+      "angle": 180,
+      "length": 2540000,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        -1270000,
+        -2540000
+       ],
+       [
+        1270000,
+        -2540000
+       ],
+       [
+        1270000,
+        5080000
+       ],
+       [
+        -1270000,
+        5080000
+       ],
+       [
+        -1270000,
+        -2540000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "Diode_Schottky": {
+    "name": "Diode_Schottky",
+    "category": "Diodes",
+    "description": "Schottky diode, pin 1 cathode",
+    "prefix": "D",
+    "value": "",
+    "footprints": [
+     "D_SOD-123",
+     "D_SMA",
+     "D_DO-35_P7.62",
+     "D_DO-41_P10.16"
+    ],
+    "power": false,
+    "show_pins": false,
+    "pins": [
+     {
+      "number": "1",
+      "name": "K",
+      "x": -5080000,
+      "y": 0,
+      "angle": 0,
+      "length": 3810000,
+      "type": "passive"
+     },
+     {
+      "number": "2",
+      "name": "A",
+      "x": 5080000,
+      "y": 0,
+      "angle": 180,
+      "length": 3810000,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        1270000,
+        1270000
+       ],
+       [
+        1270000,
+        -1270000
+       ],
+       [
+        -1270000,
+        0
+       ],
+       [
+        1270000,
+        1270000
+       ]
+      ],
+      "radius": 0,
+      "filled": true
+     },
+     {
+      "points": [
+       [
+        -635000,
+        889000
+       ],
+       [
+        -635000,
+        1270000
+       ],
+       [
+        -1270000,
+        1270000
+       ],
+       [
+        -1270000,
+        -1270000
+       ],
+       [
+        -1905000,
+        -1270000
+       ],
+       [
+        -1905000,
+        -889000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "GND": {
+    "name": "GND",
+    "category": "Power",
+    "description": "Ground: joins every net with this name",
+    "prefix": "",
+    "value": "GND",
+    "footprints": [],
+    "power": true,
+    "show_pins": false,
+    "pins": [
+     {
+      "number": "1",
+      "name": "",
+      "x": 0,
+      "y": 0,
+      "angle": 270,
+      "length": 0,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        -1905000,
+        -1905000
+       ],
+       [
+        1905000,
+        -1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        -1143000,
+        -2667000
+       ],
+       [
+        1143000,
+        -2667000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        -381000,
+        -3429000
+       ],
+       [
+        381000,
+        -3429000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        -1905000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "Inductor": {
+    "name": "Inductor",
+    "category": "Passive",
+    "description": "Inductor",
+    "prefix": "L",
+    "value": "",
+    "footprints": [
+     "L_0805",
+     "L_1206"
+    ],
+    "power": false,
+    "show_pins": false,
+    "pins": [
+     {
+      "number": "1",
+      "name": "",
+      "x": -5080000,
+      "y": 0,
+      "angle": 0,
+      "length": 2540000,
+      "type": "passive"
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": 5080000,
+      "y": 0,
+      "angle": 180,
+      "length": 2540000,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        -2540000,
+        0
+       ],
+       [
+        -2349500,
+        444500
+       ],
+       [
+        -1905000,
+        635000
+       ],
+       [
+        -1460500,
+        444500
+       ],
+       [
+        -1270000,
+        0
+       ],
+       [
+        -1079500,
+        444500
+       ],
+       [
+        -635000,
+        635000
+       ],
+       [
+        -190500,
+        444500
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        190500,
+        444500
+       ],
+       [
+        635000,
+        635000
+       ],
+       [
+        1079500,
+        444500
+       ],
+       [
+        1270000,
+        0
+       ],
+       [
+        1460500,
+        444500
+       ],
+       [
+        1905000,
+        635000
+       ],
+       [
+        2349500,
+        444500
+       ],
+       [
+        2540000,
+        0
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "LED": {
+    "name": "LED",
+    "category": "Diodes",
+    "description": "Light-emitting diode, pin 1 cathode",
+    "prefix": "D",
+    "value": "",
+    "footprints": [
+     "LED_0805",
+     "LED_0603",
+     "LED_THT_D3.0",
+     "LED_THT_D5.0"
+    ],
+    "power": false,
+    "show_pins": false,
+    "pins": [
+     {
+      "number": "1",
+      "name": "K",
+      "x": -5080000,
+      "y": 0,
+      "angle": 0,
+      "length": 3810000,
+      "type": "passive"
+     },
+     {
+      "number": "2",
+      "name": "A",
+      "x": 5080000,
+      "y": 0,
+      "angle": 180,
+      "length": 3810000,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        1270000,
+        1270000
+       ],
+       [
+        1270000,
+        -1270000
+       ],
+       [
+        -1270000,
+        0
+       ],
+       [
+        1270000,
+        1270000
+       ]
+      ],
+      "radius": 0,
+      "filled": true
+     },
+     {
+      "points": [
+       [
+        -1270000,
+        -1270000
+       ],
+       [
+        -1270000,
+        1270000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        254000,
+        1651000
+       ],
+       [
+        -1016000,
+        2921000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        1270000,
+        1651000
+       ],
+       [
+        0,
+        2921000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        -381000,
+        2921000
+       ],
+       [
+        -1016000,
+        2921000
+       ],
+       [
+        -1016000,
+        2286000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        635000,
+        2921000
+       ],
+       [
+        0,
+        2921000
+       ],
+       [
+        0,
+        2286000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "Resistor": {
+    "name": "Resistor",
+    "category": "Passive",
+    "description": "Resistor",
+    "prefix": "R",
+    "value": "",
+    "footprints": [
+     "R_0805",
+     "R_0402",
+     "R_0603",
+     "R_1206",
+     "R_Axial_P10.16"
+    ],
+    "power": false,
+    "show_pins": false,
+    "pins": [
+     {
+      "number": "1",
+      "name": "",
+      "x": -5080000,
+      "y": 0,
+      "angle": 0,
+      "length": 2540000,
+      "type": "passive"
+     },
+     {
+      "number": "2",
+      "name": "",
+      "x": 5080000,
+      "y": 0,
+      "angle": 180,
+      "length": 2540000,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        -2540000,
+        0
+       ],
+       [
+        -2120900,
+        1016000
+       ],
+       [
+        -1270000,
+        -1016000
+       ],
+       [
+        -419100,
+        1016000
+       ],
+       [
+        419100,
+        -1016000
+       ],
+       [
+        1270000,
+        1016000
+       ],
+       [
+        2120900,
+        -1016000
+       ],
+       [
+        2540000,
+        0
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "Source_Current": {
+    "name": "Source_Current",
+    "category": "Simulation",
+    "description": "Current source for the simulation, drives its current out of pin 1",
+    "prefix": "I",
+    "value": "1mA",
+    "footprints": [],
+    "power": false,
+    "show_pins": false,
+    "pins": [
+     {
+      "number": "1",
+      "name": "+",
+      "x": -5080000,
+      "y": 0,
+      "angle": 0,
+      "length": 2540000,
+      "type": "passive"
+     },
+     {
+      "number": "2",
+      "name": "-",
+      "x": 5080000,
+      "y": 0,
+      "angle": 180,
+      "length": 2540000,
+      "type": "passive"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        0,
+        0
+       ]
+      ],
+      "radius": 2540000,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        1524000,
+        0
+       ],
+       [
+        -1524000,
+        0
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     },
+     {
+      "points": [
+       [
+        -635000,
+        762000
+       ],
+       [
+        -1524000,
+        0
+       ],
+       [
+        -635000,
+        -762000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   },
+   "TPS5430DDA": {
+    "show_names": true,
+    "name": "TPS5430DDA",
+    "category": "Regulator Switching",
+    "description": "3A, Step Down Swift Converter, Adjustable Output Voltage, 5.5-36V Input Voltage, PowerSO-8",
+    "prefix": "U",
+    "value": "TPS5430DDA",
+    "footprints": [
+     "TI_SO-PowerPAD-8_ThermalVias"
+    ],
+    "power": false,
+    "show_pins": true,
+    "pins": [
+     {
+      "number": "1",
+      "name": "BOOT",
+      "x": 12700000,
+      "y": 5080000,
+      "angle": 180,
+      "length": 2540000,
+      "type": "input"
+     },
+     {
+      "number": "4",
+      "name": "VSENSE",
+      "x": 12700000,
+      "y": -5080000,
+      "angle": 180,
+      "length": 2540000,
+      "type": "input"
+     },
+     {
+      "number": "5",
+      "name": "EN",
+      "x": -12700000,
+      "y": -5080000,
+      "angle": 0,
+      "length": 2540000,
+      "type": "input"
+     },
+     {
+      "number": "6",
+      "name": "GND",
+      "x": -2540000,
+      "y": -10160000,
+      "angle": 90,
+      "length": 2540000,
+      "type": "power input"
+     },
+     {
+      "number": "7",
+      "name": "VIN",
+      "x": -12700000,
+      "y": 5080000,
+      "angle": 0,
+      "length": 2540000,
+      "type": "power input"
+     },
+     {
+      "number": "8",
+      "name": "PH",
+      "x": 12700000,
+      "y": 0,
+      "angle": 180,
+      "length": 2540000,
+      "type": "output"
+     },
+     {
+      "number": "9",
+      "name": "GNDPAD",
+      "x": 0,
+      "y": -10160000,
+      "angle": 90,
+      "length": 2540000,
+      "type": "power input"
+     },
+     {
+      "number": "2",
+      "name": "NC",
+      "x": -10160000,
+      "y": 2540000,
+      "angle": 0,
+      "length": 0,
+      "type": "not connected"
+     },
+     {
+      "number": "3",
+      "name": "NC",
+      "x": -10160000,
+      "y": -2540000,
+      "angle": 0,
+      "length": 0,
+      "type": "not connected"
+     }
+    ],
+    "shapes": [
+     {
+      "points": [
+       [
+        -10160000,
+        7620000
+       ],
+       [
+        10160000,
+        7620000
+       ],
+       [
+        10160000,
+        -7620000
+       ],
+       [
+        -10160000,
+        -7620000
+       ],
+       [
+        -10160000,
+        7620000
+       ]
+      ],
+      "radius": 0,
+      "filled": false
+     }
+    ]
+   }
+  },
+  "parts": [
+   {
+    "id": "sym_06f4193cf9ad4bb5",
+    "ref": "U1",
+    "value": "TPS5430DDA",
+    "symbol": "TPS5430DDA",
+    "position": [
+     107950000,
+     129540000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": "TI_SO-PowerPAD-8",
+    "pin_map": {},
+    "properties": {
+     "Simulation model": "TPS5430_SIMPLE",
+     "Simulation pins": "1 2 3 4 5 6 7 8 9"
+    }
+   },
+   {
+    "id": "sym_0e44dc8fa16d45d3",
+    "ref": "",
+    "value": "+12V",
+    "symbol": "+12V",
+    "position": [
+     91440000,
+     134620000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_14fe8a4840fe4bff",
+    "ref": "R2",
+    "value": "3.24k",
+    "symbol": "Resistor",
+    "position": [
+     214630000,
+     101600000
+    ],
+    "rotation": 270,
+    "mirrored": false,
+    "footprint": "R_0603",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_2ddee31e60dc4295",
+    "ref": "C4",
+    "value": "220uF 10V",
+    "symbol": "Capacitor_Polarised",
+    "position": [
+     179070000,
+     119380000
+    ],
+    "rotation": 270,
+    "mirrored": false,
+    "footprint": "CP_EIA-7343-31_Kemet-D",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_2eec39efe2d74ab3",
+    "ref": "R1",
+    "value": "10k",
+    "symbol": "Resistor",
+    "position": [
+     214630000,
+     119380000
+    ],
+    "rotation": 270,
+    "mirrored": false,
+    "footprint": "R_0603",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_33fea2dd24614919",
+    "ref": "D2",
+    "value": "Green",
+    "symbol": "LED",
+    "position": [
+     232410000,
+     101600000
+    ],
+    "rotation": 90,
+    "mirrored": false,
+    "footprint": "LED_0805",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_3432499cf13846bd",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     232410000,
+     93980000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_391ff001f63f49b9",
+    "ref": "C3",
+    "value": "10n",
+    "symbol": "Capacitor",
+    "position": [
+     133350000,
+     137160000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": "C_0603",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_429e465a805b4681",
+    "ref": "",
+    "value": "+5V",
+    "symbol": "+5V",
+    "position": [
+     168910000,
+     129540000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_43beaa73c56b4493",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     261620000,
+     129540000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_52e3d1ab17f74073",
+    "ref": "J1",
+    "value": "12V DC",
+    "symbol": "Connector_02",
+    "position": [
+     29210000,
+     132080000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": "TerminalBlock_2P_P5.08",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_54586ebc3754439c",
+    "ref": "",
+    "value": "+12V",
+    "symbol": "+12V",
+    "position": [
+     72390000,
+     132080000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_58ef523884c447b0",
+    "ref": "",
+    "value": "+5V",
+    "symbol": "+5V",
+    "position": [
+     179070000,
+     127000000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_5d3e5c3f637740ec",
+    "ref": "",
+    "value": "+5V",
+    "symbol": "+5V",
+    "position": [
+     214630000,
+     127000000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_6f10720d71ed471c",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     214630000,
+     93980000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_731e47789e94416c",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     179070000,
+     111760000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_79bce720b21e4a67",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     196850000,
+     111760000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_820978d502a94a0d",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     52070000,
+     116840000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_8625dcad5faf4c26",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     72390000,
+     116840000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_8e5c9f0134384088",
+    "ref": "I1",
+    "value": "PULSE(0.5 2 2.5m 10u 10u 5m 10m)",
+    "symbol": "Source_Current",
+    "position": [
+     247650000,
+     119380000
+    ],
+    "rotation": 90,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_8ecd9c2d41104387",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     105410000,
+     116840000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_925de736a61244f4",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     146050000,
+     111760000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_982eb6d46912471d",
+    "ref": "C2",
+    "value": "10u 25V",
+    "symbol": "Capacitor",
+    "position": [
+     72390000,
+     124460000
+    ],
+    "rotation": 270,
+    "mirrored": false,
+    "footprint": "C_1206",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_9aae2309dab5446a",
+    "ref": "D1",
+    "value": "B340A",
+    "symbol": "Diode_Schottky",
+    "position": [
+     146050000,
+     119380000
+    ],
+    "rotation": 270,
+    "mirrored": false,
+    "footprint": "D_SMA",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_a3df0a7fbda8404b",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     247650000,
+     111760000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_a8c26f9b950e49c2",
+    "ref": "C1",
+    "value": "100uF 35V",
+    "symbol": "Capacitor_Polarised",
+    "position": [
+     52070000,
+     124460000
+    ],
+    "rotation": 270,
+    "mirrored": false,
+    "footprint": "CP_Radial_D8.0_P3.50",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_b04d40820f7d445e",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     35560000,
+     132080000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_b7611ec6eb114c4d",
+    "ref": "C5",
+    "value": "100n",
+    "symbol": "Capacitor",
+    "position": [
+     196850000,
+     119380000
+    ],
+    "rotation": 270,
+    "mirrored": false,
+    "footprint": "C_0603",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_b7f817a1e6e5483a",
+    "ref": "J2",
+    "value": "5V 3A",
+    "symbol": "Connector_02",
+    "position": [
+     267970000,
+     129540000
+    ],
+    "rotation": 0,
+    "mirrored": true,
+    "footprint": "TerminalBlock_2P_P5.08",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_bd6c3acf23db417f",
+    "ref": "R3",
+    "value": "1k",
+    "symbol": "Resistor",
+    "position": [
+     232410000,
+     119380000
+    ],
+    "rotation": 270,
+    "mirrored": false,
+    "footprint": "R_0603",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_cc39f36310a94594",
+    "ref": "",
+    "value": "+12V",
+    "symbol": "+12V",
+    "position": [
+     52070000,
+     132080000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_d2da55795b314731",
+    "ref": "L1",
+    "value": "15uH 4A",
+    "symbol": "Inductor",
+    "position": [
+     161290000,
+     129540000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": "L_12x12mm_H6mm",
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_dc326e64c82845ce",
+    "ref": "",
+    "value": "+5V",
+    "symbol": "+5V",
+    "position": [
+     247650000,
+     127000000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_df6af1570e9048c3",
+    "ref": "",
+    "value": "+5V",
+    "symbol": "+5V",
+    "position": [
+     261620000,
+     132080000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_e913c98bb09945b4",
+    "ref": "",
+    "value": "+12V",
+    "symbol": "+12V",
+    "position": [
+     36830000,
+     134620000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_f5aabe80ba5a43b8",
+    "ref": "",
+    "value": "+5V",
+    "symbol": "+5V",
+    "position": [
+     232410000,
+     127000000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_f8bd0f49ec3949bc",
+    "ref": "",
+    "value": "+5V",
+    "symbol": "+5V",
+    "position": [
+     196850000,
+     127000000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   },
+   {
+    "id": "sym_f9b9ee5f0892436a",
+    "ref": "",
+    "value": "GND",
+    "symbol": "GND",
+    "position": [
+     107950000,
+     116840000
+    ],
+    "rotation": 0,
+    "mirrored": false,
+    "footprint": null,
+    "pin_map": {},
+    "properties": {}
+   }
+  ],
+  "wires": [
+   {
+    "id": "wir_09c0369c6e7641aa",
+    "start": [
+     247650000,
+     114300000
+    ],
+    "end": [
+     247650000,
+     111760000
+    ]
+   },
+   {
+    "id": "wir_0e8291ce1d1a49d0",
+    "start": [
+     52070000,
+     119380000
+    ],
+    "end": [
+     52070000,
+     116840000
+    ]
+   },
+   {
+    "id": "wir_11813d21c2da401a",
+    "start": [
+     232410000,
+     114300000
+    ],
+    "end": [
+     232410000,
+     106680000
+    ]
+   },
+   {
+    "id": "wir_23809b76a78e45e5",
+    "start": [
+     72390000,
+     129540000
+    ],
+    "end": [
+     72390000,
+     132080000
+    ]
+   },
+   {
+    "id": "wir_3538ecc2d752425e",
+    "start": [
+     72390000,
+     119380000
+    ],
+    "end": [
+     72390000,
+     116840000
+    ]
+   },
+   {
+    "id": "wir_43a604ac897c48d9",
+    "start": [
+     120650000,
+     129540000
+    ],
+    "end": [
+     146050000,
+     129540000
+    ]
+   },
+   {
+    "id": "wir_4c78d6ce5397480d",
+    "start": [
+     33020000,
+     132080000
+    ],
+    "end": [
+     35560000,
+     132080000
+    ]
+   },
+   {
+    "id": "wir_5c668961f19240cf",
+    "start": [
+     146050000,
+     124460000
+    ],
+    "end": [
+     156210000,
+     124460000
+    ]
+   },
+   {
+    "id": "wir_5cddc159c0564721",
+    "start": [
+     196850000,
+     124460000
+    ],
+    "end": [
+     196850000,
+     127000000
+    ]
+   },
+   {
+    "id": "wir_64172e310ce845f4",
+    "start": [
+     264160000,
+     129540000
+    ],
+    "end": [
+     261620000,
+     129540000
+    ]
+   },
+   {
+    "id": "wir_67c6a48b0198408e",
+    "start": [
+     120650000,
+     134620000
+    ],
+    "end": [
+     128270000,
+     134620000
+    ]
+   },
+   {
+    "id": "wir_76797ee14237489e",
+    "start": [
+     214630000,
+     124460000
+    ],
+    "end": [
+     214630000,
+     127000000
+    ]
+   },
+   {
+    "id": "wir_78b990ace4664dda",
+    "start": [
+     264160000,
+     132080000
+    ],
+    "end": [
+     261620000,
+     132080000
+    ]
+   },
+   {
+    "id": "wir_7915b4fbc2b94466",
+    "start": [
+     146050000,
+     114300000
+    ],
+    "end": [
+     146050000,
+     111760000
+    ]
+   },
+   {
+    "id": "wir_7da680f3e4544b16",
+    "start": [
+     95250000,
+     134620000
+    ],
+    "end": [
+     91440000,
+     134620000
+    ]
+   },
+   {
+    "id": "wir_7dd5398ca63e403a",
+    "start": [
+     232410000,
+     124460000
+    ],
+    "end": [
+     232410000,
+     127000000
+    ]
+   },
+   {
+    "id": "wir_828989c2ecd84cc1",
+    "start": [
+     33020000,
+     134620000
+    ],
+    "end": [
+     36830000,
+     134620000
+    ]
+   },
+   {
+    "id": "wir_87914b8111ec41bd",
+    "start": [
+     138430000,
+     137160000
+    ],
+    "end": [
+     146050000,
+     137160000
+    ]
+   },
+   {
+    "id": "wir_8df4babb2bc04807",
+    "start": [
+     232410000,
+     96520000
+    ],
+    "end": [
+     232410000,
+     93980000
+    ]
+   },
+   {
+    "id": "wir_91130f95f74445d7",
+    "start": [
+     196850000,
+     114300000
+    ],
+    "end": [
+     196850000,
+     111760000
+    ]
+   },
+   {
+    "id": "wir_92b20753aa814758",
+    "start": [
+     105410000,
+     119380000
+    ],
+    "end": [
+     105410000,
+     116840000
+    ]
+   },
+   {
+    "id": "wir_b3eb275a20ce4ace",
+    "start": [
+     179070000,
+     124460000
+    ],
+    "end": [
+     179070000,
+     127000000
+    ]
+   },
+   {
+    "id": "wir_c1bbbdf5709f408f",
+    "start": [
+     166370000,
+     129540000
+    ],
+    "end": [
+     168910000,
+     129540000
+    ]
+   },
+   {
+    "id": "wir_c850301b51df4812",
+    "start": [
+     214630000,
+     114300000
+    ],
+    "end": [
+     214630000,
+     111760000
+    ]
+   },
+   {
+    "id": "wir_e0f3c64afeca499b",
+    "start": [
+     156210000,
+     124460000
+    ],
+    "end": [
+     156210000,
+     129540000
+    ]
+   },
+   {
+    "id": "wir_e157e7eece0d4d0b",
+    "start": [
+     128270000,
+     134620000
+    ],
+    "end": [
+     128270000,
+     137160000
+    ]
+   },
+   {
+    "id": "wir_e88ef2492c2e4edf",
+    "start": [
+     214630000,
+     106680000
+    ],
+    "end": [
+     214630000,
+     109220000
+    ]
+   },
+   {
+    "id": "wir_ea5ce26ca5f64406",
+    "start": [
+     52070000,
+     129540000
+    ],
+    "end": [
+     52070000,
+     132080000
+    ]
+   },
+   {
+    "id": "wir_f25e6bd5ef5e4023",
+    "start": [
+     179070000,
+     114300000
+    ],
+    "end": [
+     179070000,
+     111760000
+    ]
+   },
+   {
+    "id": "wir_f3e5169ccd7049d8",
+    "start": [
+     120650000,
+     124460000
+    ],
+    "end": [
+     123190000,
+     124460000
+    ]
+   },
+   {
+    "id": "wir_f6d7a16a393a48d5",
+    "start": [
+     214630000,
+     96520000
+    ],
+    "end": [
+     214630000,
+     93980000
+    ]
+   },
+   {
+    "id": "wir_fa7b7f61a6364166",
+    "start": [
+     107950000,
+     119380000
+    ],
+    "end": [
+     107950000,
+     116840000
+    ]
+   },
+   {
+    "id": "wir_fd0f0aa9c73f49a1",
+    "start": [
+     247650000,
+     124460000
+    ],
+    "end": [
+     247650000,
+     127000000
+    ]
+   },
+   {
+    "id": "wir_fd12ef29ce6f4422",
+    "start": [
+     146050000,
+     137160000
+    ],
+    "end": [
+     146050000,
+     124460000
+    ]
+   }
+  ],
+  "junctions": [],
+  "labels": [
+   {
+    "id": "lbl_0a8e89bbf3074a45",
+    "position": [
+     120650000,
+     134620000
+    ],
+    "text": "BOOT",
+    "rotation": 0
+   },
+   {
+    "id": "lbl_692aa08be21f465a",
+    "position": [
+     146050000,
+     124460000
+    ],
+    "text": "PH",
+    "rotation": 0
+   },
+   {
+    "id": "lbl_72d740ea7e9048cd",
+    "position": [
+     214630000,
+     109220000
+    ],
+    "text": "FB",
+    "rotation": 90
+   },
+   {
+    "id": "lbl_78aa13aa27ca4c09",
+    "position": [
+     123190000,
+     124460000
+    ],
+    "text": "FB",
+    "rotation": 0
+   },
+   {
+    "id": "lbl_b87a1de8335d40f9",
+    "position": [
+     214630000,
+     111760000
+    ],
+    "text": "FB",
+    "rotation": 270
+   }
+  ],
+  "no_connects": [
+   {
+    "id": "ncm_1889b6ba5d8441dd",
+    "position": [
+     97790000,
+     127000000
+    ]
+   },
+   {
+    "id": "ncm_6a32f441ce7845c8",
+    "position": [
+     95250000,
+     124460000
+    ]
+   },
+   {
+    "id": "ncm_7fe37db29c704cbc",
+    "position": [
+     97790000,
+     132080000
+    ]
+   }
+  ],
+  "erc": {
+   "severities": {},
+   "exceptions": []
+  },
+  "simulation": {
+   "analysis": "tran",
+   "duration": 0.004,
+   "step": 0.0,
+   "power_on": true,
+   "source": "",
+   "dc_start": 0.0,
+   "dc_stop": 5.0,
+   "dc_step": 0.05,
+   "ac_start": 10.0,
+   "ac_stop": 1000000.0,
+   "ac_points": 20,
+   "temperature": 27.0,
+   "supplies": {
+    "+5V": null
+   },
+   "probes": [
+    {
+     "kind": "v",
+     "symbol": "sym_06f4193cf9ad4bb5",
+     "pin": "8"
+    },
+    {
+     "kind": "v",
+     "symbol": "sym_d2da55795b314731",
+     "pin": "2"
+    },
+    {
+     "kind": "i",
+     "symbol": "sym_d2da55795b314731",
+     "pin": "1"
+    }
+   ],
+   "models": "* The TPS5430 in short: 500 kHz, slow start and control of the duty cycle. Starts 8 times faster than the real one\n.subckt TPS5430_SIMPLE boot nc1 nc2 fb en gnd vin ph pad\nBref r 0 V = 1.221 * min(1, time / 1m) - 0.1 * max(0, 1 - time / 20u)\nGerr 0 c r fb 10u\nCint c 0 380p IC=0\nRint c 0 1g\nEx xb 0 fb 0 1\nRx xb x 1k\nCx x 0 2n\nD1 c top DLIM\nD2 0 c DLIM\nVtop top 0 0.87\nVsaw saw 0 PULSE(0 1 0 1.98u 10n 10n 2u)\nBon on 0 V = min(0.87, V(c) + 3*(V(r)-V(fb)) - 43*(V(fb)-V(x))) > V(saw) ? 1 : 0\nS1 vin ph on 0 power\nRb boot ph 1meg\nRn1 nc1 0 1meg\nRn2 nc2 0 1meg\nRe en 0 1meg\nRp pad gnd 1m\nRf fb gnd 10meg\n.model DLIM D(N=0.01)\n.model power SW(VT=0.5 VH=0.1 RON=0.11 ROFF=1e6)\n.ends"
+  }
+ },
+ "editor": {
+  "grid": 500000,
+  "units": "mm",
+  "workspace": "schematic"
+ }
+}

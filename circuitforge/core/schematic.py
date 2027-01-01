@@ -43,6 +43,15 @@ class PinType(StrEnum):
     NOT_CONNECTED = "not connected"
 
 
+#: Sheet sizes from A4 to A0, all wider than high.
+SHEETS = tuple((mm(w), mm(h)) for w, h in ((297, 210), (420, 297), (594, 420), (841, 594), (1189, 841)))
+
+
+def sheet_for(width: int, height: int) -> tuple[int, int]:
+    """The smallest sheet with room for a drawing of this size, or the largest one."""
+    return next((s for s in SHEETS if width <= s[0] and height <= s[1]), SHEETS[-1])
+
+
 @dataclass(frozen=True, slots=True)
 class PinDef:
     number: str

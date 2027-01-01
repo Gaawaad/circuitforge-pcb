@@ -182,7 +182,9 @@ class SheetCanvas(BaseCanvas):
         p = QPainter(pixmap)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         info = self.state.board.info
-        self.renderer.draw_sheet(p, self.view, info, self.state.display_name, self.width(), self.height())
+        self.renderer.draw_sheet(
+            p, self.view, info, self.state.display_name, self.width(), self.height(), design.bbox()
+        )
         clip = self.view.visible_box(self.width(), self.height())
         objects = [o for k, o in design.objects.items() if k not in hidden]
         self.renderer.draw_objects(p, self.view, objects, clip)

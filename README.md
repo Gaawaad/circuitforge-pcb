@@ -48,7 +48,19 @@ The pictures show the example that comes with the program, sample files made for
 
 ![The window with the examples](docs/screenshot-examples.png)
 
-*Eleven example circuits, each with schematic and board, to open and change.*
+*Sixteen example circuits, each with schematic and board, to open and change.*
+
+![A board with an STM32 and Ethernet on 6 layers](docs/screenshot-ethernet.png)
+
+*The largest example: an STM32 with Ethernet, microSD and USB-C on 6 copper layers.*
+
+![The six copper layers of this board side by side](docs/screenshot-layers.png)
+
+*Its copper layers one by one. Most signals run on the top and on one inner layer. The others are planes for ground and 3.3 V.*
+
+![Three boards with 4 layers](docs/screenshot-multilayer.png)
+
+*Three of the examples with 4 layers: a stepper motor driver, an RP2040 board and an ESP32 board.*
 
 ![A draft from a PDF beside the page that it came from](docs/screenshot-draft.png)
 
@@ -118,7 +130,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Area | Features |
 | --- | --- |
 | Projects | New, open, save, Save As, recent files, autosave, crash recovery, a backup of the previous save |
-| Examples | Eleven circuits with schematic and routed board, ten of them with a simulation: 555 blinker, two-LED flasher, power supply, night light, motor speed control, LED chaser, microphone preamplifier, LM386 amplifier, low-pass filter, level shifter, Arduino-compatible board |
+| Examples | Sixteen circuits with schematic and routed board, eleven of them with a simulation: 555 blinker, two-LED flasher, power supply, night light, motor speed control, LED chaser, microphone preamplifier, LM386 amplifier, low-pass filter, level shifter, Arduino-compatible board. Five have inner copper layers: step-down converter, stepper motor driver, RP2040 board and ESP32 board with 4 layers, and an STM32 board with Ethernet with 6 |
 | Proteus projects | Import of Proteus 8 files (`.pdsprj`, tested with 8.6 and 8.13) as a new project, with a report of what was changed or left out; the original is never written to |
 | KiCad projects | Import of KiCad 6 to 10 projects (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`) with all sheets on one page, inner copper layers, net classes and limits, and a report of what was changed or left out; the originals are never written to |
 | Altium projects | Import of Altium Designer projects (`.PrjPcb`, `.SchDoc`, `.PcbDoc`) with all sheets on one page, inner copper layers and planes, copper areas, net classes and limits, and a report of what was changed or left out; the originals are never written to |

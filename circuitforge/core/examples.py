@@ -104,6 +104,48 @@ EXAMPLES: tuple[Example, ...] = (
         "so this one has no simulation.",
         simulated=False,
     ),
+    Example(
+        "step-down-converter",
+        "12 V to 5 V converter for 3 A, 4 layers",
+        "A TPS5430 switches the input on and off 500,000 times a second, and a coil and capacitors make a steady 5 V "
+        "from it. Little power is lost, so it needs no heat sink. Two inner planes carry the ground and the heat.",
+        "Press F9 to see the output start, and how little it moves when the load jumps to 2 A. On the PCB, see how short the loop between "
+        "C1, U1 and D1 is.",
+    ),
+    Example(
+        "stepper-driver",
+        "Quiet stepper motor driver, 4 layers",
+        "A TMC2209 moves the motor of a 3D printer or a small machine in fine steps. It takes signals for step and "
+        "direction from a microcontroller. A potentiometer sets the current.",
+        "Look at the 9 vias below U1, which lead its heat into the planes, and at the wide traces to the motor.",
+        simulated=False,
+    ),
+    Example(
+        "rp2040-board",
+        "RP2040 board with USB-C, 4 layers",
+        "A small board with the chip of the Raspberry Pi Pico, 16 MB of memory, buttons for BOOTSEL and reset, and "
+        "headers for a breadboard.",
+        "Switch the inner layers on and off: one is a ground plane, the other one brings 3.3 V to every pin through "
+        "a short via.",
+        simulated=False,
+    ),
+    Example(
+        "esp32-board",
+        "ESP32 Wi-Fi board with USB-C, 4 layers",
+        "An ESP32 module for Wi-Fi and Bluetooth with a USB serial chip. Two transistors start the download of a "
+        "program without pressing a button.",
+        "Look at the end of the board with the antenna: no layer has copper there, so that the radio works well.",
+        simulated=False,
+    ),
+    Example(
+        "ethernet-board",
+        "STM32 board with Ethernet, 6 layers",
+        "An STM32F407 with a LAN8720A for a 100 Mbit network, a microSD card, USB-C and a debug connector. "
+        "This is the largest example.",
+        "Open the Pairs panel: USB and the network lines run as differential pairs with 90 and 100 ohms over a "
+        "ground plane.",
+        simulated=False,
+    ),
 )
 
 
