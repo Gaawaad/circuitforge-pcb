@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection; only 3D models of library parts are fetched when you want them. An optional AI assistant can use a service of your choice.
 
-Version 3.7 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
+Version 3.8 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, and Gerber and drill files of any program.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -13,6 +13,10 @@ The pictures show the example that comes with the program, sample files made for
 ![The PCB editor with the example board](docs/screenshot.png)
 
 *The PCB editor. The bar below the board sets what can be selected.*
+
+![Five placements of a power supply, compared with the present one](docs/screenshot-placements.png)
+
+*Recommended placements. Inputs, outputs and the supply go to the edges where they belong.*
 
 ![Two differential pairs on a 4-layer board](docs/screenshot-pairs.png)
 
@@ -102,7 +106,7 @@ The pictures show the example that comes with the program, sample files made for
 
 ## Run it
 
-**Windows, without installing anything:** start `CircuitForge-3.7.0.exe`. The same program is also available as `CircuitForge-3.7.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
+**Windows, without installing anything:** start `CircuitForge-3.8.0.exe`. The same program is also available as `CircuitForge-3.8.0-windows-x64.zip`, a folder that opens faster. The program is not code-signed, so Windows may show a SmartScreen warning the first time.
 
 **From source (Windows, Linux, macOS), with Python 3.11 or newer:**
 
@@ -117,7 +121,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.7
+## What works in 3.8
 
 | Area | Features |
 | --- | --- |
@@ -147,7 +151,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on all layers, with vias to inner planes, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made. The search runs beside your work, with live progress for every problem |
 | Simulation | Operating point, DC sweep, AC response and behaviour over time with ngspice; probes in the schematic, plots with markers, tables of voltages, currents and power; generic models for common parts or SPICE models of your own; explanations when a circuit cannot be calculated ([more](docs/simulation.md)) |
 | Calculators | Trace width, voltage drop, vias, heat, voltage divider, LED resistor, RC filter, decoupling and impedance, each with its formula, assumptions and limits; a look at the capacitors of every supply pin ([more](docs/calculators.md)) |
-| Placement and tidying | Suggested places for all or selected parts, and shorter ways with clean 45° corners for existing traces; shown with their effect on the rule checks before anything changes |
+| Placement and tidying | Up to five placements of the whole board side by side, with a recommendation and its reasons: connectors go to the edges where inputs, outputs and the supply belong, on boards of any shape; suggested places for selected parts; and shorter ways with clean 45° corners for existing traces; shown with their effect on the rule checks before anything changes |
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
 | 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; parts with a missing model are marked; pictures can be saved |
@@ -201,7 +205,7 @@ Press **F2** in the application for all shortcuts.
 - Gerber and drill files are shown and compared, not turned into a board that can be edited. They hold shapes, not parts. Drill files that do not state their number format are read in the way that fits the board.
 - The simulation uses generic, simplified models unless you add a manufacturer's model. Results show how a circuit works in principle, not its exact limits. Traces, tolerances and noise are not part of it.
 - The calculators are first estimates with simple formulas. The trace width formula is IPC-2221, not the newer IPC-2152.
-- **Arrange parts** makes connections short and keeps the rules. It does not know about heat, noise, fast signals, the best place for a decoupling capacitor, or where a connector should face. Connectors and mounting holes stay where they are unless you select them.
+- **Recommend placements** and **Arrange parts** make connections short and keep the rules. They do not know about heat, strong currents, fast signals or the housing. What a connector is for is a guess, so check the list on the left of the window. Connectors turn in steps of 90°, also on round boards, and all parts stay on their side of the board.
 - The design rules check covers geometry only. Apart from the impedance of differential pairs, it knows nothing about signals: not how much current a trace carries, how hot it gets, or whether a signal arrives cleanly.
 - The checks do not cover the width of slots, solder mask openings or castellated edges.
 - Presets repeat figures that were read from the manufacturers' pages on 2026-12-29. They are the least a process accepts and can change, so check the page before ordering.

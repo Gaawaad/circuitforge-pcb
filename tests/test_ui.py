@@ -115,10 +115,10 @@ def ui(app, tmp_path, monkeypatch):
     yield driver
     for editor in driver.w.own_parts._editors.values():
         editor.model.doc.mark_saved()
-    assert not errors, chr(10).join(errors)
     driver.state.mark_saved()
     driver.w.close()
     driver.w.deleteLater()
+    assert not errors, chr(10).join(errors)  # last, because a window left open disturbs the next test
 
 
 def test_the_version_1_acceptance_workflow(ui, tmp_path):
@@ -569,6 +569,7 @@ def test_every_tool_and_menu_action_runs(ui, monkeypatch):
     monkeypatch.setattr("circuitforge.ui.board_workspace.CopperLayersDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.BoardShapeDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.FitBoardDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.board_workspace.PlacementsDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.board_workspace.TextDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.fab_view.QFileDialog.getOpenFileNames", lambda *_a: ([], ""))

@@ -13,7 +13,7 @@ import math
 import random
 import time
 from collections import defaultdict
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from .autoroute import route_again, without_copper
@@ -23,7 +23,8 @@ from .effects import check_board
 from .geometry import Point, bbox_of, point_in_polygon
 from .model import Board, Changes, Component, Layer, PadKind, natural_key, place_pads
 from .ops import OperationError
-from .placing import find_spot
+from .pacing import breathe
+from .placing import find_spot, free_places
 from .repairs import repair
 from .schematic import Schematic
 from .units import mm
@@ -199,7 +200,7 @@ class _Table:
         self.parts = parts
         ids = {c.id: k for k, c in enumerate(parts)}
         assert board.outline
-        self.edge = board.outline.points
+        self.edge = _coarse(board.outline.points)
         self.area = bbox_of(self.edge)
         self.square = len(self.edge) == 4 and _area(self.edge) > 0.999 * _box_area(self.area)
         self.boxes: list[list[Box]] = []  # by part and turn, around the position
@@ -301,16 +302,23 @@ class _Table:
         x0, y0, x1, y1 = self.boxes[i][turn]
         return (x + x0, y + y0, x + x1, y + y1)
 
-    def crowding(self, i: int, places: list[Place]) -> float:
-        """How far a part overlaps with others or leaves the board."""
+    def crowding(self, i: int, places: list[Place], at_edge: Collection[int] = ()) -> float:
+        """How far a part overlaps with others or leaves the board. Those ``at_edge`` are meant to touch it."""
         box, side = self.box(i, places[i]), self.parts[i].side
         total = 0.0
-        for k, place in enumerate(places):
-            if k != i and (self.parts[k].side is side or self.through[k] or self.through[i]):
-                total += _overlap(box, self.box(k, place), GAP)
+        # Most parts are far away, and this runs millions of times, so that is found out first.
+        low_x, low_y, high_x, high_y = box[0] - GAP, box[1] - GAP, box[2] + GAP, box[3] + GAP
+        for k, (x, y, turn) in enumerate(places):
+            a, b, c, d = self.boxes[k][turn]
+            if x + a >= high_x or x + c <= low_x or y + b >= high_y or y + d <= low_y or k == i:
+                continue
+            if self.parts[k].side is side or self.through[k] or self.through[i]:
+                total += _overlap(box, (x + a, y + b, x + c, y + d), GAP)
         for other, where, through in self.fixed:
             if where is side or through or self.through[i]:
                 total += _overlap(box, other, GAP)
+        if i in at_edge:
+            return total
         x0, y0, x1, y1 = self.area
         total += 2 * sum(
             max(0, d) for d in (x0 + GAP - box[0], y0 + GAP - box[1], box[2] + GAP - x1, box[3] + GAP - y1)
@@ -319,6 +327,17 @@ class _Table:
             corners = ((box[0], box[1]), (box[0], box[3]), (box[2], box[1]), (box[2], box[3]))
             total += sum(mm(5) for p in corners if not point_in_polygon(p, self.edge))
         return total
+
+
+def _coarse(points: tuple[Point, ...]) -> tuple[Point, ...]:
+    """The same line with fewer corners on its curves, which is exact enough for a search."""
+    if len(points) <= 40:
+        return points
+    kept = [points[0]]
+    for p in points[1:]:
+        if math.dist(p, kept[-1]) >= mm(2):
+            kept.append(p)
+    return tuple(kept) if len(kept) > 2 else points
 
 
 def _area(points: tuple[Point, ...]) -> float:
@@ -330,8 +349,16 @@ def _box_area(box: Box) -> float:
 
 
 def _anneal(
-    board: Board, sheet: Schematic | None, parts: list[Component], seed: int, wanted: Callable[[], bool]
+    board: Board,
+    sheet: Schematic | None,
+    parts: list[Component],
+    seed: int,
+    wanted: Callable[[], bool],
+    rails: Mapping[int, Sequence[Place]] | None = None,
+    effort: float = 1.0,
 ) -> list[Place]:
+    """``rails`` holds the only places that some of the parts can take, in an order where neighbours are close."""
+    rails = rails or {}
     table, rng, n = _Table(board, sheet, parts), random.Random(seed), len(parts)
     x0, y0, x1, y1 = table.area
     size = max(x1 - x0, y1 - y0)
@@ -341,18 +368,23 @@ def _anneal(
         if not _inside(c, table.edge):
             x, y = rng.randint(x0, x1), rng.randint(y0, y1)
         places.append((x, y, 0))
-    steps = min(120_000, 6_000 + 4_000 * n)
+    at = {i: min(range(len(rail)), key=lambda k: math.dist(rail[k][:2], places[i][:2])) for i, rail in rails.items()}
+    for i, k in at.items():
+        places[i] = rails[i][k]
+    steps = round(min(120_000, 6_000 + 4_000 * n) * effort)
     lengths = [table.length(k, places) for k in range(len(table.nets))]
 
     def score(which: Collection[int], push: float) -> float:
-        return push * sum(table.crowding(i, places) for i in which)
+        return push * sum(table.crowding(i, places, rails) for i in which)
 
     hot, cold = size / 4, size / 2000
     best, best_cost = list(places), math.inf
     for step in range(steps):
         share = step / steps
-        if step % 500 == 0 and not wanted():
-            break
+        if step % 500 == 0:
+            breathe()
+            if not wanted():
+                break
         heat = hot * (cold / hot) ** share
         push = 1.0 + 9.0 * share
         reach = max(mm(0.5), size / 2 * (1 - share) ** 2)
@@ -360,15 +392,22 @@ def _anneal(
         which = [i]
         old = {i: places[i]}
         kind = rng.random()
-        if kind < 0.15 and n > 1:
+        rail = rails.get(i)
+        if kind < 0.15 and n > 1 and not rail:
             k = rng.randrange(n - 1)
             k += k >= i
-            which.append(k)
-            old[k] = places[k]
+            if k not in rails:
+                which.append(k)
+                old[k] = places[k]
         touched = {net for p in which for net in table.of_part[p]}
         before = sum(lengths[t] for t in touched) + score(which, push)
         x, y, turn = places[i]
-        if len(which) == 2:
+        was = at.get(i, 0)
+        if rail:
+            far = len(rail) if kind < 0.3 else max(1, round(len(rail) / 4 * (1 - share) ** 2))
+            at[i] = (was + rng.randint(-far, far)) % len(rail)
+            places[i] = rail[at[i]]
+        elif len(which) == 2:
             a, b = places[which[1]], places[i]
             places[i], places[which[1]] = (a[0], a[1], turn), (b[0], b[1], a[2])
         elif kind < 0.35:
@@ -383,6 +422,8 @@ def _anneal(
         else:
             for p, place in old.items():
                 places[p] = place
+            if rail:
+                at[i] = was
         if step % (10 * n) == 0 and share > 0.7:
             cost = sum(lengths) + score(range(n), 10.0)
             if cost < best_cost:
@@ -391,13 +432,32 @@ def _anneal(
     return places if cost <= best_cost else best
 
 
-def _legalise(board: Board, parts: list[Component], places: list[Place]) -> Board | None:
-    """The parts at allowed positions close to the suggested ones, the large ones first."""
+def _legalise(
+    board: Board,
+    parts: list[Component],
+    places: list[Place],
+    rails: Mapping[int, Sequence[Place]] | None = None,
+    spare: Callable[[Board, Component, Point], Component | None] = lambda *_: None,
+) -> Board | None:
+    """The parts at allowed positions close to the suggested ones, those on rails and the large ones first.
+
+    ``spare`` finds another place for a part whose rail is full."""
+    rails = rails or {}
     ids = {c.id for c in parts}
     placed = Board({k: o for k, o in board.objects.items() if k not in ids})
-    order = sorted(range(len(parts)), key=lambda i: (-_box_area(bbox_of(parts[i].courtyard())), i))
+    order = sorted(range(len(parts)), key=lambda i: (i not in rails, -_box_area(bbox_of(parts[i].courtyard())), i))
     for i in order:
+        breathe()
         x, y, turn = places[i]
+        if rail := rails.get(i):
+            comp = _first_free(
+                placed, parts[i], sorted(rail, key=lambda p: (math.dist(p[:2], (x, y)), p[2] != turn, p))
+            )
+            comp = comp or spare(placed, parts[i], (x, y))
+            if comp is None:
+                return None
+            placed.apply({comp.id: comp})
+            continue
         for more in (0, 1, 2, 3):
             comp = replace(parts[i], rotation=(parts[i].rotation + 90 * (turn + more)) % 360)
             if spot := find_spot(placed, comp, (x, y)):
@@ -407,6 +467,17 @@ def _legalise(board: Board, parts: list[Component], places: list[Place]) -> Boar
             return None
     # Keep the order of the objects, so that nothing else depends on this.
     return Board({k: placed.objects.get(k, o) for k, o in board.objects.items()})
+
+
+def _first_free(board: Board, comp: Component, places: Iterable[Place]) -> Component | None:
+    free: dict[int, Callable[[Point], bool]] = {}
+    for x, y, turn in places:
+        turned = replace(comp, position=(x, y), rotation=(comp.rotation + 90 * turn) % 360)
+        if turn not in free:
+            free[turn] = free_places(board, turned)
+        if free[turn]((x, y)):
+            return turned
+    return None
 
 
 def traces_length(board: Board, net: str | None = None) -> float:

@@ -20,6 +20,7 @@ from ..core.library import footprint_library
 from ..core.matching import match_group, match_pair
 from ..core.model import Board, Changes, Component, IntegrityError, Layer, natural_key
 from ..core.ops import OperationError
+from ..core.placements import Kind, placement_of
 from ..core.repairs import Repair, repair, repair_all, route_nets, update_board
 from ..core.rule_ops import add_length_group
 from ..core.schematic import Schematic, Symbol
@@ -29,6 +30,7 @@ from .answers import Change
 from .edits import EDITS, Edit, find_comp, find_net, layer_in, layer_text
 
 BUILDS_ON = "It builds on a change that is not chosen"
+PLANS = (Kind.FLOW, Kind.POWER, Kind.ONE_SIDE, Kind.SHORT)
 EVERYTHING = ("", "*", "all", "everything", "all nets", "all problems")
 
 
@@ -247,6 +249,10 @@ def _arranged(change: Change, board: Board, sheet: Schematic, seconds: float, wa
     only = None
     if change.target.casefold() not in EVERYTHING:
         only = {find_comp(board, ref).id for ref in change.target.replace(",", " ").split()}
+    plan_name = (change.value or "").strip().casefold()
+    if only is None and plan_name in PLANS:
+        placed = placement_of(board, sheet, Kind(plan_name), wanted)
+        return Edit(placed.changes, {}, placed.text)
     found = arrange(board, sheet, only, seconds, wanted)
     return Edit(found.changes, {}, found.text)
 

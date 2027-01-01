@@ -116,14 +116,21 @@ def edges(points: Sequence[Point]) -> Iterable[tuple[Point, Point]]:
 
 
 def point_in_polygon(p: Point, polygon: Sequence[Point]) -> bool:
-    """Even-odd test. Points on the boundary count as inside."""
+    """True inside or on the edge (even-odd rule)."""
+    x, y = p
     inside = False
-    for a, b in edges(polygon):
-        cross = _cross(a, b, p)
-        if cross == 0 and _on_segment(p, a, b):
+    a = polygon[-1] if polygon else p
+    for b in polygon:
+        ya, yb = a[1], b[1]
+        if (ya < y and yb < y) or (ya > y and yb > y):  # most sides of a curve are above or below
+            a = b
+            continue
+        turn = (b[0] - a[0]) * (y - ya) - (yb - ya) * (x - a[0])
+        if turn == 0 and _on_segment(p, a, b):
             return True
-        if (a[1] > p[1]) != (b[1] > p[1]) and (cross > 0) == (b[1] > a[1]):
+        if (ya > y) != (yb > y) and (turn > 0) == (yb > ya):
             inside = not inside
+        a = b
     return inside
 
 

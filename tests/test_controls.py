@@ -65,6 +65,7 @@ def window(ui, monkeypatch):  # noqa: F811
     monkeypatch.setattr("circuitforge.ui.pairs_panel.PairDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.board_workspace.BoardShapeDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.board_workspace.FitBoardDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
+    monkeypatch.setattr("circuitforge.ui.board_workspace.PlacementsDialog.exec", lambda _d: 0)
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a: ("", ""))
     ui.w.open_example()
     ui.w.sheet.canvas.ask_text = lambda *_a: "reason"
