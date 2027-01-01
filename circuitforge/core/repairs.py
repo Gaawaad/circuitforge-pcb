@@ -46,7 +46,7 @@ from .ops import OperationError
 from .pacing import Cancelled, finished
 from .placing import find_spot, neighbourhood, place_new_parts
 from .rules import Limits
-from .schematic import Label, PinType, Schematic, Symbol
+from .schematic import Label, PinType, Schematic, Symbol, sheet_of
 from .sheet_edits import GROUNDS, connect_pin, is_connected, mark_unused, supplies
 from .sheet_ops import SheetChanges
 from .sync import plan_board_update
@@ -1272,7 +1272,7 @@ def _name_net(sheet: Schematic, pin: PinRef, name: str | None) -> SheetChanges:
     symbol = next((s for s in symbol_library().values() if s.power and s.value == name), None)
     if symbol is None:
         raise OperationError(f"There is no power symbol {name}")
-    _, changes = sheet_ops.add_symbol(sheet, symbol, pin.position)
+    _, changes = sheet_ops.add_symbol(sheet, symbol, pin.position, sheet=pin.symbol.sheet)
     return changes
 
 
@@ -1282,9 +1282,11 @@ def _loose_wire(issue: Issue, sheet: Schematic) -> Iterator[Way]:
         return
     netlist = build_netlist(sheet)
     own = netlist.by_object.get(issue.objects[0])
+    page = sheet_of(sheet.objects.get(issue.objects[0]))
     free = [
         PinRef(s, p)
         for s in sheet.parts
+        if s.sheet == page
         for p in s.symbol.pins
         if not is_connected(n := netlist.by_pin.get((s.id, p.number))) and n is not own
     ]
@@ -1292,7 +1294,7 @@ def _loose_wire(issue: Issue, sheet: Schematic) -> Iterator[Way]:
         if dist(pin.position, end) <= mm(7.62):  # it plainly was meant to reach it
             corner = (pin.position[0], end[1])
             path = (end, corner, pin.position)
-            yield f"Extend a wire to {pin.label}", lambda: ({}, sheet_ops.add_wires(path))
+            yield f"Extend a wire to {pin.label}", lambda: ({}, sheet_ops.add_wires(path, page))
     yield "Remove a wire that leads nowhere", lambda: ({}, _without_tail(sheet, issue.objects[0]))
 
 

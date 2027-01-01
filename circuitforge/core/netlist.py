@@ -7,7 +7,10 @@ from dataclasses import dataclass, field
 
 from .geometry import Point
 from .model import natural_key
-from .schematic import Junction, Label, NoConnect, PinDef, Schematic, Symbol, Wire
+from .schematic import Junction, Label, NoConnect, PinDef, Schematic, Symbol, Wire, sheet_of
+
+#: A point of one sheet.
+Spot = tuple[str, Point]
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +30,10 @@ class PinRef:
     def position(self) -> Point:
         return self.symbol.pin_position(self.pin)
 
+    @property
+    def spot(self) -> Spot:
+        return self.symbol.sheet, self.position
+
 
 @dataclass(slots=True)
 class SheetNet:
@@ -43,6 +50,10 @@ class SheetNet:
         ids = {w.id for w in self.wires} | {x.id for x in self.labels} | {s.id for s in self.power} | set(self.marks)
         return ids | {p.symbol.id for p in self.pins}
 
+    def sheets(self) -> set[str]:
+        """Ids of the sheets that the net reaches."""
+        return {p.symbol.sheet for p in self.pins} | {sheet_of(o) for o in (*self.power, *self.labels, *self.wires)}
+
 
 @dataclass(slots=True)
 class Netlist:
@@ -52,7 +63,7 @@ class Netlist:
     #: wire, label, power symbol or mark id -> net
     by_object: dict[str, SheetNet] = field(default_factory=dict)
     #: points where a junction dot is drawn
-    dots: set[Point] = field(default_factory=set)
+    dots: set[Spot] = field(default_factory=set)
     #: wire ends that touch nothing: (wire id, point)
     loose_ends: list[tuple[str, Point]] = field(default_factory=list)
     #: ids of labels, junctions and no-connect marks that touch nothing
@@ -75,29 +86,34 @@ def on_wire(p: Point, w: Wire) -> bool:
     )
 
 
-class _WireIndex:
-    """Finds the wires through a point. Horizontal and vertical wires are looked up by line."""
+class WireIndex:
+    """Finds the wires through a point of a sheet. Horizontal and vertical wires are looked up by line."""
 
     def __init__(self, wires: list[Wire]) -> None:
-        self.rows: dict[int, list[Wire]] = defaultdict(list)
-        self.columns: dict[int, list[Wire]] = defaultdict(list)
-        self.slanted: list[Wire] = []
+        self.rows: dict[tuple[str, int], list[Wire]] = defaultdict(list)
+        self.columns: dict[tuple[str, int], list[Wire]] = defaultdict(list)
+        self.slanted: dict[str, list[Wire]] = defaultdict(list)
         for w in wires:
             if w.start[1] == w.end[1]:
-                self.rows[w.start[1]].append(w)
+                self.rows[w.sheet, w.start[1]].append(w)
             elif w.start[0] == w.end[0]:
-                self.columns[w.start[0]].append(w)
+                self.columns[w.sheet, w.start[0]].append(w)
             else:
-                self.slanted.append(w)
+                self.slanted[w.sheet].append(w)
 
-    def through(self, p: Point) -> list[Wire]:
-        near = (*self.rows.get(p[1], ()), *self.columns.get(p[0], ()), *self.slanted)
+    def through(self, spot: Spot) -> list[Wire]:
+        sheet, p = spot
+        near = (*self.rows.get((sheet, p[1]), ()), *self.columns.get((sheet, p[0]), ()), *self.slanted.get(sheet, ()))
         return [w for w in near if on_wire(p, w)]
+
+
+def _spot(mark: Label | NoConnect | Junction) -> Spot:
+    return mark.sheet, mark.position
 
 
 def build_netlist(sch: Schematic) -> Netlist:
     wires = sch.wires
-    index = _WireIndex(wires)
+    index = WireIndex(wires)
     parent: dict[object, object] = {}
 
     def find(k: object) -> object:
@@ -112,19 +128,19 @@ def build_netlist(sch: Schematic) -> Netlist:
 
     result = Netlist()
     pins = [PinRef(s, p) for s in sch.symbols for p in s.symbol.pins]
-    at: dict[Point, int] = defaultdict(int)  # how many pins and wire ends meet at a point
-    others: dict[Point, int] = defaultdict(int)  # labels, marks and junctions there
+    at: dict[Spot, int] = defaultdict(int)  # how many pins and wire ends meet at a point
+    others: dict[Spot, int] = defaultdict(int)  # labels, marks and junctions there
     for ref in pins:
-        at[ref.position] += 1
+        at[ref.spot] += 1
     for w in wires:
-        at[w.start] += 1
-        at[w.end] += 1
+        at[w.sheet, w.start] += 1
+        at[w.sheet, w.end] += 1
     marks: list[Label | NoConnect | Junction] = [*sch.labels, *sch.no_connects, *sch.junctions]
     for mark in marks:
-        others[mark.position] += 1
+        others[_spot(mark)] += 1
 
     # Everything at one point is joined, together with every wire through that point.
-    through: dict[Point, list[Wire]] = {}
+    through: dict[Spot, list[Wire]] = {}
     for point in {*at, *others}:
         through[point] = index.through(point)
         find(point)
@@ -132,22 +148,23 @@ def build_netlist(sch: Schematic) -> Netlist:
             join(("wire", w.id), point)
 
     for point, count in at.items():
-        passing = sum(point not in (w.start, w.end) for w in through[point])
+        passing = sum(point[1] not in (w.start, w.end) for w in through[point])
         if count + 2 * passing >= 3:
             result.dots.add(point)
-    result.dots |= {j.position for j in sch.junctions if len(through[j.position]) > 0}
+    result.dots |= {_spot(j) for j in sch.junctions if through[_spot(j)]}
     for w in wires:
         for end in (w.start, w.end):
-            if at[end] == 1 and not others[end] and len(through[end]) == 1:
+            spot = (w.sheet, end)
+            if at[spot] == 1 and not others[spot] and len(through[spot]) == 1:
                 result.loose_ends.append((w.id, end))
-    result.floating = [m.id for m in marks if not at[m.position] and not through[m.position]]
+    result.floating = [m.id for m in marks if not at[_spot(m)] and not through[_spot(m)]]
 
-    # Labels and power symbols with the same name join their nets.
+    # Labels and power symbols with the same name join their nets, whatever sheets they are on.
     for label in sch.labels:
-        join(("name", label.text.casefold()), label.position)
+        join(("name", label.text.casefold()), _spot(label))
     for ref in pins:
         if ref.symbol.symbol.power:
-            join(("name", ref.symbol.value.casefold()), ref.position)
+            join(("name", ref.symbol.value.casefold()), ref.spot)
 
     groups: dict[object, SheetNet] = {}
 
@@ -158,7 +175,7 @@ def build_netlist(sch: Schematic) -> Netlist:
         return groups[root]
 
     for ref in pins:
-        net = group(ref.position)
+        net = group(ref.spot)
         if ref.symbol.symbol.power:
             net.power.append(ref.symbol)
         else:
@@ -166,9 +183,9 @@ def build_netlist(sch: Schematic) -> Netlist:
     for w in wires:
         group(("wire", w.id)).wires.append(w)
     for label in sch.labels:
-        group(label.position).labels.append(label)
+        group(_spot(label)).labels.append(label)
     for mark in sch.no_connects:
-        group(mark.position).marks.append(mark.id)
+        group(_spot(mark)).marks.append(mark.id)
 
     used: set[str] = set()
     for net in groups.values():
@@ -194,6 +211,6 @@ def build_netlist(sch: Schematic) -> Netlist:
         for key in {w.id for w in net.wires} | {x.id for x in net.labels} | {s.id for s in net.power} | set(net.marks):
             result.by_object[key] = net
     for j in sch.junctions:
-        if through[j.position]:
-            result.by_object[j.id] = group(j.position)
+        if through[_spot(j)]:
+            result.by_object[j.id] = group(_spot(j))
     return result

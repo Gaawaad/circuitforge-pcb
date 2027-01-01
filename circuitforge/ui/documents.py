@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF, QPointF, QRectF, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QMarginsF, QPointF, QRectF, QSizeF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPageLayout, QPageSize, QPainter, QPdfWriter, QPen, QTransform
 
 from .. import APP_NAME, __version__
 from ..core.fabrication import Fab, LayerArt, board_layers, holes, layer_art
 from ..core.geometry import BBox, bbox_of
 from ..core.model import SIDES, Board, Component, Layer, PadKind, natural_key
+from ..core.netlist import build_netlist
 from ..core.package import drill_table, facts
 from ..core.parts import is_part, parts_list
 from ..core.project import Project
-from .render import NM, piece_path, polygon, shape_path, strokes_path
+from ..core.schematic import SHEETS, sheet_for
+from .render import NM, View, piece_path, polygon, shape_path, strokes_path
+from .sheet_render import SheetRenderer, sheet_links
+from .theme import LIGHT, Palette
 
 PAGE = (297.0, 210.0)
 MARGIN = 12.0
@@ -315,6 +320,55 @@ def _label(paper: _Paper, at: QPointF, text: str, size: float) -> None:
         QRectF(at.x() - w / 2 - 0.3, at.y() - size * 0.55, w + 0.6, size * 1.1), QColor(255, 255, 255, 215)
     )
     paper.text(at.x(), at.y(), text, size, INK, Qt.AlignmentFlag.AlignHCenter, bold=True)
+
+
+class _OnPaper(Palette):
+    """Dark lines on white, whatever theme the window has."""
+
+    def __init__(self) -> None:
+        self.theme = replace(LIGHT, sheet={**LIGHT.sheet, "paper": "#ffffff"})
+
+
+def schematic_pdf(project: Project, name: str) -> bytes:
+    """Every sheet of the schematic on a page of its own, which is as large as the sheet."""
+    design = project.schematic
+    netlist = build_netlist(design)
+    renderer = SheetRenderer(_OnPaper())
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    writer = QPdfWriter(buffer)
+    writer.setResolution(600)
+    writer.setTitle(f"{name}: Schematic")
+    writer.setCreator(f"{APP_NAME} {__version__}")
+    p: QPainter | None = None
+    for number, page in enumerate(design.sheets, 1):
+        here = design.on(page.id)
+        box = here.bbox()
+        width, height = sheet_for(box[2], box[3]) if box else SHEETS[0]
+        writer.setPageSize(QPageSize(QSizeF(height * NM, width * NM), QPageSize.Unit.Millimeter))
+        writer.setPageOrientation(QPageLayout.Orientation.Landscape)
+        writer.setPageMargins(QMarginsF(0, 0, 0, 0))
+        if p is None:
+            p = QPainter(writer)
+        else:
+            writer.newPage()
+        view = View()
+        view.scale = writer.resolution() / 25.4
+        view.x, view.y = 0, height * NM * view.scale
+        several = f"{page.name}   Sheet {number} of {len(design.sheets)}" if len(design.sheets) > 1 else ""
+        size = round(width * NM * view.scale), round(height * NM * view.scale)
+        renderer.draw_sheet(p, view, project.board.info, name, *size, box, several, grid=False)
+        renderer.draw_objects(p, view, here.objects.values())
+        for where, dot in netlist.dots:
+            if where == page.id:
+                renderer.dot(p, view, dot, renderer.color("wire"))
+        for label, text in sheet_links(design, netlist, page.id):
+            renderer.link(p, view, label, text)
+    assert p
+    p.end()
+    buffer.close()
+    return bytes(data.data())
 
 
 DOCUMENTS: dict[str, Callable[[Project, str, datetime], bytes]] = {

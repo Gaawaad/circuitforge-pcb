@@ -66,6 +66,8 @@ from .schematic import (
     PinDef,
     PinType,
     Schematic,
+    Sheet,
+    SheetList,
     SheetObject,
     Symbol,
     SymbolDef,
@@ -76,7 +78,7 @@ from .simulation import Analysis, Probe, SimSettings
 from .units import MAX_COORD
 
 FORMAT = "circuitforge-project"
-FORMAT_VERSION = 11
+FORMAT_VERSION = 12
 SUFFIX = ".cforge"
 
 
@@ -207,6 +209,16 @@ def _add_texts(raw: dict[str, Any]) -> dict[str, Any]:
     return {**raw, "board": {**raw["board"], "texts": []}}
 
 
+def _add_sheets(raw: dict[str, Any]) -> dict[str, Any]:
+    """11 to 12: schematics can have several sheets."""
+    schematic = raw["schematic"]
+    drawn = {
+        kind: [{**o, "sheet": "sheet1"} for o in schematic[kind]]
+        for kind in ("parts", "wires", "junctions", "labels", "no_connects")
+    }
+    return {**raw, "schematic": {**schematic, **drawn, "sheets": [{"id": "sheet1", "name": "Sheet 1"}]}}
+
+
 #: version -> function upgrading a raw file of that version to the next one.
 MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     1: _add_schematic,
@@ -219,6 +231,7 @@ MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {
     8: _add_cutouts,
     9: _add_pairs,
     10: _add_texts,
+    11: _add_sheets,
 }
 
 
@@ -374,22 +387,24 @@ def _schematic_out(sch: Schematic) -> dict[str, Any]:
                 "footprint": part.footprint,
                 "pin_map": dict(part.pin_map),
                 "properties": dict(part.properties),
+                "sheet": part.sheet,
             }
         )
 
     def by_id(items):
         return sorted(items, key=lambda o: o.id)
 
+    def mark(o: Junction | Label | NoConnect) -> dict[str, Any]:
+        return {"id": o.id, "position": list(o.position), "sheet": o.sheet}
+
     return {
+        "sheets": [{"id": s.id, "name": s.name} for s in sch.sheets],
         "symbols": {k: _symbol_out(v) for k, v in sorted(symbols.items())},
         "parts": parts,
-        "wires": [{"id": w.id, "start": list(w.start), "end": list(w.end)} for w in by_id(sch.wires)],
-        "junctions": [{"id": j.id, "position": list(j.position)} for j in by_id(sch.junctions)],
-        "labels": [
-            {"id": x.id, "position": list(x.position), "text": x.text, "rotation": x.rotation}
-            for x in by_id(sch.labels)
-        ],
-        "no_connects": [{"id": m.id, "position": list(m.position)} for m in by_id(sch.no_connects)],
+        "wires": [{"id": w.id, "start": list(w.start), "end": list(w.end), "sheet": w.sheet} for w in by_id(sch.wires)],
+        "junctions": [mark(j) for j in by_id(sch.junctions)],
+        "labels": [{**mark(x), "text": x.text, "rotation": x.rotation} for x in by_id(sch.labels)],
+        "no_connects": [mark(m) for m in by_id(sch.no_connects)],
         "erc": {
             "severities": dict(sch.erc.severities),
             "exceptions": [{"key": e.key, "text": e.text, "reason": e.reason} for e in sch.erc.exceptions],
@@ -842,7 +857,10 @@ def _simulation_in(raw: dict[str, Any]) -> SimSettings:
 
 def _schematic_in(raw: dict[str, Any]) -> Schematic:
     symbols = {key: _symbol_in(key, s) for key, s in raw["symbols"].items()}
-    objects: list[SheetObject] = []
+    page = "a sheet"
+    objects: list[SheetObject] = [
+        SheetList(tuple(Sheet(_str(s["id"], page), _str(s["name"], page)) for s in raw["sheets"]))
+    ]
     for s in raw["parts"]:
         what = f"symbol {s['ref']}"
         footprint = s["footprint"]
@@ -858,12 +876,15 @@ def _schematic_in(raw: dict[str, Any]) -> Schematic:
                 None if footprint is None else _str(footprint, what),
                 tuple((k, _str(v, what)) for k, v in s["pin_map"].items()),
                 tuple((k, _str(v, what)) for k, v in s["properties"].items()),
+                _str(s["sheet"], what),
             )
         )
     for w in raw["wires"]:
-        objects.append(Wire(_str(w["id"], "a wire id"), _point(w["start"], "a wire"), _point(w["end"], "a wire")))
+        ends = _point(w["start"], "a wire"), _point(w["end"], "a wire")
+        objects.append(Wire(_str(w["id"], "a wire id"), *ends, _str(w["sheet"], page)))
     for j in raw["junctions"]:
-        objects.append(Junction(_str(j["id"], "a junction id"), _point(j["position"], "a junction")))
+        at = _point(j["position"], "a junction")
+        objects.append(Junction(_str(j["id"], "a junction id"), at, _str(j["sheet"], page)))
     for x in raw["labels"]:
         objects.append(
             Label(
@@ -871,10 +892,12 @@ def _schematic_in(raw: dict[str, Any]) -> Schematic:
                 _point(x["position"], "a label"),
                 _str(x["text"], "a label"),
                 _quarter(x["rotation"], "a label"),
+                _str(x["sheet"], page),
             )
         )
     for m in raw["no_connects"]:
-        objects.append(NoConnect(_str(m["id"], "a mark id"), _point(m["position"], "a no-connect mark")))
+        at = _point(m["position"], "a no-connect mark")
+        objects.append(NoConnect(_str(m["id"], "a mark id"), at, _str(m["sheet"], page)))
     erc = raw["erc"]
     severities = _severities_in(erc["severities"])
     exceptions = tuple(

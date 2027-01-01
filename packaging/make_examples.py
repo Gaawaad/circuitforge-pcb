@@ -2,6 +2,7 @@
 
     python packaging/make_examples.py            all of them
     python packaging/make_examples.py lm386      only these
+    python packaging/make_examples.py --sheets ethernet-board      only its sheets; the board stays
 
 The schematic is drawn, the board arranged and routed by the same code that the program uses. A project is only
 written when both rule checks have nothing to say about it.
@@ -17,6 +18,7 @@ from pathlib import Path
 
 from advanced_examples import ADVANCED, SMALLER
 from example_form import CP5, CP6, CP8, T2, T3, Example, Parts, header, round_cap, small
+from example_pages import draw_again, on_pages
 from example_routes import draw_pairs, draw_traces, place_names, route, widen
 
 from circuitforge.core import ops
@@ -29,7 +31,7 @@ from circuitforge.core.drc import run_drc
 from circuitforge.core.erc import run_erc
 from circuitforge.core.library import builtin_library
 from circuitforge.core.model import BoardInfo, Component, PadConnection, new_id
-from circuitforge.core.project import Project, save
+from circuitforge.core.project import Project, load, save
 from circuitforge.core.repairs import repair_all
 from circuitforge.core.rules import RULES_ID, AcceptedIssue, DesignRules, NetClass, NetLimits
 from circuitforge.core.schematic import GRID, PinType, Symbol, SymbolDef
@@ -877,6 +879,8 @@ def make(example: Example) -> tuple[Project, list[str]]:
     if not _matches(circuit, drawing.objects):
         return project, ["the drawing does not have the connections of the list"]
     sheet.apply(_put(drawing.objects, sheet))
+    if example.pages:
+        sheet.apply(on_pages(sheet, example.pages))
     ids = {ref: part.id for ref, part in drawing.symbols.items()}
     if example.sim:
         for ref, (model, order) in example.models.items():
@@ -975,10 +979,14 @@ def make(example: Example) -> tuple[Project, list[str]]:
 
 
 def write(name: str) -> tuple[str, list[str]]:
-    project, problems = make(EXAMPLES[name]())
+    file = FOLDER / f"{name}.cforge"
+    if "--sheets" in sys.argv:
+        project, problems = load(file), []
+        draw_again(project.schematic, EXAMPLES[name]().pages)
+    else:
+        project, problems = make(EXAMPLES[name]())
     if not problems or "--force" in sys.argv:
         FOLDER.mkdir(parents=True, exist_ok=True)
-        file = FOLDER / f"{name}.cforge"
         file.unlink(missing_ok=True)  # else it stays as a backup beside the new one
         save(project, file)
     return name, problems

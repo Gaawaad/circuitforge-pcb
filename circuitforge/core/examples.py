@@ -141,7 +141,7 @@ EXAMPLES: tuple[Example, ...] = (
         "ethernet-board",
         "STM32 board with Ethernet, 6 layers",
         "An STM32F407 with a LAN8720A for a 100 Mbit network, a microSD card, USB-C and a debug connector. "
-        "This is the largest example.",
+        "This is the largest example, and its schematic has four sheets.",
         "Open the Pairs panel: USB and the network lines run as differential pairs with 90 and 100 ohms over a "
         "ground plane.",
         simulated=False,

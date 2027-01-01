@@ -915,6 +915,34 @@ def _mirror_symbol(change: Change, _board: Board, sheet: Schematic, follow: bool
     return _redrawn(sheet, sheet_ops.mirror(sheet, [part.id], follow), f"Mirror the symbol of {part.ref}")
 
 
+def _move_to_sheet(change: Change, _board: Board, sheet: Schematic, _follow: bool) -> Edit:
+    names = [n for n in re.split(r"[\s,;]+(?:and\s+)?", change.target.strip()) if n]
+    if not names:
+        raise OperationError("The parts are missing")
+    parts = [find_part(sheet, name) for name in names]
+    wanted = " ".join((change.value or "").split())
+    if not wanted:
+        raise OperationError("The name of the sheet is missing")
+    made: SheetChanges = {}
+    if there := sheet.pages.named(wanted):
+        key, name = there.id, there.name
+    else:
+        key, made = sheet_ops.add_sheet(sheet, wanted)
+        name = wanted
+    trial = sheet_ops.preview(sheet, made)
+    changes = made | sheet_ops.move_to_sheet(trial, [p.id for p in parts], key)
+    refs = ", ".join(sorted((p.ref for p in parts), key=natural_key))
+    return _redrawn(sheet, changes, f"Move {refs} to the {'new ' if made else ''}sheet {name}")
+
+
+def _rename_sheet(change: Change, _board: Board, sheet: Schematic, _follow: bool) -> Edit:
+    found = sheet.pages.named(change.target.strip())
+    if found is None:
+        raise OperationError(f"There is no sheet {change.target or '(missing)'}")
+    changes = sheet_ops.rename_sheet(sheet, found.id, change.value or "")
+    return Edit({}, changes, f"Rename the sheet {found.name} to {(change.value or '').strip()}")
+
+
 Work = Callable[[Change, Board, Schematic, bool], Edit]
 EDITS: dict[str, Work] = {
     "add_zone": _add_zone,
@@ -949,4 +977,6 @@ EDITS: dict[str, Work] = {
     "move_symbol": _move_symbol,
     "rotate_symbol": _turn_symbol,
     "mirror_symbol": _mirror_symbol,
+    "move_to_sheet": _move_to_sheet,
+    "rename_sheet": _rename_sheet,
 }

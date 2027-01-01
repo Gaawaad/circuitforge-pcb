@@ -430,6 +430,8 @@ class _View:
             found["at"] = "not on the board yet"
         if symbol and sheet:
             found["on_sheet"] = _at(symbol.position)
+            if len(self.design.schematic.sheets) > 1:
+                found["sheet"] = self.design.schematic.sheet_name(symbol.sheet)
         found["pins"] = self._pins(symbol, comp)
         return found
 

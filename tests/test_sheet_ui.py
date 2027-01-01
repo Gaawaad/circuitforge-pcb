@@ -527,10 +527,12 @@ def test_every_schematic_action_runs(sh, monkeypatch):
     sh.w.open_example()
     sh.w.show_workspace("schematic")
     sh.canvas.ask_text = lambda *_a: "X"
+    sh.canvas.ask = lambda *_a: False
     monkeypatch.setattr("circuitforge.ui.assistant.ChatsDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.sheet_workspace.UpdateDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr(RulesDialog, "exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
+    monkeypatch.setattr("circuitforge.ui.main_window.QFileDialog.getSaveFileName", lambda *_a: ("", ""))
     monkeypatch.setattr("circuitforge.ui.fab_view.QFileDialog.getOpenFileNames", lambda *_a: ([], ""))
     monkeypatch.setattr("circuitforge.ui.fixing.ProposalDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.assistant.AISettingsDialog.exec", lambda _d: QDialog.DialogCode.Rejected)

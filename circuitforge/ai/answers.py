@@ -60,6 +60,8 @@ ACTIONS = (
     "move_symbol",
     "rotate_symbol",
     "mirror_symbol",
+    "move_to_sheet",
+    "rename_sheet",
 )
 #: Other names that small models use although they are told the right one.
 _VERBS = {"delete": "remove", "erase": "remove", "clear": "remove", "create": "add", "draw": "add", "edit": "change"}

@@ -27,6 +27,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -51,11 +52,11 @@ from ..ai.drafts import Material, Reading, Sheet, as_text, ask, clean_net, find_
 from ..ai.prompts import Exchange
 from ..ai.providers import PROVIDERS, AIError, Picture, Provider, Trouble, duration
 from ..ai.router import Candidate, Routed, Router, line_up
-from ..core import papers
+from ..core import papers, sheet_ops
 from ..core.checks import Severity
 from ..core.drafting import Circuit, Draft, DraftNet, draw
 from ..core.erc import run_erc
-from ..core.netlist import build_netlist
+from ..core.netlist import Spot, build_netlist
 from ..core.ops import OperationError
 from ..core.papers import WHOLE, Area, Drawings, Page, PaperError
 from ..core.schematic import Schematic, Symbol
@@ -500,7 +501,7 @@ class DraftView(QWidget):
         super().__init__()
         self.palette_, self.renderer = palette, SheetRenderer(palette)
         self.sheet = Schematic()
-        self.dots: set[tuple[int, int]] = set()
+        self.dots: set[Spot] = set()
         self.marked: set[str] = set()
         self.doubtful: set[str] = set()
         self.view = View()
@@ -556,7 +557,7 @@ class DraftView(QWidget):
                 self._fitted = True
             objects = self.sheet.objects
             self.renderer.draw_objects(p, self.view, objects.values())
-            for dot in self.dots:
+            for _, dot in self.dots:
                 self.renderer.dot(p, self.view, dot, self.renderer.color("wire"))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(theme.warning), 1.6, Qt.PenStyle.DashLine))
@@ -639,6 +640,11 @@ class DraftDialog(QDialog):
         line = QHBoxLayout()
         line.addWidget(self.correction, 1)
         line.addWidget(self.correct)
+        design = drafter.panel.state.sheet.design
+        self.own_sheet = QCheckBox("Put it on a new sheet")
+        self.own_sheet.setVisible(not design.empty)
+        self.own_sheet.setChecked(not design.empty)
+        self.own_sheet.toggled.connect(lambda _on: self.renew())
         self.state = QLabel(wordWrap=True)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.add = buttons.addButton("Add to the schematic", QDialogButtonBox.ButtonRole.AcceptRole)
@@ -650,6 +656,7 @@ class DraftDialog(QDialog):
         layout.addWidget(note)
         layout.addWidget(split, 1)
         layout.addLayout(line)
+        layout.addWidget(self.own_sheet)
         layout.addWidget(self.state)
         layout.addWidget(buttons)
         self.resize(1080, 820)
@@ -778,7 +785,14 @@ class DraftDialog(QDialog):
         rows: list[tuple[str, str]] = []
         self._ids: dict[str, str] = {}
         try:
-            self.drawing = made = draw(circuit, state.sheet.design)
+            design = state.sheet.design
+            if self.own_sheet.isChecked():
+                page, added = sheet_ops.add_sheet(design, _sheet_name(design, self.reading.title), state.sheet.page)
+                made = draw(circuit, design, page)
+                made.changes |= added
+            else:
+                made = draw(circuit, design, state.sheet.page)
+            self.drawing = made
         except OperationError as exc:
             problem = problem or f"{exc}."
             self.view.show_sheet(Schematic(), set())
@@ -1060,6 +1074,13 @@ class Drafter:
         self.window.sheet.canvas.zoom_fit()
         parts = plural(len(drawing.ids), "part")
         self.panel._note(f"Added {parts} to the schematic. Ctrl+Z takes them back. {self.panel._still_reported()}")
+
+
+def _sheet_name(design: Schematic, title: str) -> str:
+    """The title of a draft as the name of its sheet, as far as it suits one."""
+    name = " ".join(title.split())
+    name = name if len(name) <= 30 else ""
+    return "" if design.pages.named(name) else name
 
 
 def _with_wish(notes: str, wish: str) -> str:

@@ -21,7 +21,9 @@ from circuitforge.core.ops import OperationError
 from circuitforge.core.project import Project, ProjectError
 from circuitforge.core.rules import OFF
 from circuitforge.core.schematic import (
+    FIRST,
     GRID,
+    SETTINGS,
     Junction,
     PinDef,
     PinType,
@@ -117,7 +119,7 @@ def test_wires_join_at_ends_and_tees_but_not_at_crossings():
     assert not build_netlist(s.sch).dots
     s.doc.execute("Junction", sheet_ops.toggle_junction(s.sch, (12 * GRID, 0)))
     assert s.nets()["N_R1_2"] == ["R1.2", "R2.1", "R3.1", "R4.2"]
-    assert build_netlist(s.sch).dots == {(12 * GRID, 0)}
+    assert build_netlist(s.sch).dots == {(FIRST, (12 * GRID, 0))}
     s.doc.execute("Junction", sheet_ops.toggle_junction(s.sch, (12 * GRID, 0)))
     assert len(s.nets()["N_R1_2"]) == 2
     with pytest.raises(OperationError):
@@ -133,7 +135,7 @@ def test_tee_needs_no_junction():
     s.wire((12, 6), (12, 0))
     netlist = build_netlist(s.sch)
     assert len(netlist.by_pin[s.sch.parts[0].id, "2"].pins) == 3
-    assert netlist.dots == {(12 * GRID, 0)}
+    assert netlist.dots == {(FIRST, (12 * GRID, 0))}
 
 
 def test_pins_that_touch_are_joined():
@@ -173,7 +175,7 @@ def test_slanted_wires_connect():
     s.wire((4, 0), (16, 10))
     s.wire((10, 5), (10, 20))
     assert s.nets()["N_R1_2"] == ["R1.2", "R2.1"]
-    assert build_netlist(s.sch).dots == {(10 * GRID, 5 * GRID)}
+    assert build_netlist(s.sch).dots == {(FIRST, (10 * GRID, 5 * GRID))}
 
 
 # -- operations ----------------------------------------------------------------
@@ -206,7 +208,7 @@ def test_example_survives_moves_of_every_part():
                 sch, lambda t, k=part.id, d=(dx, dy): sheet_ops.move(t, [k], *(v * GRID for v in d)), part.id, before
             )
     # Moving everything at once only shifts the drawing.
-    everything = [k for k in sch.objects if k not in ("erc", "sim")]
+    everything = [k for k in sch.objects if k not in SETTINGS]
     moved = Schematic(dict(sch.objects))
     changes = sheet_ops.move(moved, everything, 10 * GRID, 0)
     assert set(changes) == set(everything)
@@ -264,7 +266,7 @@ def test_random_sheet_edits_undo_and_save():
     states = [dict(doc.design.objects)]
     for _ in range(120):
         sch = doc.design
-        ids = rng.sample([k for k in sch.objects if k not in ("erc", "sim")], rng.randint(1, 4))
+        ids = rng.sample([k for k in sch.objects if k not in SETTINGS], rng.randint(1, 4))
         action = rng.randrange(6)
         if action == 0:
             changes = sheet_ops.move(sch, ids, rng.randrange(-4, 5) * GRID, rng.randrange(-4, 5) * GRID)

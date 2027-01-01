@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QActionGroup, QCursor
-from PySide6.QtWidgets import QDialog, QMenu, QMenuBar, QToolBar, QToolButton
+from PySide6.QtWidgets import QDialog, QMenu, QMenuBar, QToolBar, QToolButton, QVBoxLayout, QWidget
 
 from ..core import sheet_ops
 from ..core.checks import Issue, Severity
 from ..core.document import Document
 from ..core.ops import OperationError
-from ..core.schematic import GRID, Symbol, SymbolDef
+from ..core.schematic import GRID, Label, Sheet, Symbol, SymbolDef, sheet_of
 from ..core.symbols import symbol_library
 from ..core.sync import SyncPlan, plan_board_update, plan_schematic_update
 from .base_canvas import ToolEvent
@@ -22,6 +23,7 @@ from .sheet_dialogs import RulesDialog, UpdateDialog
 from .sheet_panels import ErcPanel, SheetExplorer, SheetProperties, SymbolLibrary
 from .sheet_render import SheetRenderer
 from .sheet_tools import JunctionTool, LabelTool, NoConnectTool, ProbeTool, SheetSelectTool, SymbolTool, WireTool
+from .sheets_bar import SheetsBar
 from .tools import Tool
 from .widgets import plural
 from .workspace import Workspace
@@ -51,6 +53,14 @@ class SheetWorkspace(Workspace):
         self.sheet = state.sheet
         self.renderer = SheetRenderer(colors)
         self.canvas = SheetCanvas(state, self.renderer)
+        self.sheets_bar = SheetsBar(self)
+        self.area = QWidget()
+        column = QVBoxLayout(self.area)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.canvas, 1)
+        column.addWidget(self.sheets_bar)
+        self.area.setFocusProxy(self.canvas)
         self.explorer = SheetExplorer(state)
         self.library = SymbolLibrary(self.renderer)
         self.properties = SheetProperties(state)
@@ -105,6 +115,18 @@ class SheetWorkspace(Workspace):
             "sheet_power", "Place GND", lambda: self.place_power(self.last_power), "P", "power", "Place a power symbol"
         )
         menu.addAction(self.power)
+        menu.addSeparator()
+        sheets = menu.addMenu("S&heets")
+        sheets.addAction(add("sheet_add", "&Add a sheet…", self.add_sheet, tip="Split a large circuit into pages"))
+        sheets.addAction(add("sheet_rename", "&Rename this sheet…", self.rename_sheet))
+        sheets.addAction(add("sheet_delete", "&Delete this sheet", self.delete_sheet))
+        sheets.addSeparator()
+        sheets.addAction(add("sheet_next", "&Next sheet", lambda: self.step_sheet(1), "Ctrl+PgDown"))
+        sheets.addAction(add("sheet_previous", "&Previous sheet", lambda: self.step_sheet(-1), "Ctrl+PgUp"))
+        sheets.addSeparator()
+        self.move_menu = sheets.addMenu("&Move selection to")
+        self.move_menu.aboutToShow.connect(lambda: self._fill_move_menu(self.move_menu))
+        self._fill_move_menu(self.move_menu)
         menu.addSeparator()
         number = add(
             "sheet_auto_number",
@@ -260,6 +282,91 @@ class SheetWorkspace(Workspace):
         self.power.setToolTip(f"Place {name} (P)")
         self.place_symbol(library[name])
 
+    # -- sheets -----------------------------------------------------------
+
+    def run_later(self, action: Callable[[], object]) -> None:
+        QTimer.singleShot(0, self, action)
+
+    def add_sheet(self, after: str | None = None) -> str | None:
+        """A new sheet behind another one, or behind the one that is shown. Returns its id."""
+        design = self.sheet.design
+        name = self.canvas.ask_text("Add a sheet", "Name of the sheet:", sheet_ops.free_sheet_name(design))
+        if name is None:
+            return None
+        made: list[str] = []
+
+        def action() -> sheet_ops.SheetChanges:
+            key, changes = sheet_ops.add_sheet(design, name, after or self.sheet.page)
+            made.append(key)
+            return changes
+
+        if not self.sheet.run(f"Add sheet {name.strip()}", action):
+            return None
+        self.sheet.show_page(made[0])
+        return made[0]
+
+    def rename_sheet(self, key: str | None = None) -> None:
+        key = key or self.sheet.page
+        name = self.canvas.ask_text("Rename sheet", "Name of the sheet:", self.sheet.design.sheet_name(key))
+        if name is not None:
+            self.sheet.run("Rename sheet", lambda: sheet_ops.rename_sheet(self.sheet.design, key, name))
+
+    def delete_sheet(self, key: str | None = None) -> None:
+        key = key or self.sheet.page
+        design = self.sheet.design
+        name, count = design.sheet_name(key), sum(s.sheet == key for s in design.parts)
+        if len(design.sheets) > 1 and count:
+            text = f"Delete the sheet {name} with {plural(count, 'part')}? Ctrl+Z brings it back."
+            if not self.canvas.ask("Delete sheet", text):
+                return
+        self.sheet.run(f"Delete sheet {name}", lambda: sheet_ops.remove_sheet(design, key))
+
+    def order_sheets(self, keys: list[str]) -> None:
+        self.sheet.run("Move sheet", lambda: sheet_ops.order_sheets(self.sheet.design, keys))
+
+    def step_sheet(self, by: int) -> None:
+        keys = [s.id for s in self.sheet.design.sheets]
+        self.sheet.show_page(keys[(keys.index(self.sheet.page) + by) % len(keys)])
+
+    def _fill_move_menu(self, menu: QMenu) -> None:
+        menu.clear()
+        for page in self.sheet.design.sheets:
+            if page.id != self.sheet.page:
+                menu.addAction(page.name.replace("&", "&&"), lambda k=page.id: self.move_to_sheet(k))
+        menu.addSeparator()
+        menu.addAction("New sheet…", self.move_to_new_sheet)
+
+    def move_to_new_sheet(self) -> None:
+        design, chosen = self.sheet.design, set(self.sheet.selection)
+        if not chosen:
+            self.window.show_message("Select the parts that should go to another sheet", True)
+            return
+        name = self.canvas.ask_text("New sheet", "Name of the sheet:", sheet_ops.free_sheet_name(design))
+        if name is None:
+            return
+
+        def action() -> sheet_ops.SheetChanges:
+            key, changes = sheet_ops.add_sheet(design, name, self.sheet.page)
+            return changes | sheet_ops.move_to_sheet(sheet_ops.preview(design, changes), chosen, key)
+
+        self._move(chosen, action)
+
+    def move_to_sheet(self, key: str) -> None:
+        chosen = set(self.sheet.selection)
+        self._move(chosen, lambda: sheet_ops.move_to_sheet(self.sheet.design, chosen, key))
+
+    def _move(self, chosen: set[str], action: Callable[[], sheet_ops.SheetChanges]) -> None:
+        """One step to undo. Afterwards the sheet with the moved objects is shown."""
+        old, page = set(self.sheet.design.objects), self.sheet.page
+        if not self.sheet.run("Move to another sheet", action):
+            return
+        design = self.sheet.design
+        labels = sum(isinstance(design.objects[k], Label) for k in set(design.objects) - old)
+        self.sheet.select(k for k in chosen if sheet_of(design.objects.get(k)) != page)
+        self.canvas.zoom_fit()
+        joined = f" {plural(labels, 'new label')} keep the connections." if labels else ""
+        self.window.show_message(f"Moved to {design.sheet_name(self.sheet.page)}.{joined}", False)
+
     # -- editing ----------------------------------------------------------
 
     def rotate(self, degrees: int) -> None:
@@ -307,10 +414,10 @@ class SheetWorkspace(Workspace):
 
     def select_all(self) -> None:
         if not self.tool_takes("select_all"):
-            self.sheet.select(self.sheet.design.objects)
+            self.sheet.select(self.sheet.shown.objects)
 
     def invert_selection(self) -> None:
-        self.sheet.select(set(self.sheet.design.objects) - self.sheet.selection)
+        self.sheet.select(set(self.sheet.shown.objects) - self.sheet.selection)
 
     def _selected_net(self):
         by_object, by_pin = self.sheet.netlist.by_object, self.sheet.netlist.by_pin
@@ -322,6 +429,25 @@ class SheetWorkspace(Workspace):
                 if net := by_pin.get((symbol.id, pin.number)):
                     return net
         return None
+
+    def _reached(self) -> list[Sheet]:
+        """The other sheets on which the net of the selection goes on."""
+        net = self._selected_net()
+        if net is None or not any(k in self.sheet.netlist.by_object for k in self.sheet.selection):
+            return []
+        there = net.sheets() - {self.sheet.page}
+        return [s for s in self.sheet.design.sheets if s.id in there]
+
+    def follow_net(self, page: str) -> None:
+        """Show where the net of the selection goes on, on another sheet."""
+        net = self._selected_net()
+        if net is None:
+            return
+        name = net.name
+        ids = {k for k in net.owners() if sheet_of(self.sheet.design.objects.get(k)) == page}
+        self.sheet.show_page(page)
+        self.sheet.set_highlight(name)
+        self.canvas.show_objects(tuple(ids))
 
     def select_net(self) -> None:
         net = self._selected_net()
@@ -429,6 +555,8 @@ class SheetWorkspace(Workspace):
         if key.startswith("net:"):
             self.sheet.set_highlight(key[4:])
             self.canvas.show_objects(tuple(self.sheet.highlighted_ids()))
+        elif key.startswith("page:"):
+            self.sheet.show_page(key[5:])
         elif key in self.sheet.design.objects:
             self.sheet.select({key})
             self.canvas.show_objects((key,))
@@ -450,6 +578,11 @@ class SheetWorkspace(Workspace):
             menu.addSeparator()
             menu.addAction(window.actions_["highlight"])
             menu.addAction(window.actions_["select_net"])
+            for page in self._reached():
+                menu.addAction(
+                    f"Go to this net on {page.name}".replace("&", "&&"), lambda k=page.id: self.follow_net(k)
+                )
+            self._fill_move_menu(menu.addMenu("Move to sheet"))
             if len(sheet.selection) == 1 and sheet.selected_symbols():
                 menu.addAction("Edit symbol…", window.own_parts.edit_selected)
             parts: list[Symbol] = [s for s in sheet.selected_symbols() if not s.symbol.power]

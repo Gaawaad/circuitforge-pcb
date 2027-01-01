@@ -85,7 +85,14 @@ class SymbolTool(SheetTool):
 
     def _new(self, at: Point) -> tuple[str, sheet_ops.SheetChanges]:
         return sheet_ops.add_symbol(
-            self.sheet.design, self.symbol, at, self.rotation, self.mirrored, self.sheet.number_parts, self.properties
+            self.sheet.design,
+            self.symbol,
+            at,
+            self.rotation,
+            self.mirrored,
+            self.sheet.number_parts,
+            self.properties,
+            self.sheet.page,
         )
 
     def _refresh(self, at: Point) -> None:
@@ -161,7 +168,7 @@ class WireTool(SheetTool):
 
     def _inward(self, at: Point) -> tuple[int, int] | None:
         """Direction from a pin at this point to its symbol."""
-        for s in self.sheet.design.symbols:
+        for s in self.sheet.shown.symbols:
             for pin in s.symbol.pins:
                 if s.pin_position(pin) == at:
                     return pin_direction(s, pin)
@@ -170,7 +177,7 @@ class WireTool(SheetTool):
     def pins_on(self, path: list[Point]) -> list[Point]:
         """Pins that a path would touch between its two ends."""
         wires = [w for w in sheet_ops.add_wires(path).values() if isinstance(w, Wire)]
-        pins = {s.pin_position(p) for s in self.sheet.design.symbols for p in s.symbol.pins}
+        pins = {s.pin_position(p) for s in self.sheet.shown.symbols for p in s.symbol.pins}
         return [p for p in pins - {path[0], path[-1]} if any(on_wire(p, w) for w in wires)]
 
     def press(self, e: ToolEvent) -> None:
@@ -183,14 +190,14 @@ class WireTool(SheetTool):
             return
         self.corners.append(step)
         self.swap = False
-        if touches_something(self.sheet.design, e.point):
+        if touches_something(self.sheet.shown, e.point):
             self._finish()
 
     def _finish(self) -> None:
         points = self._fixed()
         self._reset()
         if len(points) > 1:
-            self.sheet.run("Draw wire", sheet_ops.add_wires(points))
+            self.sheet.run("Draw wire", sheet_ops.add_wires(points, self.sheet.page))
 
     def move(self, e: ToolEvent) -> None:
         self.at = e.point
@@ -237,7 +244,7 @@ class WireTool(SheetTool):
             self._path(p, path, self.canvas.renderer.color("wire"), 2)
             for pin in self.pins_on(path):
                 self._marker(p, pin, self._color("warning"))
-        if touches_something(self.sheet.design, self.at):
+        if touches_something(self.sheet.shown, self.at):
             self._marker(p, self.at, self._color("accent"))
 
 
@@ -259,7 +266,7 @@ class LabelTool(SheetTool):
         self._refresh(e.point)
 
     def press(self, e: ToolEvent) -> None:
-        self.sheet.run(f"Label {self.text}", sheet_ops.add_label(e.point, self.text, self.rotation))
+        self.sheet.run(f"Label {self.text}", sheet_ops.add_label(e.point, self.text, self.rotation, self.sheet.page))
 
     def double_click(self, e: ToolEvent) -> None:
         pass
@@ -309,7 +316,7 @@ class JunctionTool(_MarkTool):
     hint = "Click where two wires cross to join them, or click a junction to remove it. Esc stops."
 
     def _change(self, at: Point) -> sheet_ops.SheetChanges:
-        return sheet_ops.toggle_junction(self.sheet.design, at)
+        return sheet_ops.toggle_junction(self.sheet.design, at, self.sheet.page)
 
 
 class NoConnectTool(_MarkTool):
@@ -318,7 +325,7 @@ class NoConnectTool(_MarkTool):
     hint = "Click a pin that stays open on purpose. Click it again to remove the mark. Esc stops."
 
     def _change(self, at: Point) -> sheet_ops.SheetChanges:
-        return sheet_ops.toggle_no_connect(self.sheet.design, at)
+        return sheet_ops.toggle_no_connect(self.sheet.design, at, self.sheet.page)
 
 
 class ProbeTool(SheetTool):

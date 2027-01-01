@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPolygonF
 
 from ..core.geometry import BBox, Point, bbox_overlap
 from ..core.model import BoardInfo
+from ..core.netlist import Netlist
 from ..core.schematic import (
     GRID,
     SHEETS,
@@ -40,6 +41,20 @@ def pin_direction(symbol: Symbol, pin: PinDef) -> tuple[int, int]:
     dx, dy = _VECTORS[pin.angle]
     a, b = symbol.to_sheet((pin.x, pin.y)), symbol.to_sheet((pin.x + dx, pin.y + dy))
     return (b[0] - a[0], b[1] - a[1])
+
+
+def sheet_links(design: Schematic, netlist: Netlist, page: str) -> list[tuple[Label, str]]:
+    """The labels of a sheet whose nets go on elsewhere, each with the numbers of those sheets."""
+    if len(design.sheets) == 1:
+        return []
+    number = {s.id: n for n, s in enumerate(design.sheets, 1)}
+    found = []
+    for net in netlist.nets:
+        here = [x for x in net.labels if x.sheet == page]
+        if here and not net.power and (others := net.sheets() - {page}):
+            text = "→ " + ", ".join(str(n) for n in sorted(number[k] for k in others))
+            found += [(label, text) for label in here]
+    return found
 
 
 class SheetRenderer:
@@ -89,20 +104,31 @@ class SheetRenderer:
     # -- sheet ------------------------------------------------------------
 
     def draw_sheet(
-        self, p: QPainter, view: View, info: BoardInfo, name: str, width: int, height: int, content: BBox | None = None
+        self,
+        p: QPainter,
+        view: View,
+        info: BoardInfo,
+        name: str,
+        width: int,
+        height: int,
+        content: BBox | None = None,
+        sheet: str = "",
+        grid: bool = True,
     ) -> None:
-        """Paper, grid, frame and title block. The paper is as large as ``content`` asks for."""
+        """Paper, grid, frame and title block. The paper is as large as ``content`` asks for.
+
+        ``sheet`` names the sheet where there are several.
+        """
         x0, y0, x1, y1 = (0, 0, *sheet_for(content[2], content[3])) if content else SHEET
         paper = QRectF(view.to_screen((x0, y1)), view.to_screen((x1, y0)))
         p.fillRect(paper, self.color("paper"))
         step = GRID * 2
         while view.pixels(step) < 9:
             step *= 5
-        color = self.palette.layer("grid")
         a, b, c, d = view.visible_box(width, height)
         a, b, c, d = max(a, x0), max(b, y0), min(c, x1), min(d, y1)
-        if a < c and b < d:
-            p.setPen(QPen(color, 1.6))
+        if grid and a < c and b < d:
+            p.setPen(QPen(self.palette.layer("grid"), 1.6))
             columns = range(-(-a // step), c // step + 1)
             rows = range(-(-b // step), d // step + 1)
             p.drawPoints(QPolygonF([view.to_screen((i * step, j * step)) for i in columns for j in rows]))
@@ -115,9 +141,17 @@ class SheetRenderer:
         p.drawRect(QRectF(view.to_screen((left, fy + 2 * row)), view.to_screen((fr, fy))))
         p.drawLine(QLineF(view.to_screen((left, fy + row)), view.to_screen((fr, fy + row))))
         text, muted = self.color("text"), QColor(self.palette.theme.muted)
-        self.text(p, view, (left + mm(3), fy + row * 3 // 2), info.title or name, mm(2.6), text, "left")
+        # A long title gets smaller letters, so that it stays in its field.
+        title = info.title or name
+        font = QFont(p.font())
+        font.setPixelSize(_FONT_PIXELS)
+        wide = QFontMetricsF(font).horizontalAdvance(title) * 1.35 / _FONT_PIXELS
+        size = min(mm(2.6), int(mm(84) / max(wide, 1)))
+        self.text(p, view, (left + mm(3), fy + row * 3 // 2), title, size, text, "left")
         details = [f"Revision {info.revision}" if info.revision else "", info.author]
         self.text(p, view, (left + mm(3), fy + row // 2), "   ".join(d for d in details if d), TEXT, muted, "left")
+        if sheet:
+            self.text(p, view, (left, fy + 2 * row + mm(1.5)), sheet, mm(2.2), text, "left", "above")
 
     # -- objects ----------------------------------------------------------
 
@@ -177,6 +211,15 @@ class SheetRenderer:
         self.text(p, view, at, label.text, TEXT, color, align, "above", 90 if upright else 0)
         p.setPen(self._pen(view, color, mm(0.12), 1))
         p.drawLine(QLineF(view.to_screen(label.position), view.to_screen(label_end(label))))
+
+    def link(self, p: QPainter, view: View, label: Label, text: str) -> None:
+        """The sheets on which the net of a label goes on, at the far end of it."""
+        gap = mm(0.8)
+        dx, dy = _VECTORS[label.rotation]
+        x, y = label_end(label)
+        align = "left" if label.rotation in (0, 90) else "right"
+        muted = QColor(self.palette.theme.muted)
+        self.text(p, view, (x + dx * gap, y + dy * gap), text, SMALL, muted, align, "middle", 90 if dy else 0)
 
     def _symbol(self, p: QPainter, view: View, s: Symbol, tint: QColor | None) -> None:
         power = s.symbol.power

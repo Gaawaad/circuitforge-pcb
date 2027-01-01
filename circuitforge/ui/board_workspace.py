@@ -124,7 +124,7 @@ class BoardWorkspace(Workspace):
         super().__init__(window)
         state, colors = self.state, window.colors
         self.renderer = Renderer(colors)
-        self.canvas = BoardCanvas(state, self.renderer)
+        self.canvas = self.area = BoardCanvas(state, self.renderer)
         self.explorer = ExplorerPanel(state)
         self.library = LibraryPanel(self.renderer)
         self.nets = NetsPanel(state)

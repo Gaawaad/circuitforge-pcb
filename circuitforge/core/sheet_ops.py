@@ -6,23 +6,30 @@ import re
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
 
-from .geometry import Point, bbox_of, rotate_about
+from .geometry import BBox, Point, bbox_of, rotate_about
 from .model import natural_key, new_id
-from .netlist import build_netlist, on_wire
+from .netlist import Netlist, SheetNet, build_netlist, on_wire
 from .ops import OperationError, next_reference
 from .rules import AcceptedIssue
 from .schematic import (
+    FIRST,
     GRID,
+    PAGES_ID,
     SETTINGS,
     Junction,
     Label,
     NoConnect,
     Schematic,
+    Sheet,
+    SheetList,
     SheetObject,
     Symbol,
     SymbolDef,
     Wire,
+    sheet_for,
+    sheet_of,
 )
+from .units import mm
 
 SheetChanges = dict[str, SheetObject | None]
 
@@ -42,6 +49,7 @@ def add_symbol(
     mirrored: bool = False,
     number: bool = True,
     properties: tuple[tuple[str, str], ...] = (),
+    sheet: str = FIRST,
 ) -> tuple[str, SheetChanges]:
     """Place a symbol. ``number`` gives it the next free reference, else it gets "R?"."""
     if symbol.power:
@@ -60,11 +68,12 @@ def add_symbol(
         mirrored,
         symbol.footprints[0] if symbol.footprints else None,
         properties=properties,
+        sheet=sheet,
     )
     return placed.id, {placed.id: placed}
 
 
-def add_wires(points: Iterable[Point]) -> SheetChanges:
+def add_wires(points: Iterable[Point], sheet: str = FIRST) -> SheetChanges:
     """Wires along a path, joining steps that continue straight on."""
     path: list[Point] = []
     for p in points:
@@ -77,7 +86,7 @@ def add_wires(points: Iterable[Point]) -> SheetChanges:
             if straight and forward:
                 path.pop()
         path.append(p)
-    wires = [Wire(new_id("wir"), a, b) for a, b in zip(path, path[1:], strict=False)]
+    wires = [Wire(new_id("wir"), a, b, sheet) for a, b in zip(path, path[1:], strict=False)]
     return {w.id: w for w in wires}
 
 
@@ -89,8 +98,8 @@ def clean_name(text: str) -> str:
     return text
 
 
-def add_label(position: Point, text: str, rotation: int = 0) -> SheetChanges:
-    label = Label(new_id("lbl"), position, clean_name(text), rotation % 360)
+def add_label(position: Point, text: str, rotation: int = 0, sheet: str = FIRST) -> SheetChanges:
+    label = Label(new_id("lbl"), position, clean_name(text), rotation % 360, sheet)
     return {label.id: label}
 
 
@@ -100,21 +109,23 @@ def set_label(sch: Schematic, key: str, text: str) -> SheetChanges:
     return {key: replace(label, text=clean_name(text))}
 
 
-def toggle_junction(sch: Schematic, position: Point) -> SheetChanges:
+def toggle_junction(sch: Schematic, position: Point, sheet: str = FIRST) -> SheetChanges:
+    sch = sch.on(sheet)
     if found := [j.id for j in sch.junctions if j.position == position]:
         return dict.fromkeys(found)
     if sum(on_wire(position, w) for w in sch.wires) < 2:
         raise OperationError("A junction belongs where two wires cross")
-    junction = Junction(new_id("jun"), position)
+    junction = Junction(new_id("jun"), position, sheet)
     return {junction.id: junction}
 
 
-def toggle_no_connect(sch: Schematic, position: Point) -> SheetChanges:
+def toggle_no_connect(sch: Schematic, position: Point, sheet: str = FIRST) -> SheetChanges:
+    sch = sch.on(sheet)
     if found := [m.id for m in sch.no_connects if m.position == position]:
         return dict.fromkeys(found)
     if not any(s.pin_position(p) == position for s in sch.symbols if not s.symbol.power for p in s.symbol.pins):
         raise OperationError("A no-connect mark belongs on a pin")
-    mark = NoConnect(new_id("ncm"), position)
+    mark = NoConnect(new_id("ncm"), position, sheet)
     return {mark.id: mark}
 
 
@@ -167,6 +178,21 @@ def _transform(
     turn: Callable[[SheetObject], SheetObject] = lambda o: o,
     follow: bool = True,
 ) -> SheetChanges:
+    """Move objects, each on its own sheet, and what is connected to them there."""
+    changes: SheetChanges = {}
+    for sheet in {sheet_of(sch.objects.get(k)) for k in ids} - {""}:
+        here = sch.on(sheet)
+        changes |= _transform_on(here, [k for k in ids if k in here.objects], f, turn, follow)
+    return changes
+
+
+def _transform_on(
+    sch: Schematic,
+    ids: Collection[str],
+    f: Callable[[Point], Point],
+    turn: Callable[[SheetObject], SheetObject],
+    follow: bool,
+) -> SheetChanges:
     changes: SheetChanges = {}
     moves: dict[Point, Point] = {}
     solid: set[Point] = set()  # moved points that carry a connection by themselves
@@ -215,6 +241,7 @@ def _with_followers(
     held |= {p for p in moves for w in wires if p not in (w.start, w.end) and on_wire(p, w)}
 
     result = dict(changes)
+    sheet = next(sheet_of(sch.objects[k]) for k in changes)
     links: list[tuple[str, Point, Point, bool]] = []  # wires to draw: id, from, to, first step horizontal
     for p in sorted(held & solid):
         if moves[p] != p:
@@ -252,10 +279,10 @@ def _with_followers(
             if start == end:
                 continue
             if (start, end) == (a, b) or slanted or (a in moves and b in moves and _parallel(a, b, start, end)):
-                result[key] = Wire(key, start, end)
+                result[key] = Wire(key, start, end, wire.sheet)
                 continue
             # Bend next to the end that moved, so the far end keeps its direction.
-            result[key] = Wire(key, start, end)
+            result[key] = Wire(key, start, end, wire.sheet)
             links.append((key, start, end, horizontal != (a in moves)))
 
     group_of = {pin: i for i, group in enumerate(build_netlist(sch).partition()) for pin in group}
@@ -263,16 +290,16 @@ def _with_followers(
         result.pop(key, None)
         if key in sch.objects:
             result[key] = None
-    allowed = _wrong_joins(_preview(sch, result), group_of) if links else 0
+    allowed = _wrong_joins(preview(sch, result), group_of) if links else 0
     for key, start, end, horizontal in links:
         best: tuple[int, SheetChanges] | None = None
         for path in _paths(start, end, horizontal):
-            drawn = list(add_wires(path).values())
+            drawn = list(add_wires(path, sheet).values())
             candidate = {**result}
             for i, w in enumerate(drawn):
                 assert isinstance(w, Wire)
                 candidate[key if i == 0 else w.id] = replace(w, id=key) if i == 0 else w
-            wrong = _wrong_joins(_preview(sch, candidate), group_of)
+            wrong = _wrong_joins(preview(sch, candidate), group_of)
             if best is None or wrong < best[0]:
                 best = (wrong, candidate)
             if wrong <= allowed:
@@ -287,7 +314,7 @@ def _parallel(a: Point, b: Point, c: Point, d: Point) -> bool:
     return (b[0] - a[0], b[1] - a[1]) == (d[0] - c[0], d[1] - c[1])
 
 
-def _preview(sch: Schematic, changes: SheetChanges) -> Schematic:
+def preview(sch: Schematic, changes: SheetChanges) -> Schematic:
     objects = {**sch.objects, **changes}
     return Schematic({k: o for k, o in objects.items() if o is not None})
 
@@ -375,13 +402,15 @@ def set_reference(sch: Schematic, key: str, ref: str) -> SheetChanges:
 
 
 def annotate(sch: Schematic, everything: bool = False) -> SheetChanges:
-    """Number parts from left to right in rows from the top.
+    """Number parts from left to right in rows from the top, one sheet after the other.
 
     Only parts without a number are changed, unless ``everything`` is set.
     """
 
-    def position(s: Symbol) -> tuple[int, int, str]:
-        return (-round(s.position[1] / (20 * GRID)), s.position[0], s.id)
+    order = {page.id: n for n, page in enumerate(sch.sheets)}
+
+    def position(s: Symbol) -> tuple[int, int, int, str]:
+        return (order[s.sheet], -round(s.position[1] / (20 * GRID)), s.position[0], s.id)
 
     parts = sorted(sch.parts, key=position)
     open_ = [s for s in parts if everything or not s.ref[-1:].isdigit()]
@@ -449,3 +478,185 @@ def add_exception(sch: Schematic, key: str, text: str, reason: str) -> SheetChan
 
 def remove_exception(sch: Schematic, key: str) -> SheetChanges:
     return {sch.erc.id: replace(sch.erc, exceptions=tuple(e for e in sch.erc.exceptions if e.key != key))}
+
+
+# -- sheets --------------------------------------------------------------------
+
+
+def _sheet_name(sch: Schematic, name: str, key: str = "") -> str:
+    name = " ".join(name.split())
+    if not name:
+        raise OperationError("A sheet needs a name")
+    if (there := sch.pages.named(name)) and there.id != key:
+        raise OperationError(f"There is already a sheet called {there.name}")
+    return name
+
+
+def free_sheet_name(sch: Schematic) -> str:
+    number = len(sch.sheets) + 1
+    while sch.pages.named(f"Sheet {number}"):
+        number += 1
+    return f"Sheet {number}"
+
+
+def _with_sheets(sch: Schematic, sheets: Iterable[Sheet]) -> SheetChanges:
+    return {PAGES_ID: SheetList(tuple(sheets))}
+
+
+def add_sheet(sch: Schematic, name: str = "", after: str | None = None) -> tuple[str, SheetChanges]:
+    """A new sheet behind ``after``, or behind all others."""
+    made = Sheet(new_id("sht"), _sheet_name(sch, name or free_sheet_name(sch)))
+    sheets = list(sch.sheets)
+    place = next((n for n, s in enumerate(sheets, 1) if s.id == after), len(sheets))
+    sheets.insert(place, made)
+    return made.id, _with_sheets(sch, sheets)
+
+
+def rename_sheet(sch: Schematic, key: str, name: str) -> SheetChanges:
+    name = _sheet_name(sch, name, key)
+    return _with_sheets(sch, (replace(s, name=name) if s.id == key else s for s in sch.sheets))
+
+
+def order_sheets(sch: Schematic, keys: Collection[str]) -> SheetChanges:
+    found = {s.id: s for s in sch.sheets}
+    if sorted(keys) != sorted(found):
+        raise OperationError("The order has to name every sheet once")
+    return _with_sheets(sch, (found[k] for k in keys))
+
+
+def remove_sheet(sch: Schematic, key: str) -> SheetChanges:
+    """Delete a sheet with everything on it."""
+    if len(sch.sheets) == 1:
+        raise OperationError("A schematic needs at least one sheet")
+    gone: SheetChanges = {k: None for k, o in sch.objects.items() if k not in SETTINGS and sheet_of(o) == key}
+    return gone | _with_sheets(sch, (s for s in sch.sheets if s.id != key))
+
+
+def place_for(box: BBox, there: BBox | None) -> Point:
+    """How far to move a drawing to the middle of an empty sheet, or to the right of what is on it."""
+    if there:
+        return snap((there[2] + 16 * GRID - box[0], there[3] - box[3]))
+    # Above the title block, and never over the left or the upper edge.
+    width, height = box[2] - box[0], box[3] - box[1]
+    paper = sheet_for(width + mm(20), height + mm(35))
+    left = max(mm(15), (paper[0] - width) // 2)
+    top = paper[1] - max(mm(15), (paper[1] - mm(20) - height) // 2)
+    return snap((left - box[0], top - box[3]))
+
+
+def _pieces(sch: Schematic) -> Netlist:
+    """What is joined by the drawing alone: nets without the names that join them."""
+    plain = {
+        k: replace(o, text=k) if isinstance(o, Label) else replace(o, value=k) if _is_power(o) else o  # type: ignore[type-var, call-arg, arg-type]
+        for k, o in sch.objects.items()
+    }
+    return build_netlist(Schematic(plain))
+
+
+def _is_power(obj: object) -> bool:
+    return isinstance(obj, Symbol) and obj.symbol.power
+
+
+def move_to_sheet(sch: Schematic, ids: Collection[str], sheet: str) -> SheetChanges:
+    """Move parts to another sheet, with the wires between them. Labels join what the move takes apart."""
+    from .sheet_edits import attach, same_connections, without_ends  # which builds on this module
+
+    target = sch.pages.find(sheet)
+    if target is None:
+        raise OperationError("There is no such sheet")
+    chosen = {k for k in ids if k in sch.objects and k not in SETTINGS and sheet_of(sch.objects[k]) != sheet}
+    sources = [s.id for s in sch.sheets if any(sheet_of(sch.objects[k]) == s.id for k in chosen)]
+    if len(sources) > 1:  # one after the other, because places on different sheets may be the same
+        together: SheetChanges = {}
+        for source in sources:
+            now = preview(sch, together)
+            theirs = [k for k in chosen if k in now.objects and sheet_of(now.objects[k]) == source]
+            if theirs:
+                together |= move_to_sheet(now, theirs, sheet)
+        return together
+    parts = {k for k in chosen if isinstance(sch.objects[k], Symbol) and not _is_power(sch.objects[k])}
+    before = build_netlist(sch)
+    moved = set(parts)
+    for piece in _pieces(sch).nets:
+        things = piece.owners() - {p.symbol.id for p in piece.pins}
+        owners = {p.symbol.id for p in piece.pins}
+        if owners <= parts if owners else bool(things & chosen):
+            moved |= things  # all of its parts go, or it has none and was chosen itself
+        elif owners & parts:
+            # It is taken apart. Chosen wires go along as far as they hang on a part that goes.
+            own = things & chosen
+            left = Schematic({k: sch.objects[k] for k in own | owners & parts})
+            for end in _pieces(left).nets:
+                if end.pins:
+                    moved |= end.owners() & own
+    moved |= {j.id for j in sch.junctions if _joins_only(j, sch, moved)}
+    if not moved:
+        raise OperationError("Select the parts that should go to another sheet")
+    box = sch.bbox(moved)
+    assert box
+    dx, dy = place_for(box, sch.on(sheet).bbox() if _is_used(sch, sheet) else None)
+    changes: SheetChanges = {}
+    for key in moved:
+        new = _moved(sch.objects[key], lambda p: (p[0] + dx, p[1] + dy))
+        assert new
+        changes[key] = replace(new, sheet=sheet)  # type: ignore[call-arg, arg-type]
+    changes |= _rejoin(sch, before, changes, attach)
+    changes |= without_ends(sch, preview(sch, changes))
+    same_connections(sch, changes)
+    return changes
+
+
+def _is_used(sch: Schematic, sheet: str) -> bool:
+    return any(k not in SETTINGS and sheet_of(o) == sheet for k, o in sch.objects.items())
+
+
+def _joins_only(junction: Junction, sch: Schematic, wires: Collection[str]) -> bool:
+    """Whether a junction lies on wires that all belong to ``wires``."""
+    on = [w.id for w in sch.wires if w.sheet == junction.sheet and on_wire(junction.position, w)]
+    return bool(on) and all(k in wires for k in on)
+
+
+def _rejoin(
+    sch: Schematic, before: Netlist, changes: SheetChanges, attach: Callable[..., SheetChanges]
+) -> SheetChanges:
+    """Names for the pieces of every net that the changes took apart."""
+    now = preview(sch, changes)
+    after = build_netlist(now)
+    pieces = {ref.key: piece for piece in _pieces(now).nets for ref in piece.pins}
+    known = set(before.loose_ends)
+    loose: dict[int, list[tuple[str, Point]]] = {}
+    for wire, end in after.loose_ends:
+        if (wire, end) not in known and (net := after.by_object.get(wire)):
+            loose.setdefault(id(net), []).append((wire, end))
+    extra: SheetChanges = {}
+    for net in before.nets:
+        parted: dict[int, SheetNet] = {id(n): n for p in net.pins if (n := after.by_pin.get(p.key))}
+        if len(parted) < 2:
+            continue
+        sign = next((s.symbol for s in net.power if s.value == net.name), None)
+        for piece in parted.values():
+            if net.name in piece.names:
+                continue
+            ends = loose.get(id(piece), [])
+            if ends:
+                wire, end = ends[0]
+                sheet = sheet_of(now.objects[wire])
+                if sign:
+                    made = Symbol(new_id("sym"), "", net.name, sign, end, sheet=sheet)
+                    extra[made.id] = made
+                else:
+                    extra |= add_label(end, net.name, _way_out(now, wire, end), sheet)
+                continue
+            held = {id(pieces[p.key]): p for p in reversed(piece.pins)}
+            for ref in held.values():
+                extra |= attach(preview(now, extra), ref, net.name, sign)
+    return extra
+
+
+def _way_out(sch: Schematic, key: str, end: Point) -> int:
+    """The direction in which a wire runs out at its end, for the label there."""
+    wire = sch.objects[key]
+    assert isinstance(wire, Wire)
+    other = wire.start if wire.end == end else wire.end
+    dx, dy = end[0] - other[0], end[1] - other[1]
+    return (0 if dx > 0 else 180) if abs(dx) >= abs(dy) else (90 if dy > 0 else 270)

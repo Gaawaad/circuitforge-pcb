@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import kicad
-from .converting import Claim, Connection, Converter, Mark, side_by_side, sorted_names
+from .converting import Claim, Connection, Converter, Mark, shifted, side_by_side, sorted_names
 from .geometry import BBox, Point, bbox_of, local_to_board
 from .kicad import Node, Stroke, bus_members, pin_numbers, point_list, readable, stroke_of
 from .model import FootprintDef, new_id
@@ -216,8 +216,10 @@ class SheetReader:
                 if (a := n.get("at"))
             ]
             boxes.append(bbox_of(points or [(0, 0)], mm(15)))
-        for page, offset in zip(self.pages, side_by_side(boxes), strict=True):
+        offsets = side_by_side(boxes)
+        for page, offset in zip(self.pages, offsets, strict=True):
             page.offset = offset
+        self._boxes = shifted(boxes, offsets)
 
     # -- everything ---------------------------------------------------------------------------
 
@@ -241,6 +243,7 @@ class SheetReader:
             self._join_buses(page)
         self.target._name_nets(self._claims, self._labels)
         self.target._repair()
+        self.target._onto_sheets([p.name for p in self.pages], self._boxes)
         self._report()
 
     # -- wires and names ----------------------------------------------------------------------
@@ -476,6 +479,8 @@ class SheetReader:
             self.symbols[path] = key
         footprint = next((on_board[p] for p in short if p in on_board), None) or by_ref.get(wanted.casefold())
         single = len(group) == 1
+        if len({u.page.key for u in group}) > 1:
+            self.target.spread.add(key)
         rotation, mirrored = first.turn if single else (0, False)
         origin = first.at
 
@@ -598,13 +603,6 @@ class SheetReader:
             note("These symbols are not in the file and were left out.", sorted_names(self._unknown))
         if self._numbered:
             note("These parts had no number yet and got one.", sorted_names(self._numbered), check=False)
-        if len(self.pages) > 1:
-            note(
-                f"The schematic has {len(self.pages)} sheets. They are next to each other on one sheet, and labels join"
-                " them. Names that were used for different nets on different sheets got the name of the sheet in front.",
-                [p.name or "Main sheet" for p in self.pages],
-                check=False,
-            )
         if any(self._buses.values()):
             note("Buses are not drawn. Their nets are joined by labels instead.", check=False)
         if self._hidden:

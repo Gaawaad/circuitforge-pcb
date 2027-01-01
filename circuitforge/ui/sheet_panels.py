@@ -25,7 +25,7 @@ from ..core import sheet_ops
 from ..core.checks import CheckResult, Severity
 from ..core.erc import RULES, pin_map_problems
 from ..core.library import footprint_library
-from ..core.schematic import Junction, Label, NoConnect, Symbol, SymbolDef, Wire
+from ..core.schematic import Junction, Label, NoConnect, Symbol, SymbolDef, Wire, sheet_of
 from ..core.symbols import own_symbols, search_symbols, symbol_library
 from ..core.units import mm
 from .issue_panel import IssuePanel
@@ -51,7 +51,7 @@ class SheetExplorer(QTreeWidget):
         self.state, self.sheet = state, state.sheet
         self.setHeaderHidden(True)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self._open = {"project", "parts"}
+        self._open = {"project", "sheets", "parts"}
         self._items: dict[str, QTreeWidgetItem] = {}
         self._updating = False
         self.itemExpanded.connect(lambda i: self._open.add(i.data(0, ID_ROLE)))
@@ -77,12 +77,19 @@ class SheetExplorer(QTreeWidget):
             return item
 
         root = add(self, "project", self.state.display_name, str(self.state.path or "Not saved yet"))
-        parts = self.sheet.design.parts
+        design = self.sheet.design
+        parts = design.parts
+        several = len(design.sheets) > 1
+        if several:
+            node = add(root, "sheets", f"Sheets ({len(design.sheets)})")
+            for page in design.sheets:
+                count = sum(s.sheet == page.id for s in parts)
+                add(node, f"page:{page.id}", f"{page.name} ({count})", "Double-click to show this sheet")
         node = add(root, "parts", f"Parts ({len(parts)})")
         for s in parts:
-            add(
-                node, s.id, f"{s.ref}   {s.value or s.symbol.name}", f"{s.symbol.name}, {s.footprint or 'no footprint'}"
-            )
+            where = f", on {design.sheet_name(s.sheet)}" if several else ""
+            tip = f"{s.symbol.name}, {s.footprint or 'no footprint'}{where}"
+            add(node, s.id, f"{s.ref}   {s.value or s.symbol.name}", tip)
         nets = [n for n in self.sheet.netlist.nets if n.pins and (n.named or len(n.pins) > 1)]
         node = add(root, "nets", f"Nets ({len(nets)})")
         for n in nets:
@@ -104,7 +111,7 @@ class SheetExplorer(QTreeWidget):
         if self._updating:
             return
         keys = [i.data(0, ID_ROLE) for i in self.selectedItems()]
-        self.sheet.select(k for k in keys if not k.startswith("net:"))
+        self.sheet.select(k for k in keys if not k.startswith(("net:", "page:")))
         net = next((k[4:] for k in keys if k.startswith("net:")), None)
         if net or self.sheet.highlight:
             self.sheet.set_highlight(net)
@@ -253,6 +260,15 @@ class SheetProperties(FormPanel):
 
         for name, field in (("Title", "title"), ("Revision", "revision"), ("Author", "author")):
             self._text(name, getattr(info, field), lambda t, f=field: edit(f, t))
+        if len(design.sheets) > 1:
+            page = self.sheet.page
+            self._text(
+                "Sheet",
+                design.sheet_name(page),
+                lambda t: self._run("Rename sheet", lambda: sheet_ops.rename_sheet(self.sheet.design, page, t)),
+            )
+            here = sum(s.sheet == page for s in design.parts)
+            self._info("On this sheet", plural(here, "part"))
         nets = sum(1 for n in self.sheet.netlist.nets if len(n.pins) > 1)
         self._info("Contents", f"{plural(len(design.parts), 'part')}, {plural(nets, 'net')}")
 
@@ -268,6 +284,23 @@ class SheetProperties(FormPanel):
             ),
         )
 
+    def _on_sheet(self, ids: list[str], page: str) -> None:
+        """Which sheet parts are on, and moving them to another one."""
+        design = self.sheet.design
+        if len(design.sheets) == 1:
+            return
+        self._choice(
+            "Sheet",
+            {s.name: s.id for s in design.sheets},
+            page,
+            lambda key: key != page and self._move(ids, key),
+        )
+
+    def _move(self, ids: list[str], key: str) -> None:
+        self._run("Move to another sheet", lambda: sheet_ops.move_to_sheet(self.sheet.design, ids, key))
+        objects = self.sheet.design.objects
+        self.sheet.select(k for k in ids if sheet_of(objects.get(k)) == key)
+
     def _part(self, part: Symbol) -> None:
         design = self.sheet.design
         self._heading(f"{part.ref}  {part.symbol.name.replace('_', ' ')}", part.symbol.description)
@@ -280,6 +313,7 @@ class SheetProperties(FormPanel):
             "Value", part.value, lambda t: self._run("Change value", lambda: sheet_ops.set_value(design, part.id, t))
         )
         self._footprint([part])
+        self._on_sheet([part.id], part.sheet)
         self._placement(part)
         self._pins(part)
         self._extra(part)
@@ -383,7 +417,10 @@ class SheetProperties(FormPanel):
         self._form.addRow(table)
 
     def _power(self, symbol: Symbol) -> None:
-        self._heading(f"Power symbol {symbol.value}", "All power symbols and labels with the same name are connected.")
+        self._heading(
+            f"Power symbol {symbol.value}",
+            "All power symbols and labels with the same name are connected, on all sheets.",
+        )
         self._text(
             "Net",
             symbol.value,
@@ -392,7 +429,7 @@ class SheetProperties(FormPanel):
         self._placement(symbol)
 
     def _label(self, label: Label) -> None:
-        self._heading("Net label", "Labels with the same text are connected.")
+        self._heading("Net label", "Labels with the same text are connected, on all sheets.")
         self._text(
             "Net",
             label.text,
@@ -422,6 +459,8 @@ class SheetProperties(FormPanel):
         rest = len(objects) - len(parts)
         detail = ", ".join(t for t in (plural(len(parts), "part"), plural(rest, "other object")) if t[0] != "0")
         self._heading(f"{len(objects)} objects selected", detail)
+        if parts:
+            self._on_sheet([o.id for o in objects], parts[0].sheet)
         if parts and len({p.symbol.name for p in parts}) == 1:
             values = {p.value for p in parts}
             ids = [p.id for p in parts]
