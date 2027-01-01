@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.12.0
+
+Find, compare and remember the 3D shapes of packages.
+
+- **Packages from other programs have their shape again.** Parts such as `C_0402 (KiCad)` or `D_SOD-123 (KiCad)` said "No shape" in the 3D view, because an import had changed their names. Projects you already have show them without any change. Small parts that another program draws upright get a body that lies on their pads
+- **Search 3D shapes** in the 3D view looks for the selected package among more than 7,000 models of KiCad's library. It starts with the name of the package. With an empty line it lists everything for the same pads, which helps when the name is unknown
+- **The shape goes where it belongs.** The program turns and moves it so that its pads lie on yours
+- **Compare up to four shapes** beside each other, on the pads of your own footprint, with their sizes and how well the pads match. The best match comes first
+- **Your choice is remembered.** The same package gets the same shape in your other projects when you open the 3D view there. This works for model files of your own too, and for how you moved or turned them. **Use typical body** forgets a choice, and a checkbox turns remembering off
+
+Models are still only fetched from gitlab.com when you ask for it or have allowed it.
+
 ## 3.11.0
 
 Export to KiCad, and a clearer view of one layer at a time.

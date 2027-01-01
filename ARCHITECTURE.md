@@ -79,6 +79,8 @@ circuitforge/
     library.py        built-in footprints, and the own ones that were handed to it
     user_library.py   the file with the user's own parts
     collection.py     the parts that come with the program: search and drawings
+    shape_search.py   3D models of the collection that fit a footprint, and how they come to its pads
+    shape_memory.py   the 3D models that the user chose, for all projects
     part_models.py    3D models of library parts: where they are, and fetching them
     part_files.py     parts from files that a user downloaded
     kicad_library.py  reads symbols and footprints from KiCad's library files
@@ -154,6 +156,7 @@ circuitforge/
     sheet_*.py        the same parts for the schematic
     sheets_bar.py     the tabs below the schematic, one for each sheet
     own_parts.py      the Library menu: new, edit, save, delete, import and export
+    shape_finder.py   the window that searches and compares 3D shapes for a package
     part_finder.py    the window that searches the parts collection, and the fetching of 3D models
     part_editor.py, part_canvas.py, part_tools.py, part_dialogs.py
                       the editors for symbols and footprints
@@ -259,6 +262,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **The parts collection is data, not code.** `resources/parts/kicad.zip` is made by `packaging/make_parts.py` from KiCad's libraries and has their licence. Its index is read at the first search. The drawings are in chunks of 64, so a part costs one small read. A design never depends on it: what is placed is a copy, and a footprint that only the schematic names is saved with the project. A footprint names its 3D model as `kicad:folder/name.step`, which is a place in the user's data folder. The index knows size, checksum and dimensions of each model, so a file from the internet is only accepted when it is the expected one, and the size of a part is known before.
 
 **3D models are optional.** Every built-in package has a typical body made of blocks and cylinders. A STEP file is converted by cascadio (Open CASCADE); only its compiled part is loaded, which keeps numpy out of the program. The size of a model is stored in the project, so the collision check gives the same result when the file is missing.
+
+**Pads tell where a model goes.** Footprints for the same package count from different points and lie in different directions. `shape_search.fit` finds the quarter turn and the shift that bring pads with the same number closest together, and the distance that is left says how well they fit. The memory of chosen shapes uses the same comparison to know a package again. What is remembered becomes an ordinary change of the project, so a project never depends on the memory.
 
 **The 3D view uses OpenGL 2.1 or ES 2.** On Windows, Qt's software renderer is part of the program for computers whose driver cannot draw it.
 

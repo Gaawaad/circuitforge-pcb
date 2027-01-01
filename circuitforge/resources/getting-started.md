@@ -143,7 +143,7 @@ The previous save is kept next to the project as a `.bak` file. If the applicati
 
 Press **Ctrl+3**. Drag to turn the board, drag with the right button to move it, and use the wheel to zoom. The view has its own tab beside the schematic and the PCB, and follows your changes. Close the tab with its cross.
 
-Parts are drawn as typical bodies of their package. To show the real part, select its footprint in the list and choose a STEP or STL file, for example from the manufacturer's website. A part whose model file is missing appears as a clear red box.
+Parts are drawn as typical bodies of their package. To show the real part, select its footprint in the list and press **Search 3D shapes**, which compares what KiCad's library has for it. Or choose a STEP or STL file, for example from the manufacturer's website. The program remembers your choice for other projects. A part whose model file is missing appears as a clear red box.
 
 ## 10. Make the manufacturing files
 

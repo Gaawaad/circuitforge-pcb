@@ -29,7 +29,7 @@ from .. import APP_NAME, __version__
 from ..core import examples, importers, kicad_export, ops, project
 from ..core.gerber_set import looks_like_fabrication
 from ..core.imported import REPORT, Note
-from ..core.model import BoardInfo
+from ..core.model import BoardInfo, FootprintDef
 from ..core.part_models import set_model_folder
 from ..core.project import SUFFIX, Project, ProjectError, write_atomic
 from ..core.recognise import explain
@@ -52,6 +52,7 @@ from .kicad_report import KicadReportDialog
 from .own_parts import OwnParts
 from .part_finder import ModelFetcher, PartFinder, data_folder
 from .recovery import RecoveryStore
+from .shape_finder import ShapeFinder
 from .sheet_workspace import SheetWorkspace
 from .sim_panel import SimPanel
 from .state import AppState
@@ -97,6 +98,7 @@ class MainWindow(QMainWindow):
         self.model_fetcher = ModelFetcher(self)
         self.model_fetcher.arrived.connect(self._model_arrived)
         self._finder: PartFinder | None = None
+        self._shape_finder: ShapeFinder | None = None
         self._autosaved: object = None
         self.actions_: dict[str, QAction] = {}
         self._icons: list[tuple[str, QAction]] = []
@@ -323,10 +325,17 @@ class MainWindow(QMainWindow):
     def find_parts(self, text: str | None = None, footprints: bool = False) -> None:
         self.finder.open_with(text, footprints)
 
+    def find_shape(self, footprint: FootprintDef, now: str) -> None:
+        """Look for the 3D shape of a footprint on the board."""
+        if self._shape_finder is None:
+            self._shape_finder = ShapeFinder(self)
+            self._shape_finder.chosen.connect(lambda *a: self._view3d and self._view3d.use_library_shape(*a))
+        self._shape_finder.open_for(footprint, now)
+
     def _model_arrived(self, path: str, mesh: object, problem: str) -> None:
         if self._view3d is not None:
             self._view3d.model_arrived(path, mesh, problem)
-        if problem and (self._finder is None or not self._finder.isVisible()):
+        if problem and not any(f is not None and f.isVisible() for f in (self._finder, self._shape_finder)):
             self.show_message(problem, True)
 
     def _build_docks(self) -> None:
@@ -811,6 +820,8 @@ class MainWindow(QMainWindow):
         self.own_parts.restyle()
         if self._finder is not None:
             self._finder.restyle()
+        if self._shape_finder is not None:
+            self._shape_finder.restyle()
         self.simulation.rebuild()
         self.pcb.layers.sync()
         for page in (self._view3d, self._fab):
@@ -1036,6 +1047,7 @@ class MainWindow(QMainWindow):
         if self._view3d is None:
             self._view3d = View3DWindow(self.state, self.colors, self.settings)
             self._view3d.modelsWanted.connect(self.model_fetcher.want)
+            self._view3d.searchWanted.connect(self.find_shape)
         self.show_page(self._view3d)
 
     def show_fab(self) -> FabPage:
@@ -1259,6 +1271,9 @@ class MainWindow(QMainWindow):
         if self._finder is not None:
             self._finder.closing()
             self._finder.close()
+        if self._shape_finder is not None:
+            self._shape_finder.closing()
+            self._shape_finder.close()
         if self._calculators is not None:
             self._calculators.close()
         if self._view3d is not None:

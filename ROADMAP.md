@@ -476,6 +476,19 @@ Acceptance: a user can open any CircuitForge project in KiCad, with the same con
 | Opened by hand in KiCad on Windows | Open | |
 | Export to Altium or Proteus | Open | |
 
+## Version 3.12: shapes of packages
+
+Acceptance: a user finds a 3D shape for a package from the 3D view, compares several, puts one on the part, and gets it again in the next project.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Packages that an import renamed or turned keep their typical body | Done | `test_a_package_keeps_its_body_under_the_name_of_an_import`, `test_a_body_lies_on_its_pads_when_they_are_turned`, `test_a_board_that_comes_back_from_kicad_has_all_its_shapes` |
+| Search by name and by pads | Done | `test_models_are_found_by_name_and_by_pads` |
+| The shape is turned and moved to the pads | Done | `test_a_model_is_turned_and_moved_to_the_pads` |
+| Compare up to four beside each other | Done | `test_a_shape_is_found_compared_and_placed`, `test_the_selection_says_what_is_compared` |
+| Remembered for other projects, own files included | Done | `test_choices_are_remembered_for_the_same_package`, `test_using_a_shape_fetches_it_and_other_projects_get_it`, `test_an_own_model_file_is_copied_for_other_projects` |
+| Search on websites of part makers | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -503,6 +516,7 @@ Acceptance: a user can open any CircuitForge project in KiCad, with the same con
 | 3.9 | Done: five advanced examples with 4 and 6 copper layers |
 | 3.10 | Done: schematics with several sheets |
 | 3.11 | Done: export to KiCad, and dimming of the other layers |
+| 3.12 | Done: search, comparison and memory for the 3D shapes of packages |
 | 3.x | Design variants, board panels, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |
 

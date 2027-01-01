@@ -25,7 +25,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from ..core.fabrication import holes
 from ..core.geometry import BBox, bbox_of
 from ..core.meshes import Mesh
-from ..core.model import Board, Component, Layer
+from ..core.model import Board, Component, FootprintDef, Layer, Outline
 from .board_image import SUBSTRATE, board_image
 
 log = logging.getLogger("circuitforge")
@@ -144,6 +144,20 @@ def board_scene(board: Board) -> Scene:
     elif (box := board.bbox()) is not None:
         scene.box = box
     scene.board = board_body(board, scene.thickness)
+    return scene
+
+
+def part_scene(footprint: FootprintDef, mesh: Mesh) -> Scene:
+    """One part on a piece of board of its own."""
+    x0, y0, x1, y1 = footprint.courtyard
+    rim = 1_000_000
+    board = Board()
+    comp = Component("part", "", "", footprint, (0, 0))
+    edge = ((x0 - rim, y0 - rim), (x1 + rim, y0 - rim), (x1 + rim, y1 + rim), (x0 - rim, y1 + rim))
+    board.apply({"outline": Outline(edge), comp.id: comp})
+    scene = board_scene(board)
+    scene.shapes = {footprint.name: mesh}
+    scene.parts = [(comp, footprint.name, False)]
     return scene
 
 

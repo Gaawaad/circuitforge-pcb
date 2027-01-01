@@ -21,10 +21,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..core import part_models
 from ..core.meshes import Mesh, MeshError
-from ..core.model import natural_key
+from ..core.model import FootprintDef, natural_key
 from ..core.output_settings import OUTPUT_ID, ModelRef
-from ..core.part_models import HOST, is_library_path
+from ..core.part_models import HOST, OWN, ModelError, is_library_path
+from ..core.shape_memory import ShapeMemory, ShapeMemoryError
 from ..core.shapes import ShapeStore, set_model, users
 from .sheet_dialogs import make_table
 from .state import AppState
@@ -33,18 +35,25 @@ from .view3d import View3D, board_scene
 from .widgets import CommitEdit, LengthEdit, plural
 
 SOFTWARE_SETTING = "view3d/software"
+REMEMBER_SETTING = "view3d/remember"
+#: Own model files larger than this are not copied for other projects.
+KEEP_BYTES = 50_000_000
 AXES = "XYZ"
 
 
 class View3DWindow(QWidget):
     title = "3D view"
     modelsWanted = Signal(object)  # library models to fetch
+    searchWanted = Signal(object, str)  # a footprint to find a shape for, and what it has now
     hint = "Drag to turn, right-drag to move, wheel to zoom, double-click to fit"
 
     def __init__(self, state: AppState, colors: Palette, settings: QSettings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.state, self.colors, self.settings = state, colors, settings
         self.store = ShapeStore()
+        folder = part_models.model_folder()
+        self.memory = ShapeMemory(folder) if folder else None
+        self._asked: set[str] = set()  # footprints of this project whose remembered shape had its turn
         self._fitted = False
         self.view = View3D()
         self.view.failed.connect(self._failed)
@@ -99,10 +108,21 @@ class View3DWindow(QWidget):
         self.table.itemSelectionChanged.connect(self._show_model)
         self.note = QLabel(wordWrap=True)
         self.note.setProperty("role", "muted")
+        self.find = QPushButton("Search 3D shapes…")
+        self.find.setToolTip("Find the 3D shape of this package among the models of KiCad's library")
+        self.find.clicked.connect(self.search)
+        self.table.cellDoubleClicked.connect(lambda *_a: self.search())
         self.choose = QPushButton("Choose model file…")
         self.choose.clicked.connect(self.choose_model)
         self.typical = QPushButton("Use typical body")
         self.typical.clicked.connect(lambda: self._store_model(None))
+        self.remember = QCheckBox("Remember my choice for all projects")
+        self.remember.setToolTip(
+            "The same package gets the same shape in other projects. Use typical body forgets what was remembered."
+        )
+        self.remember.setChecked(self.settings.value(REMEMBER_SETTING, True, type=bool))
+        self.remember.toggled.connect(lambda on: self.settings.setValue(REMEMBER_SETTING, on))
+        self.remember.setEnabled(self.memory is not None)
         row = QHBoxLayout()
         row.addWidget(self.choose)
         row.addWidget(self.typical)
@@ -127,7 +147,9 @@ class View3DWindow(QWidget):
         layout.addWidget(self.get)
         for widget in (self.summary, self.table):
             layout.addWidget(widget, 1 if widget is self.table else 0)
+        layout.addWidget(self.find)
         layout.addLayout(row)
+        layout.addWidget(self.remember)
         layout.addWidget(self.form_box)
         layout.addWidget(self.note)
         limits = QFormLayout()
@@ -157,6 +179,7 @@ class View3DWindow(QWidget):
 
     def _opened(self) -> None:
         self._fitted = False
+        self._asked = set()
         self._changed()
 
     def _changed(self) -> None:
@@ -178,6 +201,7 @@ class View3DWindow(QWidget):
         self._timer.stop()
         board = self.state.board
         self.store.folder = self.state.path.parent if self.state.path else None
+        self._recall()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             shapes = self.store.shapes(board)
@@ -237,7 +261,10 @@ class View3DWindow(QWidget):
         ref = self._ref(name)
         chosen = bool(name) and self.state.board.output.model(name or "") is not None
         self.choose.setEnabled(name is not None)
-        self.typical.setEnabled(chosen)
+        self.find.setEnabled(name is not None)
+        footprint = self._footprint(name)
+        known = bool(self.memory and footprint and self.memory.find(footprint))
+        self.typical.setEnabled(chosen or known)
         self.form_box.setEnabled(ref is not None)
         for key, edit in self.fields.items():
             edit.show_text(f"{self._value(ref, key):g}" if ref else "")
@@ -287,10 +314,88 @@ class View3DWindow(QWidget):
 
     def _ref(self, name: str | None) -> ModelRef | None:
         """The model of a footprint: the one chosen for this board, else the one of its library."""
+        footprint = self._footprint(name)
         if name is None:
             return None
-        own = next((c.footprint.model for c in self.state.board.components if c.footprint.name == name), None)
-        return self.state.board.output.model(name) or own
+        return self.state.board.output.model(name) or (footprint.model if footprint else None)
+
+    def _footprint(self, name: str | None) -> FootprintDef | None:
+        return next((c.footprint for c in self.state.board.components if c.footprint.name == name), None)
+
+    def search(self) -> None:
+        name = self.current()
+        if (footprint := self._footprint(name)) and name in self.shapes:
+            self.searchWanted.emit(footprint, self.shapes[name].source)
+
+    def use_library_shape(self, name: str, ref: ModelRef) -> None:
+        """Take the shape that was found in the collection, and fetch its file unless it is here."""
+        if self._footprint(name) is None:
+            self.state.message.emit(f"The board has no part with the footprint {name} any more", True)
+            return
+        if not self._put(name, ref):
+            return
+        self.refresh()
+        rows = [r for r in range(self.table.rowCount()) if self.table.item(r, 0).text() == name]
+        self.table.selectRow(rows[0])
+        if part_models.missing(ref.path):
+            self._fetching.add(ref.path)
+            self._fill_table()
+            self.modelsWanted.emit([ref.path])
+        count = plural(len(users(self.state.board, name)), "part")
+        self.state.message.emit(f"{count} with the footprint {name} got the shape {Path(ref.path).stem}", False)
+
+    def _put(self, name: str, ref: ModelRef | None) -> bool:
+        """Give a footprint its model, or take it away, and remember that for other projects."""
+        self._asked.add(name)
+        footprint = self._footprint(name)
+        # What was remembered can be forgotten on a board that does not use it.
+        changed = ref != self.state.board.output.model(name)
+        if changed and not self.state.run("Change 3D model", lambda: set_model(self.state.board, name, ref)):
+            return False
+        if self.memory is None or footprint is None:
+            return True
+        try:
+            if ref is None:
+                self.memory.forget(footprint)
+            elif self.remember.isChecked():
+                self.memory.remember(footprint, self._kept(ref))
+        except (ModelError, ShapeMemoryError) as exc:
+            self.state.message.emit(f"The shape is on this board, but was not remembered. {exc}", True)
+        return True
+
+    def _kept(self, ref: ModelRef) -> ModelRef:
+        """A model file of the user is copied, because its folder may not be there for the next project."""
+        if is_library_path(ref.path):
+            return ref
+        path = self.store.locate(ref.path)
+        try:
+            if path.stat().st_size > KEEP_BYTES:
+                raise ModelError(f"{path.name} is larger than {KEEP_BYTES // 1_000_000} MB")
+            data = path.read_bytes()
+        except OSError as exc:
+            raise ModelError(f"Cannot read {path}: {exc.strerror or exc}") from exc
+        return replace(ref, path=part_models.keep(path.name, data))
+
+    def _recall(self) -> None:
+        """Give packages the shapes that the user chose for them in other projects, each once."""
+        if self.memory is None or not self.remember.isChecked():
+            return
+        board = self.state.board
+        new = {c.footprint.name: c.footprint for c in board.components if c.footprint.name not in self._asked}
+        self._asked |= new.keys()
+        models = dict(board.output.models)
+        found = []
+        for name, footprint in new.items():
+            ref = None if name in models else self.memory.find(footprint)
+            gone = ref is not None and ref.path.startswith(OWN) and not self.store.locate(ref.path).is_file()
+            if ref and not gone and ref != footprint.model:
+                models[name] = ref
+                found.append(name)
+        if found:
+            output = replace(board.output, models=tuple(sorted(models.items())))
+            if self.state.run("Use remembered 3D shapes", {OUTPUT_ID: output}):
+                names = ", ".join(sorted(found, key=natural_key)[:4]) + ("…" if len(found) > 4 else "")
+                self.state.message.emit(f"Used the 3D shapes that you chose earlier for {names}", False)
 
     def choose_model(self) -> None:
         folder = str(self.store.folder or Path.home())
@@ -318,7 +423,7 @@ class View3DWindow(QWidget):
                 return
             finally:
                 QApplication.restoreOverrideCursor()
-        self.state.run("Change 3D model", lambda: set_model(self.state.board, name, ref))
+        self._put(name, ref)
         self.refresh()
 
     def _edit(self, key: str, text: str) -> None:
