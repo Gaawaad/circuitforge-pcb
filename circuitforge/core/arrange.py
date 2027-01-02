@@ -70,6 +70,15 @@ def connection_length(board: Board) -> float:
     return sum(_tree(points) for points in nets.values())
 
 
+def net_lengths(board: Board, nets: Collection[str]) -> dict[str, float]:
+    """The same for each of these nets."""
+    points: dict[str, list[Point]] = {n: [] for n in nets}
+    for pad in board.all_pads():
+        if pad.net in points:
+            points[pad.net].append(pad.center)
+    return {n: _tree(p) for n, p in points.items() if len(p) > 1}
+
+
 def _tree(points: list[Point]) -> float:
     if len(points) < 2:
         return 0.0
@@ -203,6 +212,7 @@ class _Table:
         parts: list[Component],
         gap: int = GAP,
         apart: Iterable[tuple[str, str, int]] = (),
+        pulls: Mapping[str, float] | None = None,
     ) -> None:
         self.parts, self.gap = parts, gap
         ids = {c.id: k for k, c in enumerate(parts)}
@@ -261,7 +271,7 @@ class _Table:
                         fixed[pad.net].append(pad.center)
         for net, ends in sorted(loose.items()):
             if len(ends) + len(fixed[net]) > 1:
-                self.nets.append((PLANE if net in planes else 1.0, fixed[net], ends))
+                self.nets.append((PLANE if net in planes else (pulls or {}).get(net, 1.0), fixed[net], ends))
         for pair in self._decoupling(board, sheet, ids):
             self.nets.append(pair)
         self.of_part: list[list[int]] = [[] for _ in parts]
@@ -378,10 +388,13 @@ def _anneal(
     effort: float = 1.0,
     gap: int = GAP,
     apart: Iterable[tuple[str, str, int]] = (),
+    pulls: Mapping[str, float] | None = None,
 ) -> list[Place]:
-    """``rails`` holds the only places that some of the parts can take, in an order where neighbours are close."""
+    """``rails`` holds the only places that some of the parts can take, in an order where neighbours are close.
+
+    ``apart`` holds pairs of parts that should keep a distance, ``pulls`` nets whose length counts more or less."""
     rails = rails or {}
-    table, rng, n = _Table(board, sheet, parts, gap, apart), random.Random(seed), len(parts)
+    table, rng, n = _Table(board, sheet, parts, gap, apart, pulls), random.Random(seed), len(parts)
     x0, y0, x1, y1 = table.area
     size = max(x1 - x0, y1 - y0)
     places: list[Place] = []
@@ -506,4 +519,4 @@ def traces_length(board: Board, net: str | None = None) -> float:
     return sum(math.dist(t.start, t.end) for t in board.traces if net is None or t.net == net)
 
 
-__all__ = ["Arrangement", "arrange", "connection_length", "is_fixed", "traces_length"]
+__all__ = ["Arrangement", "arrange", "connection_length", "is_fixed", "net_lengths", "traces_length"]

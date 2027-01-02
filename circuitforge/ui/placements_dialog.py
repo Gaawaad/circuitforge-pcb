@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from ..core.layering import INNER, WHY, LayerPlan
 from ..core.model import Board, Changes, Component, natural_key
+from ..core.noise import Noise, nets_named
 from ..core.placements import Kind, Placement
 from ..core.ports import Port, Role, Side, find_ports
 from ..core.schematic import Schematic
@@ -162,6 +163,7 @@ class PlacementsDialog(QDialog):
         self.tabs.addTab(self._goal_page(), "Goal")
         self.tabs.addTab(self._port_page(), "Connectors")
         self.tabs.addTab(self._load_page(), "Heat, current")
+        self.tabs.addTab(self._signal_page(), "Signals")
         self.tabs.addTab(self._lock_page(), "Keep")
         self.again = QPushButton("Suggest again")
         self.again.clicked.connect(self.start)
@@ -209,6 +211,12 @@ class PlacementsDialog(QDialog):
         self.sizes = QCheckBox("Suggest other sizes and shapes too")
         self.sizes.setChecked(choices.shapes)
         self.sizes.toggled.connect(lambda on: (self._set(shapes=on), self.largest.setEnabled(on)))
+        self.both = QCheckBox("Try parts on both sides")
+        self.both.setToolTip("Small surface-mount parts move to the bottom. You learn how much smaller the board gets")
+        self.both.setChecked(choices.both)
+        self.both.setEnabled(choices.shapes)
+        self.both.toggled.connect(lambda on: self._set(both=on))
+        self.sizes.toggled.connect(self.both.setEnabled)
         self.largest = QLineEdit(" × ".join(self.state.fmt(v) for v in choices.largest or ()))
         self.largest.setPlaceholderText(f"Any size, or for example {self._example_size()}")
         self.largest.setToolTip("Width and height that the board must not exceed, for example because of a housing")
@@ -225,6 +233,7 @@ class PlacementsDialog(QDialog):
         form.addRow(self.goal_hint)
         form.addRow("Copper layers", self.layers)
         form.addRow(self.sizes)
+        form.addRow(self.both)
         form.addRow("Not larger than", self.largest)
         form.addRow(self.route)
         return page
@@ -336,6 +345,54 @@ class PlacementsDialog(QDialog):
         layout.addWidget(_hint("Type the current where it is strong. The traces then get the width for 10 °C warming."))
         layout.addWidget(self.current_table, 1)
         return page
+
+    def _signal_page(self) -> QWidget:
+        """Parts that make noise or are disturbed by it, and nets with fast signals."""
+        board, choices = self.board, self.search.choices
+        noise, fast = choices.noise_of(board), choices.fast_of(board, self.ports)
+        parts = [c for c in board.components if c.pad_nets]
+        parts.sort(key=lambda c: (c.id not in noise, c.ref[:1] in "RC", natural_key(c.ref)))
+        self.noise_table = _plain_table(len(parts), ["Part", "Noise"])
+        for row, comp in enumerate(parts):
+            self.noise_table.setItem(row, 0, QTableWidgetItem(f"{comp.ref}  {comp.value}".rstrip()))
+            combo = ChoiceCombo({n.value: n for n in Noise}, noise.get(comp.id, Noise.NONE))
+            combo.setAccessibleName(f"Noise of {comp.ref}")
+            combo.picked.connect(lambda value, key=comp.id: self._set_noise(key, value))
+            self.noise_table.setCellWidget(row, 1, combo)
+        pins = [n for c in board.components for _, n in c.pad_nets]
+        nets = [n for n in board.nets if pins.count(n.id) > 1 and not is_ground(n.name) and not is_supply(n.name)]
+        nets.sort(key=lambda n: (n.id not in fast, natural_key(n.name)))
+        self.fast_list = QListWidget()
+        self.fast_list.setAccessibleName("Nets with fast signals")
+        for net in nets:
+            item = QListWidgetItem(net.name)
+            item.setData(Qt.ItemDataRole.UserRole, net.id)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if net.id in fast else Qt.CheckState.Unchecked)
+            self.fast_list.addItem(item)
+        self.fast_list.itemChanged.connect(self._set_fast)
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(
+            _hint(
+                "Guessed from the type and the connections. Parts that make noise, such as switching supplies and "
+                "motor drivers, keep away from sensitive ones."
+            )
+        )
+        layout.addWidget(self.noise_table, 1)
+        found = f"Found: {nets_named(board, fast)}." if fast else "None were found."
+        layout.addWidget(_hint(f"Ticked nets have fast signals, such as USB or Ethernet, and get short ways. {found}"))
+        layout.addWidget(self.fast_list, 1)
+        return page
+
+    def _set_noise(self, key: str, noise: Noise) -> None:
+        self.search.choices.noise[key] = noise
+        self._edited()
+
+    def _set_fast(self, item: QListWidgetItem) -> None:
+        on = item.checkState() is Qt.CheckState.Checked
+        self.search.choices.fast[item.data(Qt.ItemDataRole.UserRole)] = on
+        self._edited()
 
     def _nets_of(self, port: Port) -> Sequence[tuple[str, str]]:
         comp = self.board.objects.get(port.key)

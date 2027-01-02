@@ -68,24 +68,27 @@ def route_missing(
     tell: Tell | None = None,
     widths: Mapping[str, int] | None = None,
     homes: Homes | None = None,
+    first: Collection[str] = (),
 ) -> Routed:
     """Route what is missing on ``nets``, or on every net. ``board`` itself is left alone.
 
     ``tell`` hears about every connection before it is tried. ``widths`` holds the wanted
-    widths of nets where they are not the usual ones, ``homes`` the layers that they should stay on."""
+    widths of nets where they are not the usual ones, ``homes`` the layers that they should stay on.
+    The nets in ``first`` get their traces before the others, and with them the shortest ways."""
     stop = time.monotonic() + seconds
     widths = widths or {}
-    first = _attempt(board, nets, (), stop, tell, widths, homes)
-    if not first.failed or not first.done or time.monotonic() > stop:
-        return first
+    early = tuple(first)
+    one = _attempt(board, nets, early, stop, tell, widths, homes)
+    if not one.failed or not one.done or time.monotonic() > stop:
+        return one
     # Whatever found no way goes first in a second attempt, before the others take its room.
-    second = _attempt(board, nets, tuple(first.failed), stop, tell, widths, homes)
-    best = min(first, second, key=_missing)
-    if not second.failed.keys() - first.failed.keys() or time.monotonic() > stop:
+    two = _attempt(board, nets, (*one.failed, *early), stop, tell, widths, homes)
+    best = min(one, two, key=_missing)
+    if not two.failed.keys() - one.failed.keys() or time.monotonic() > stop:
         return best
     # Now others found no way, so the nets compete for room. Direct ways to the pads,
     # at any angle, take a little less of it, and a complete board matters more.
-    third = _attempt(board, nets, (), stop, tell, widths, homes, direct=True)
+    third = _attempt(board, nets, early, stop, tell, widths, homes, direct=True)
     return _straighter(board, third) if _missing(third) < _missing(best) else best
 
 
@@ -128,6 +131,7 @@ def route_again(
     narrower: bool = True,
     homes: Homes | None = None,
     least: Mapping[str, int] | None = None,
+    first: Collection[str] = (),
 ) -> Routed:
     """Route nets whose traces were taken away, in the width that they had on the ``old`` board.
 
@@ -141,12 +145,12 @@ def route_again(
     strict.apply(
         {n.id: replace(n, limits=replace(n.limits, trace_width=widths[n.id])) for n in board.nets if n.id in widths}
     )
-    result = route_missing(strict, nets, seconds * (0.7 if narrower else 1.0), homes=homes)
+    result = route_missing(strict, nets, seconds * (0.7 if narrower else 1.0), homes=homes, first=first)
     if not result.failed or not narrower:
         return result
     copy = Board(dict(board.objects))
     copy.apply(result.changes)
-    more = route_missing(copy, nets, max(1.0, stop - time.monotonic()), widths=widths, homes=homes)
+    more = route_missing(copy, nets, max(1.0, stop - time.monotonic()), widths=widths, homes=homes, first=first)
     return Routed(result.changes | more.changes, result.done + more.done, more.failed)
 
 

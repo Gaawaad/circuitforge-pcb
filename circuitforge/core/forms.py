@@ -42,6 +42,7 @@ class Shape(StrEnum):
     LONG = "long"
     ROUND = "round"
     CUT = "cut"
+    BOTH = "both"  # parts on both sides, on a board of the best shape so far
 
 
 PROPORTIONS = {Shape.WIDE: 1.5, Shape.SQUARE: 1.0, Shape.LONG: 2.5}

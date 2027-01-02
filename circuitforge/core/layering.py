@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
@@ -116,8 +116,10 @@ class LayerAdvice:
         return f"Recommended: {best.name}. {'. '.join(best.good[:2] or best.weak[:1])}." if best else ""
 
 
-def net_groups(board: Board, ports: Sequence[Port] = ()) -> dict[str, Group]:
-    """What each net with a connection is, going by the rules, the names, and the connectors it reaches."""
+def net_groups(board: Board, ports: Sequence[Port] = (), fast: Collection[str] | None = None) -> dict[str, Group]:
+    """What each net with a connection is, going by the rules, the names, and the connectors it reaches.
+
+    ``fast`` holds the nets with fast signals when the user has decided that."""
     pins: Counter[str] = Counter(p.net for p in board.all_pads() if p.net)
     areas = {z.net for z in _whole_zones(board) if z.layer not in SIDES}
     inputs: set[str] = set()
@@ -136,7 +138,11 @@ def net_groups(board: Board, ports: Sequence[Port] = ()) -> dict[str, Group]:
             groups[net.id] = Group.GROUND
         elif is_supply(net.name) or is_rail(name) or net.id in areas:
             groups[net.id] = Group.SUPPLIES
-        elif board.rules.pair_of(net.id) or net.length_group or _FAST.search(name) or _QUICK.search(name):
+        elif (
+            net.id in fast
+            if fast is not None
+            else board.rules.pair_of(net.id) or net.length_group or _FAST.search(name) or _QUICK.search(name)
+        ):
             groups[net.id] = Group.FAST
         elif net.id in inputs or _SENSITIVE.search(name):
             groups[net.id] = Group.SENSITIVE
@@ -246,8 +252,8 @@ def with_layers(board: Board, count: int, ports: Sequence[Port] = ()) -> Board:
     return _prepared(board, count, planes)
 
 
-def homes_of(board: Board, ports: Sequence[Port] = ()) -> Homes:
-    return _homes(net_groups(board, ports), len(board.layers))
+def homes_of(board: Board, ports: Sequence[Port] = (), fast: Collection[str] | None = None) -> Homes:
+    return _homes(net_groups(board, ports, fast), len(board.layers))
 
 
 def _plan(board: Board, count: int, groups: Mapping[str, Group], own: bool = False) -> LayerPlan:
@@ -269,6 +275,7 @@ def advise_layers(
     only: int | None = None,
     least: Mapping[str, int] | None = None,
     quiet: bool = False,
+    fast: Collection[str] | None = None,
 ) -> LayerAdvice:
     """Try the layers that suit a board whose parts are placed. ``origin`` tells how wide the traces should be.
 
@@ -276,7 +283,7 @@ def advise_layers(
     With ``only``, the user has chosen the number, and it is just shown what belongs where."""
     if board.outline is None:
         raise OperationError("Draw the board outline first")
-    groups = net_groups(board, ports)
+    groups = net_groups(board, ports, fast)
     if not groups:
         raise OperationError("There are no connections to draw yet")
     advice = LayerAdvice()
@@ -302,7 +309,9 @@ def advise_layers(
             break
         tell(advice, f"{count} copper layers")
         made = _prepared(board, count, planes)
-        routed = route_again(made, origin or board, set(groups), routing, homes=_homes(groups, count), least=least)
+        routed = route_again(
+            made, origin or board, set(groups), routing, homes=_homes(groups, count), least=least, first=fast or ()
+        )
         made.apply(routed.changes)
         advice.plans.append(_plan(made, count, groups))
         _judge(advice, need, only)

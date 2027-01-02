@@ -426,7 +426,7 @@ Acceptance: a user sees several different placements of the whole board that sui
 | Orders in the chat | Done | `test_the_assistant_can_ask_for_one_kind` |
 | Heat and strong currents | Done in 3.13 | `test_heat_is_guessed_and_gets_room` |
 | Keep-out areas of a housing | Open | |
-| Parts on both sides of the board | Planned for 3.14 | |
+| Parts on both sides of the board | Done in 3.14 | `test_parts_on_both_sides_make_the_board_smaller` |
 | Connectors at angles other than 90° on round boards | Open | |
 
 ## Version 3.9: examples with more than two layers
@@ -517,13 +517,17 @@ Acceptance: a user says what matters, goes on working, and later finds the best 
 
 ## Version 3.14: noise, fast signals and both sides
 
-Chosen by the user on 2027-01-01 as the step after 3.13. What the user finds while testing 3.13 comes in here too.
+Chosen by the user on 2027-01-01 as the step after 3.13.
+
+Acceptance: the recommendation takes noise and fast signals into account, and says whether parts on the bottom make the board small enough to be worth it.
 
 | Requirement | State | Checked by |
 | --- | --- | --- |
-| Switching supplies and other noisy parts keep away from sensitive ones | Planned | |
-| Short ways for USB, Ethernet and other fast signals | Planned | |
-| Parts on both sides, when they make the board enough smaller to be worth it | Planned | |
+| Switching supplies and other noisy parts keep away from sensitive ones | Done | `test_noisy_and_sensitive_parts_are_understood`, `test_sensitive_parts_get_away_from_noise`, `test_parts_that_share_a_signal_belong_together` |
+| Short ways for USB, Ethernet and other fast signals | Done | `test_fast_nets_are_found_and_can_be_corrected`, `test_fast_signals_get_short_ways` |
+| Parts on both sides, when they make the board enough smaller to be worth it | Done | `test_parts_on_both_sides_make_the_board_smaller`, `test_whether_both_sides_are_worth_it`, `test_only_small_parts_go_to_the_bottom` |
+| The user can correct what is noisy, sensitive or fast | Done | `test_choices_are_used_and_remembered` |
+| Corrections from the user's own boards | Open | |
 
 ## Later versions
 
@@ -554,7 +558,7 @@ Chosen by the user on 2027-01-01 as the step after 3.13. What the user finds whi
 | 3.11 | Done: export to KiCad, and dimming of the other layers |
 | 3.12 | Done: search, comparison and memory for the 3D shapes of packages |
 | 3.13 | Done: recommended board size, shape and copper layers, goals, heat, strong currents and locked parts, worked out in the background |
-| 3.14 | Planned: noise and fast signals, and parts on both sides, in the recommendations |
+| 3.14 | Done: noise and fast signals, and parts on both sides, in the recommendations |
 | 3.x (idea) | Limits and cost of JLCPCB, OSH Park and AISLER in the recommendations; real prices need up-to-date figures from each maker |
 | 3.x | Design variants, board panels, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |

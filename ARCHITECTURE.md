@@ -68,6 +68,8 @@ circuitforge/
     forms.py          other sizes and shapes for a board
     layering.py       how many copper layers a board needs, and which nets belong on each
     wishes.py         the user's goal, locked parts, heat and strong currents
+    noise.py          parts that make noise or are disturbed by it, and nets with fast signals
+    sides.py          which parts can move to the bottom side
     placement_store.py
                       keeps the results of a comparison on disk
     tidy.py           shorter ways and better angles for existing traces
@@ -307,6 +309,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **A placement is a plan for the edges, then a search.** `ports.py` guesses what each connector is for, and the user can correct it. Each plan in `placements.py` says at which sides the inputs, outputs and supplies may stand. `edge_places` lists the places there by pushing the part outwards until it would leave the board, so it needs no cases for shapes. The search of `arrange` then slides the connectors along these places while it moves the other parts. All results and the present board are measured by the same function. The points only put them in order; what the user reads are the measured values.
 
 **Results outlive their window.** `PlacementSearch` belongs to the PCB workspace, not to the window, so closing the window does not stop it. Results are stored in the program's own data folder, one file per project, and never in the project. A result holds whole boards. `changes_for` compares its board with the present one and refuses when parts or nets have changed, so an old result cannot undo later work.
+
+**Distances between parts are one list.** Heat and noise both become pairs of parts with a wanted distance, which the search of `arrange` treats like an overlap. Fast nets only count more in the length it minimises. So a new reason to keep parts apart needs a new list, not a new search.
 
 **Layers are tried, not computed.** `advise_layers` builds the same board with other stacks, routes it and counts what is missing. Nets are grouped by what they do, and every layer with signals lies beside a whole area of copper.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import pytest
@@ -15,6 +16,7 @@ from circuitforge.ai.proposals import plan
 from circuitforge.core import placements
 from circuitforge.core.examples import open_example
 from circuitforge.core.forms import Shape
+from circuitforge.core.noise import Noise
 from circuitforge.core.placements import Kind
 from circuitforge.core.ports import Role, Side
 from circuitforge.core.units import mm
@@ -172,6 +174,10 @@ def test_choices_are_used_and_remembered(window, monkeypatch):
     shown = [dialog.parts.item(i) for i in range(dialog.parts.count()) if not dialog.parts.item(i).isHidden()]
     assert len(shown) == 1
     shown[0].setCheckState(Qt.CheckState.Checked)
+    choose(dialog.noise_table.cellWidget(0, 1), Noise.NOISY)
+    net = dialog.fast_list.item(0)
+    net.setCheckState(Qt.CheckState.Checked)
+    dialog.both.setChecked(False)
     dialog.again.click()
     wait(lambda: not search.busy)
     (ports, route, first), (ports2, route2, wishes) = asked
@@ -179,6 +185,12 @@ def test_choices_are_used_and_remembered(window, monkeypatch):
     assert ports2[0].side is Side.BOTTOM and not route2
     assert (wishes.goal, wishes.layers, wishes.largest) == (Goal.SOLDER, 4, (mm(70), mm(50)))
     assert Heat.HOT in wishes.heat.values() and list(wishes.currents.values()) == [2.5] and len(wishes.locked) == 1
+    assert Noise.NOISY in wishes.noise.values() and wishes.fast == {net.data(Qt.ItemDataRole.UserRole)}
+    assert Shape.BOTH in first.shapes and Shape.BOTH not in wishes.shapes
+    known = placement_search.Choices.read(json.loads(json.dumps(search.choices.out())))
+    assert known == search.choices
+    older = {k: v for k, v in search.choices.out().items() if k not in ("both", "noise", "fast")}
+    assert placement_search.Choices.read(json.loads(json.dumps(older))).both  # from 3.13
     dialog.keep_size.setChecked(True)
     assert not search.choices.shapes and not dialog.sizes.isChecked()
     dialog.reject()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QPushButton
 
 from ..core.forms import Shape
 from ..core.model import Board, Changes, Component
+from ..core.noise import Noise, guess_fast, guess_noise
 from ..core.ops import OperationError
 from ..core.placement_store import load_results, save_results
 from ..core.placements import Comparison, Placement, changes_for, compare_placements, layers_of
@@ -42,6 +43,9 @@ class Choices:
     heat: dict[str, Heat] = field(default_factory=dict)  # only where it is not as guessed
     currents: dict[str, float] = field(default_factory=dict)
     locked: set[str] = field(default_factory=set)
+    both: bool = True  # whether parts on both sides are tried, when the size of the board may change
+    noise: dict[str, Noise] = field(default_factory=dict)  # only where it is not as guessed
+    fast: dict[str, bool] = field(default_factory=dict)  # by net, the same
 
     def corrected(self, port: Port) -> Port:
         role, side = self.ports.get(port.key, (port.role, port.side))
@@ -51,10 +55,18 @@ class Choices:
         found = guess_heat(board) | {k: h for k, h in self.heat.items() if k in board.objects}
         return {k: h for k, h in found.items() if h is not Heat.COOL}
 
-    def wishes(self, board: Board, unit: Unit) -> Wishes:
+    def noise_of(self, board: Board) -> dict[str, Noise]:
+        found = guess_noise(board) | {k: n for k, n in self.noise.items() if k in board.objects}
+        return {k: n for k, n in found.items() if n is not Noise.NONE}
+
+    def fast_of(self, board: Board, ports: Sequence[Port]) -> set[str]:
+        said = {n: on for n, on in self.fast.items() if n in board.objects}
+        return {n for n in guess_fast(board, ports) | said.keys() if said.get(n, True)}
+
+    def wishes(self, board: Board, unit: Unit, ports: Sequence[Port] = ()) -> Wishes:
         return Wishes(
             self.goal,
-            tuple(Shape) if self.shapes else (),
+            tuple(s for s in Shape if self.both or s is not Shape.BOTH) if self.shapes else (),
             self.largest,
             MIL_GRID if unit is Unit.MIL else mm(1),
             self.layers,
@@ -62,6 +74,8 @@ class Choices:
             frozenset(k for k in self.locked if isinstance(board.objects.get(k), Component)),
             self.heat_of(board),
             {n: a for n, a in self.currents.items() if n in board.objects and a > 0},
+            self.noise_of(board),
+            frozenset(self.fast_of(board, ports)),
         )
 
     def out(self) -> dict[str, Any]:
@@ -80,6 +94,10 @@ class Choices:
             {k: Heat(h) for k, h in raw["heat"].items()},
             {k: float(a) for k, a in raw["currents"].items()},
             set(raw["locked"]),
+            # These came with 3.14, so older results do not have them.
+            bool(raw.get("both", True)),
+            {k: Noise(n) for k, n in raw.get("noise", {}).items()},
+            {n: bool(on) for n, on in raw.get("fast", {}).items()},
         )
 
 
@@ -161,7 +179,7 @@ class PlacementSearch(QObject):
         self.close()
         board, sheet = self.state.board.snapshot(), Schematic(dict(self.state.sheet.design.objects))
         ports = [self.choices.corrected(p) for p in find_ports(board, sheet)]
-        wishes, route = self.choices.wishes(board, self.state.units), self.route
+        wishes, route = self.choices.wishes(board, self.state.units, ports), self.route
         self.result, self.ports, self._looked = None, ports, True
 
         def work() -> Comparison:

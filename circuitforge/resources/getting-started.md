@@ -81,9 +81,10 @@ Drag the parts onto the board. **R** rotates and **F** moves a part to the other
 
 On the left you say what you want:
 
-- **Goal**: what matters most, how many copper layers, and how large the board may be
+- **Goal**: what matters most, how many copper layers, how large the board may be, and whether small parts may go to the bottom
 - **Connectors**: what each connector is for. Choose a side when your housing decides it
 - **Heat, current**: which parts get hot, and how much current flows where it is strong
+- **Signals**: which parts make noise, which are sensitive to it, and which nets are fast
 - **Keep**: parts, holes or a board size that must stay
 
 Press **Suggest again** after a change. **Use this placement** takes the one that is selected, and **Ctrl+Z** takes it back.

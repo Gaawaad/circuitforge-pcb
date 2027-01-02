@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.14.0
+
+Noise, fast signals and parts on both sides in the recommendations.
+
+- **Noise.** Switching supplies, their coils, motor drivers, motors and relays keep 10 mm away from sensitive parts such as crystals, microphones and amplifiers, where the board has room for it. Two parts that share a signal stay together
+- **Fast signals.** USB, Ethernet, memory and clock lines get short ways, and their traces are drawn before all others. The reasons say how much shorter they are than now, and which one is the longest
+- **Parts on both sides.** One more suggestion puts small surface-mount parts on the bottom and looks for the smallest board that works. It says how much smaller the board gets, and recommends it only when that is at least 20% (3% when your goal is the smallest board), because assembling both sides costs more
+- **Correct the guesses** on the new **Signals** tab: which parts make noise, which are sensitive, and which nets are fast
+- The goal **Best signals** counts noise and fast signals most
+
+Distances and lengths are rules of thumb, not a simulation. Connectors, lights, hot and noisy parts and everything you lock stay on the top. Results that 3.13 kept can still be opened.
+
 ## 3.13.1
 
 - **Zoom to selected** in the 3D view works in the Windows download. In 3.13.0 it stopped with an error there, as in 3.12.1

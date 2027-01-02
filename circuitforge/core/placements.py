@@ -28,6 +28,7 @@ from .arrange import (
     connection_length,
     difference,
     is_fixed,
+    net_lengths,
     traces_length,
 )
 from .autoroute import route_again, without_copper
@@ -37,12 +38,14 @@ from .effects import check_board
 from .forms import WHOLE, Edge, Shape, carried, cut_to_fit, edge_of, sizes_for, usual_area
 from .geometry import BBox, Point, bbox_of, dist, polygon_area, segments_intersect
 from .layering import MOST, LayerAdvice, advise_layers, homes_of, with_layers
-from .model import Board, BoardObject, Changes, Component, LabelPlace, SilkText, Trace, Via, natural_key
+from .model import SIDES, Board, BoardObject, Changes, Component, LabelPlace, SilkText, Trace, Via, natural_key
+from .noise import pulls, quiet_pairs
 from .ops import OperationError
 from .pacing import breathe
 from .placing import find_spot
 from .ports import EDGES, OUTWARD, Place, Port, Role, Side, edge_places, find_ports, side_of, upright
 from .schematic import Schematic
+from .sides import spread, two_sided
 from .units import mm
 from .wishes import Goal, Heat, Wishes, cooling_areas, far_apart, too_thin, widths_for, zones_along
 
@@ -61,6 +64,7 @@ QUICKLY = 0.4  # the share of the usual effort with which it is found out whethe
 LARGER = 4  # how many larger sizes are tried when traces find no way
 LONGEST = 60.0  # seconds after which no larger size of a shape is tried any more
 DENSE = 0.08  # the share of missing connections from which on drawing the traces makes no sense
+SAVES = 0.2  # the least share of its area that a board must save to be worth parts on both sides
 CHEAP = mm(100)  # up to this size in both directions, many makers have their lowest price
 
 
@@ -90,6 +94,7 @@ NAMES: dict[Name, str] = {
     Shape.LONG: "Long board",
     Shape.ROUND: "Round board",
     Shape.CUT: "Empty corners cut away",
+    Shape.BOTH: "Parts on both sides",
 }
 SUITS: dict[Name, str] = {
     Kind.NOW: "",
@@ -108,6 +113,8 @@ SUITS: dict[Name, str] = {
     Shape.LONG: "Much longer than wide. Good for handles, rails and strips, and it keeps both ends far apart.",
     Shape.ROUND: "For lamps, knobs, sensors and round housings.",
     Shape.CUT: "The edge follows the parts. Good when something else in the housing needs the room.",
+    Shape.BOTH: "Small surface-mount parts are on the bottom. Good when the board must be as small as possible and "
+    "both sides can be assembled.",
 }
 
 
@@ -132,6 +139,10 @@ class Measures:
     thin: dict[str, tuple[int, int]] = field(default_factory=dict)  # by net: a width, and the one its current needs
     wide: int = 0  # nets with a strong current
     size: tuple[int, int] = (0, 0)  # of the rectangle around the board
+    noise: float | None = None  # how well sensitive parts keep their distance from noisy ones, from 0 to 1
+    noisiest: tuple[str, str, float] | None = None  # the worst case of that, as in ``closest``
+    fast: float | None = None  # length of the nets with fast signals in nm, in straight lines
+    longest: tuple[str, float] | None = None  # the one that is the longest
 
     @property
     def area(self) -> float:
@@ -189,12 +200,43 @@ class Comparison:
     @property
     def best(self) -> Placement | None:
         """The recommended placement, or None when none is clearly better than the board as it is."""
-        return self._better(self.found)
+        return self._better([p for p in self.found if self.worth_it(p)])
 
     @property
     def best_here(self) -> Placement | None:
         """The same for the board in its present size and shape."""
         return self._better([p for p in self.found if p.shape is None])
+
+    def saving(self, one: Placement) -> float | None:
+        """How much smaller a board with parts on both sides is than the smallest good one without, as a share."""
+        plain = [p for p in [self.now, *self.found] if p.shape is not Shape.BOTH and not _faults(p, self.routed)]
+        if not self.fits_now:
+            plain = [p for p in plain if p is not self.now]
+        if not plain:
+            return None  # without them, there is no good board at all
+        return 1 - usual_area(one.board) / min(usual_area(p.board) for p in plain)
+
+    def worth_it(self, one: Placement) -> bool:
+        if one.shape is not Shape.BOTH:
+            return True
+        saving = self.saving(one)
+        return saving is None or saving >= (0.03 if self.wishes.goal is Goal.SMALL else SAVES)
+
+    @property
+    def both(self) -> Placement | None:
+        return next((p for p in self.found if p.shape is Shape.BOTH), None)
+
+    def _about_sides(self, best: Placement | None) -> str:
+        """Whether parts on both sides are worth it, when that is not the recommendation itself."""
+        both = self.both
+        if both is None or both is best or _faults(both, self.routed) or (saving := self.saving(both)) is None:
+            return ""
+        w, h = both.measures.size
+        size = f"{w / 1e6:.0f} × {h / 1e6:.0f} mm"
+        if not self.worth_it(both):
+            less = f"only {saving:.0%} smaller" if saving >= 0.01 else "no smaller"
+            return f" Parts on both sides are not worth it: the board gets {less}."
+        return f" With parts on both sides, {size} are possible ({saving:.0%} smaller), but it costs more to assemble."
 
     def _better(self, found: list[Placement]) -> Placement | None:
         if not found:
@@ -221,7 +263,12 @@ class Comparison:
                 text += f" If the board has to stay as it is: {here.name}."
             elif best.shape and any(p.shape is None for p in self.found):
                 text += " In its present size, no placement is clearly better than now."
-            return text + self._about_layers(best)
+            if best.shape is Shape.BOTH:
+                text += " It costs more to assemble."
+                one_sided = [p for p in self.found if p.shape is not Shape.BOTH and not _faults(p, self.routed)]
+                if other := self._better(one_sided):
+                    text += f" With all parts on one side: {_named(other)}."
+            return text + self._about_sides(best) + self._about_layers(best)
         if self.dense and self.found and not self.now.measures.missing:
             return (
                 "Your board is finished, and too dense for the program to draw all its traces again. Keep it, or use one "
@@ -230,6 +277,7 @@ class Comparison:
         if self.found:
             return (
                 "None of these is clearly better than the board as it is now. Choose one if its layout suits you more."
+                + self._about_sides(None)
                 + self._about_layers(self.now)
             )
         return "No other placement was found for this board."
@@ -379,6 +427,7 @@ def layers_of(
         only=wishes.layers,
         least=widths_for(wishes.currents),
         quiet=wishes.goal is Goal.SIGNALS,
+        fast=wishes.fast,
     )
     return one.layers
 
@@ -404,11 +453,37 @@ class _Search:
     def shaped(self, shape: Shape) -> Placement | None:
         if shape is Shape.CUT:
             return self._cut()
+        if shape is Shape.BOTH:
+            return self._both()
+        return self._smallest(shape, self._edges(shape, self.start))
+
+    def _edges(self, shape: Shape, board: Board) -> list[Edge]:
         now = self.result.now.measures
         fine = self.result.fits_now and not now.errors and not (self.route and now.missing)
-        edges = sizes_for(
-            shape, self.board, fine, self.route, self.wishes.largest, self.wishes.grid, self.wishes.gap or GAP
-        )
+        return sizes_for(shape, board, fine, self.route, self.wishes.largest, self.wishes.grid, self.wishes.gap or GAP)
+
+    def _both(self) -> Placement | None:
+        """The best shape so far once more, smaller, with the small parts on the bottom."""
+        made = spread(self.start, self.ports, self.wishes)
+        good = [p for p in self.result.found if not _faults(p, self.route)]
+        shape = next((p.shape for p in good if p.shape not in (None, Shape.CUT)), None) or Shape.SAME
+        most = min((usual_area(p.board) for p in good), default=math.inf)
+        edges = [e for e in self._edges(shape, made) if abs(polygon_area(e[0])) < most]
+        if not edges:
+            raise OperationError("The board would not get smaller")
+        before, self.start = self.start, made
+        try:
+            one = self._smallest(shape, edges)
+        finally:
+            self.start = before
+        if one:
+            one.shape = Shape.BOTH
+        return one
+
+    def _smallest(self, shape: Shape, edges: list[Edge]) -> Placement | None:
+        """The smallest of these boards on which everything finds room."""
+        now = self.result.now.measures
+        fine = self.result.fits_now and not now.errors and not (self.route and now.missing)
         quick: dict[int, bool] = {}
 
         def fits(k: int) -> bool:
@@ -500,6 +575,12 @@ class _Search:
         seeds = range(SEEDS, SEEDS + 2)
         if old.shape is Shape.CUT:
             return None  # its room is taken to the last bit
+        if old.shape is Shape.BOTH:
+            before, self.start = self.start, spread(self.start, self.ports, self.wishes)
+            try:
+                return self._placed(old.shape, edge_of(old.board), seeds)
+            finally:
+                self.start = before
         if old.shape:
             return self._placed(old.shape, edge_of(old.board), seeds)
         plans = dict(_plans(self.board, self.ports, {}))
@@ -615,9 +696,17 @@ class _Work:
             ids |= {o.id for o in placed.objects.values() if isinstance(o, SilkText)}
         placed.apply(zones_along(self.old, placed, MOST * usual_area(self.old)))
         if route:
-            homes = homes_of(placed, self.ports) if origin.stack != placed.stack else None
+            homes = homes_of(placed, self.ports, self.wishes.fast) if origin.stack != placed.stack else None
             placed.apply(
-                route_again(placed, origin, nets, routing, homes=homes, least=widths_for(self.wishes.currents)).changes
+                route_again(
+                    placed,
+                    origin,
+                    nets,
+                    routing,
+                    homes=homes,
+                    least=widths_for(self.wishes.currents),
+                    first=self.wishes.fast or (),
+                ).changes
             )
         _names_on_board(placed, [c.id for c in parts])
         _settle_names(placed, self.sheet, ids)
@@ -665,18 +754,22 @@ class _Work:
         effort = min(1.0, 2 * MANY / len(parts)) * share
         if seeds is None:
             seeds = range(SEEDS if len(parts) < MANY else 1)
-        apart = far_apart(bare.components, self.wishes.heat)
+        apart = far_apart(bare.components, self.wishes.heat) + quiet_pairs(bare, self.wishes.noise)
+        pull = pulls(bare, self.wishes.fast or (), self.wishes.noise)
         best: tuple[float, Board, list[str]] | None = None
         for seed in seeds:
             if best and not self.wanted():
                 break
-            places = _anneal(bare, self.sheet, parts, seed, self.wanted, rails, effort, self.wishes.gap or GAP, apart)
+            places = _anneal(
+                bare, self.sheet, parts, seed, self.wanted, rails, effort, self.wishes.gap or GAP, apart, pull
+            )
             self.spilled = list(self.nowhere)
             placed = _legalise(bare, parts, places, rails, lambda b, c, at: self._spare(kind, b, c, at))
             if placed is None:
                 continue
             spilled = self.spilled
             rank = connection_length(placed) + mm(10) * (_crossings(placed) or 0)
+            rank += sum((pull[n] - 1) * d for n, d in net_lengths(placed, pull).items()) + 3 * _too_close(placed, apart)
             if best is None or rank < best[0]:
                 best = rank, placed, spilled
         if best is None:
@@ -801,6 +894,9 @@ def _measure(board: Board, sheet: Schematic | None, ports: Sequence[Port], wishe
     needs = widths_for(wishes.currents)
     full = usual_area(board)
     planes = [z.net for z in board.zones if z.net and abs(polygon_area(z.points)) >= MOST * full]
+    loud = _closest(board, quiet_pairs(board, wishes.noise))
+    fast = net_lengths(board, wishes.fast or ())
+    far = max(fast, key=lambda n: (fast[n], n), default=None)
     return Measures(
         length=connection_length(board),
         crossings=_crossings(board),
@@ -819,6 +915,10 @@ def _measure(board: Board, sheet: Schematic | None, ports: Sequence[Port], wishe
         closest=min(hot, key=lambda h: h[3])[:3] if hot else None,
         thin={board.net_name(n): (w, needs[n]) for n, w in too_thin(board, wishes.currents, planes).items()},
         wide=len(needs),
+        noise=sum(keep for *_, keep in loud) / len(loud) if loud else None,
+        noisiest=min(loud, key=lambda h: h[3])[:3] if loud else None,
+        fast=sum(fast.values()) if fast else None,
+        longest=(board.net_name(far), fast[far]) if far else None,
     )
 
 
@@ -840,8 +940,13 @@ def _between(a: BBox, b: BBox) -> float:
 
 def _distances(board: Board, heat: Mapping[str, Heat]) -> list[tuple[str, str, float, float]]:
     """Every hot part with the closest one that it should be far from, the distance, and how good that is."""
+    return _closest(board, far_apart(board.components, heat))
+
+
+def _closest(board: Board, pairs: Iterable[tuple[str, str, int]]) -> list[tuple[str, str, float, float]]:
+    """The worst pair of each part that should keep a distance."""
     worst: dict[str, tuple[str, str, float, float]] = {}
-    for a, b, room in far_apart(board.components, heat):
+    for a, b, room in pairs:
         one, other = board.objects[a], board.objects[b]
         assert isinstance(one, Component) and isinstance(other, Component)
         gap = _between(bbox_of(one.courtyard()), bbox_of(other.courtyard()))
@@ -849,6 +954,16 @@ def _distances(board: Board, heat: Mapping[str, Heat]) -> list[tuple[str, str, f
         if a not in worst or found[3] < worst[a][3]:
             worst[a] = found
     return list(worst.values())
+
+
+def _too_close(board: Board, pairs: Iterable[tuple[str, str, int]]) -> float:
+    """How much distance is missing between all pairs."""
+    total = 0.0
+    for a, b, room in pairs:
+        one, other = board.objects[a], board.objects[b]
+        assert isinstance(one, Component) and isinstance(other, Component)
+        total += max(0.0, room - _between(bbox_of(one.courtyard()), bbox_of(other.courtyard())))
+    return total
 
 
 def _apart(board: Board, ports: Sequence[Port]) -> float | None:
@@ -906,9 +1021,20 @@ def _judge(result: Comparison, made: list[Placement]) -> None:
     # A board on which nothing finds room is no measure for how small it can be.
     sound = [p for p in every if (p is not result.now or result.fits_now) and not _faults(p, result.routed)] or every
     smallest = min(p.measures.area for p in sound) if result.sized else None
+    quickest = min((p.measures.fast for p in every if p.measures.fast), default=None)
     for one in every:
-        one.score = _points(one.measures, shortest, result.routed, smallest, result.wishes.goal)
+        sides = None
+        if any(p.shape is Shape.BOTH for p in every) and not two_sided(result.now.board):
+            sides = 0.0 if one.shape is Shape.BOTH else 1.0
+        one.score = _points(one.measures, shortest, result.routed, smallest, result.wishes.goal, quickest, sides)
     result.found = sorted(made, key=lambda p: _rank(p, result.routed))
+    # What costs more than it brings comes after everything that works as well.
+    poor = [p for p in result.found if not result.worth_it(p)]
+    result.found = [p for p in result.found if p not in poor]
+    for one in poor:
+        faults = _faults(one, result.routed)
+        at = next((k for k, p in enumerate(result.found) if _faults(p, result.routed) > faults), len(result.found))
+        result.found.insert(at, one)
     for one in result.found:
         _explain(one, result, made)
 
@@ -922,19 +1048,28 @@ WEIGHTS = {
     "capacitors": 10,
     "area": 30,
     "heat": 15,
+    "noise": 15,
+    "fast": 15,
+    "sides": 10,
     "current": 15,
 }
 GOALS: dict[Goal, dict[str, int]] = {
     Goal.BALANCED: {},
-    Goal.SMALL: {"area": 120, "length": 15, "routing": 15, "apart": 5},
-    Goal.CHEAP: {"area": 70, "routing": 35, "length": 10, "apart": 5},
-    Goal.SOLDER: {"space": 80, "area": 10, "length": 15, "apart": 10},
-    Goal.SIGNALS: {"length": 35, "routing": 40, "apart": 35, "capacitors": 30, "area": 5},
+    Goal.SMALL: {"area": 120, "sides": 3, "length": 15, "routing": 15, "apart": 5},
+    Goal.CHEAP: {"area": 70, "sides": 50, "routing": 35, "length": 10, "apart": 5},
+    Goal.SOLDER: {"space": 80, "sides": 40, "area": 10, "length": 15, "apart": 10},
+    Goal.SIGNALS: {"length": 35, "routing": 40, "apart": 35, "capacitors": 30, "area": 5, "noise": 40, "fast": 40},
 }
 
 
 def _points(
-    m: Measures, shortest: float, routed: bool, smallest: float | None = None, goal: Goal = Goal.BALANCED
+    m: Measures,
+    shortest: float,
+    routed: bool,
+    smallest: float | None = None,
+    goal: Goal = Goal.BALANCED,
+    quickest: float | None = None,
+    sides: float | None = None,
 ) -> float:
     """From 0 to 100. What this board has nothing of does not count."""
     parts = {"length": shortest / m.length if m.length else 1.0, "space": m.space}
@@ -956,6 +1091,12 @@ def _points(
         parts["capacitors"] = min(1.0, CLOSE / max(1.0, m.capacitors))
     if m.heat is not None:
         parts["heat"] = m.heat
+    if m.noise is not None:
+        parts["noise"] = m.noise
+    if quickest and m.fast:
+        parts["fast"] = quickest / m.fast
+    if sides is not None:
+        parts["sides"] = sides
     weights = WEIGHTS | GOALS[goal]
     return 100 * sum(weights.get(k, 0) * v for k, v in parts.items()) / sum(weights.get(k, 0) for k in parts)
 
@@ -1031,6 +1172,22 @@ def _explain(one: Placement, result: Comparison, made: list[Placement]) -> None:
             usual.append("Hot parts keep their distance from what heat can harm")
         else:
             weak.append(f"{hot} gets warm, and {other} is only {gap / 1e6:.1f} mm away")
+    if m.noisiest and m.noise is not None:
+        loud, other, gap = m.noisiest
+        if m.noise >= 0.95:
+            usual.append("Parts that make noise are far from sensitive ones")
+        elif now.noise is not None and result.fits_now and m.noise >= now.noise + 0.1:
+            good.append(f"Sensitive parts are farther from noise than now, {other} the least: {gap / 1e6:.1f} mm")
+        else:
+            weak.append(f"{loud} makes noise, and {other} is only {gap / 1e6:.1f} mm away")
+    if m.fast and now.fast and m.longest and result.fits_now:
+        share = m.fast / now.fast - 1
+        text = f"{m.longest[0]} is the longest with {m.longest[1] / 1e6:.0f} mm in a straight line"
+        if abs(share) >= 0.05:
+            line = f"Fast signals are {abs(share):.0%} {'shorter' if share < 0 else 'longer'} than now, {text}"
+            (good if share < 0 else weak).append(line)
+        else:
+            usual.append(f"Fast signals are as long as now, {text}")
     for net, (width, needed) in list(m.thin.items())[:3]:
         weak.append(f"{net} is {width / 1e6:.2f} mm wide somewhere, but its current needs {needed / 1e6:.2f} mm")
     if result.routed and m.wide and not m.thin:
@@ -1041,7 +1198,7 @@ def _explain(one: Placement, result: Comparison, made: list[Placement]) -> None:
 
 def _explain_edge(one: Placement, result: Comparison, good: list[str], weak: list[str]) -> None:
     """What the new edge of the board brings, and what it costs."""
-    m, now = one.measures, result.now.measures
+    m, now, old = one.measures, result.now.measures, result.now.board
     a, b = usual_area(one.board), usual_area(result.now.board)
     share = a / b - 1
     if abs(share) >= 0.03:
@@ -1049,12 +1206,19 @@ def _explain_edge(one: Placement, result: Comparison, good: list[str], weak: lis
         (good if share < 0 else weak).append(text + f"{b / 1e14:.1f} cm²")
     if max(now.size) > CHEAP >= max(m.size):
         good.append("It fits into 100 × 100 mm, up to which many makers have their lowest price")
+    if one.shape is Shape.BOTH:
+        count = sum(c.side is SIDES[1] for c in one.board.components) - sum(c.side is SIDES[1] for c in old.components)
+        saving = result.saving(one)
+        if saving is not None and saving >= 0.01:
+            good.append(f"It is {saving:.0%} smaller than the best board with its parts as they are")
+        if not result.worth_it(one):
+            weak.append("That is hardly worth parts on both sides")
+        weak.append(f"{count} parts are on the bottom, so the board is assembled twice, which costs more")
     if one.shape in (Shape.ROUND, Shape.CUT):
         weak.append("Makers usually charge for the whole rectangle around it")
     if not result.routed:
         how = "" if result.dense else ". Turn on Draw the traces too for that"
         weak.append(f"Whether the traces fit is not checked{how}")
-    old = result.now.board
     holes = [c for c in one.board.components if not c.pad_nets and old.objects.get(c.id) != c]
     if holes:
         weak.append(f"{len(holes)} mounting {'hole is' if len(holes) == 1 else 'holes are'} at other places")

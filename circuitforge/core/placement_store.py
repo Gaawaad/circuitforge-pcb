@@ -18,6 +18,7 @@ from typing import Any
 from .forms import Shape
 from .layering import Group, LayerAdvice, LayerPlan, Row
 from .model import Board, Layer
+from .noise import Noise
 from .placements import Comparison, Kind, Measures, Placement, difference
 from .ports import Port, Role, Side
 from .project import Project, ProjectError, from_dict, to_dict, write_atomic
@@ -54,6 +55,7 @@ def load_results(folder: Path, project: Path) -> tuple[Comparison, list[Port], A
 def _out(result: Comparison, ports: Sequence[Port], choices: Any) -> dict[str, Any]:
     wishes = asdict(result.wishes)
     wishes["locked"] = sorted(result.wishes.locked)
+    wishes["fast"] = None if result.wishes.fast is None else sorted(result.wishes.fast)
     return {
         "format": FORMAT,
         "choices": choices,
@@ -119,6 +121,8 @@ def _in(raw: dict[str, Any]) -> tuple[Comparison, list[Port], Any]:
             largest=(largest[0], largest[1]) if largest else None,
             locked=frozenset(wishes["locked"]),
             heat={k: Heat(v) for k, v in wishes["heat"].items()},
+            noise={k: Noise(v) for k, v in wishes.get("noise", {}).items()},
+            fast=None if wishes.get("fast") is None else frozenset(wishes["fast"]),
         ),
         bool(raw["dense"]),
     )
@@ -134,6 +138,8 @@ def _placement_in(raw: dict[str, Any]) -> Placement:
     measures.size = (measures.size[0], measures.size[1])
     measures.open = [((a[0], a[1]), (b[0], b[1])) for a, b in measures.open]
     measures.closest = tuple(measures.closest) if measures.closest else None  # type: ignore[assignment]
+    measures.noisiest = tuple(measures.noisiest) if measures.noisiest else None  # type: ignore[assignment]
+    measures.longest = tuple(measures.longest) if measures.longest else None  # type: ignore[assignment]
     measures.thin = {k: (v[0], v[1]) for k, v in measures.thin.items()}
     moved, spilled, good, weak = raw["lists"]
     layers = None

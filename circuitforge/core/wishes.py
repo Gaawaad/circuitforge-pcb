@@ -15,6 +15,7 @@ from .calculators import trace_area
 from .forms import Shape
 from .geometry import Point, bbox_of, local_to_board, point_in_polygon, polygon_area, rotate
 from .model import Board, Changes, Component, PadKind, Trace, Zone, new_id
+from .noise import Noise
 from .ops import rectangle
 from .units import mm
 
@@ -56,6 +57,8 @@ class Wishes:
     locked: frozenset[str] = frozenset()  # parts and holes
     heat: Mapping[str, Heat] = field(default_factory=dict)  # by part, without those that stay cool
     currents: Mapping[str, float] = field(default_factory=dict)  # by net, in A
+    noise: Mapping[str, Noise] = field(default_factory=dict)  # by part, without those that do not matter
+    fast: frozenset[str] | None = None  # nets with fast signals, or None when nobody has looked
 
     @property
     def gap(self) -> int | None:
