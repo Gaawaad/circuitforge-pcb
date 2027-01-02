@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import part_models
 from .meshes import Mesh, MeshError, box_mesh, placed, read_model, solid_mesh
 from .model import Board, Changes, Component, FootprintDef
-from .output_settings import OUTPUT_ID, ModelRef
-from .solids import Extent, solids_for
+from .output_settings import OUTPUT_ID, TYPICAL, ModelRef
+from .prepared import convert, is_prepared, read_prepared
+from .shape_search import SURE_SIZE, unlike
+from .solids import Extent, extent_of, solids_for
 
 STAND_IN_HEIGHT = 3.0
+BOX = "Box of its size"
 
 
 @dataclass(slots=True)
@@ -28,6 +31,9 @@ class ShapeStore:
     """Loads shapes once and remembers them."""
 
     folder: Path | None = None  # of the project; relative model paths start here
+    #: Leave library models that are not converted yet to somebody else, and say that they are wanted.
+    patient: bool = False
+    _unusable: set[Path] = field(default_factory=set)
     _files: dict[tuple[Path, float], Mesh] = field(default_factory=dict)
     _made: dict[tuple[str, ModelRef | None, float], Shape3D] = field(default_factory=dict)
 
@@ -52,8 +58,24 @@ class ShapeStore:
         except OSError:
             raise MeshError(f"{path.name} was not found in {path.parent}") from None
         if key not in self._files:
-            self._files[key] = read_model(path)
+            if part_models.is_inside(path):
+                self._files[key] = read_prepared(path) or convert(path)
+            else:
+                self._files[key] = read_model(path)
         return self._files[key]
+
+    def give_up(self, path: str) -> None:
+        """A model could not be converted elsewhere. Its next use says why."""
+        self._unusable.add(self.locate(path))
+
+    def _waits(self, path: str) -> bool:
+        """Whether the shape of a library model has to come from elsewhere first."""
+        if part_models.missing(path):
+            return True
+        file = self.locate(path)
+        if not self.patient or not part_models.is_library_path(path) or file in self._unusable or not file.is_file():
+            return False
+        return (file, file.stat().st_mtime) not in self._files and not is_prepared(file)
 
     def remember(self, path: str, mesh: Mesh) -> None:
         """Take over a model that was read elsewhere."""
@@ -71,18 +93,27 @@ class ShapeStore:
         path = self.locate(ref.path) if ref else None
         time = path.stat().st_mtime if path and path.is_file() else 0.0
         key = (footprint.name, ref, time)
-        if key not in self._made:
+        made = self._made.get(key)
+        if made is None or (made.wanted and not self._waits(made.wanted)):
             self._made[key] = self._make(footprint, ref, path)
         return self._made[key]
 
     def _make(self, footprint: FootprintDef, ref: ModelRef | None, path: Path | None) -> Shape3D:
         if ref and path:
-            if part_models.missing(ref.path):
+            if self._waits(ref.path):
+                solids = solids_for(footprint)
+                if (
+                    ref.extent
+                    and solids
+                    and (size := extent_of(solids))
+                    and unlike((*size[:5], 0.0), ref.extent) <= SURE_SIZE
+                ):
+                    return Shape3D(solid_mesh(solids), "Typical body", wanted=ref.path)
                 if ref.extent:
                     mesh = Mesh()
                     x0, y0, z0, x1, y1, z1 = ref.extent
                     box_mesh(mesh, (x0, y0, max(z0, 0.0), x1, y1, max(z1, 0.1)), (0.32, 0.33, 0.36))
-                    return Shape3D(mesh, "Box of its size", wanted=ref.path)
+                    return Shape3D(mesh, BOX, wanted=ref.path)
                 text = "The 3D model is not on this computer yet"
                 return Shape3D(_stand_in(footprint, None), "No shape", text, ref.path)
             try:
@@ -96,12 +127,12 @@ class ShapeStore:
         return Shape3D(solid_mesh(solids), "Typical body")
 
     def shapes(self, board: Board) -> dict[str, Shape3D]:
-        """footprint name -> shape, for everything on the board except plain holes."""
+        """footprint name -> the shape its parts share, for everything on the board except plain holes."""
         found: dict[str, Shape3D] = {}
         for comp in board.components:
             name = comp.footprint.name
             ref = board.output.model(name) or comp.footprint.model
-            if name not in found and (solids_for(comp.footprint) != () or ref):
+            if name not in found and (solids_for(comp.footprint) != () or ref or comp.model):
                 found[name] = self.shape(comp.footprint, ref)
         return found
 
@@ -118,6 +149,59 @@ def set_model(board: Board, footprint: str, ref: ModelRef | None) -> Changes:
     if ref:
         models[footprint] = ref
     return {OUTPUT_ID: replace(board.output, models=tuple(sorted(models.items())))}
+
+
+def own_shapes(store: ShapeStore, board: Board) -> dict[str, Shape3D]:
+    """part id -> shape, for the parts that differ from the others with their footprint."""
+    return {c.id: store.shape(c.footprint, c.shape_ref(board.output)) for c in board.components if c.model is not None}
+
+
+def change_models(
+    board: Board,
+    parts: Sequence[Component],
+    change: Callable[[ModelRef | None, Component], ModelRef | None],
+    say_typical: bool = False,
+) -> Changes:
+    """Change the 3D models of parts with the same footprint. None stands for the typical body.
+
+    What all parts with the footprint have is kept with the footprint, and what only some have with these parts.
+    With ``say_typical`` the board keeps that the typical body was chosen, so that no model takes its place by itself.
+    """
+    if not parts:
+        return {}
+    output, name = board.output, parts[0].footprint.name
+    everyone = [c for c in board.components if c.footprint.name == name]
+    ids = {c.id for c in parts}
+    new = {c.id: change(c.shape_ref(output), c) for c in parts}
+    sharing = [c for c in everyone if c.model is None]
+    shared, given = sharing[0].shape_ref(output) if sharing else None, False
+    if len(ids) == len(everyone) and len(set(new.values())) == 1:
+        shared, given, sharing = next(iter(new.values())), True, everyone
+    elif sharing and all(c.id in ids for c in sharing):
+        # The first one speaks for all that share the model.
+        shared, given = new[sharing[0].id], True
+    changes: Changes = {}
+    if given:
+        library = parts[0].footprint.model
+        if (output.model(name) or library) != shared:
+            changes = set_model(board, name, shared)
+        if shared is None and library is None and say_typical and output.model(name):
+            changes = set_model(board, name, TYPICAL)
+        shared = shared or library
+        follow = {c.id for c in sharing}
+    else:
+        follow = set()
+    for comp in parts:
+        ref = new[comp.id]
+        own = None if comp.id in follow or ref == shared else ref or TYPICAL
+        if own != comp.model:
+            changes[comp.id] = replace(comp, model=own)
+    return changes
+
+
+def follow_others(board: Board, ids: set[str]) -> Changes:
+    """Take away the models that parts have for themselves."""
+    return {c.id: replace(c, model=None) for c in board.components if c.id in ids and c.model is not None}
 
 
 def users(board: Board, footprint: str, key: Callable[[Component], str] = lambda c: c.ref) -> list[str]:

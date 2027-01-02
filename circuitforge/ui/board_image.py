@@ -21,7 +21,7 @@ FINISHES = {
     "purple": ("#47206f", "#5f3390", "#f3eff8"),
 }
 SUBSTRATE = "#b9a468"
-METAL = "#d9b45b"
+METAL = {"gold": "#d9b45b", "tin": "#c9cdd0"}
 PIXELS = 4096
 
 
@@ -34,10 +34,11 @@ def _path(art: LayerArt) -> QPainterPath:
     return path
 
 
-def board_image(board: Board, side: Layer, box: BBox, finest: float = 40.0) -> QImage:
+def board_image(board: Board, side: Layer, box: BBox, finest: float = 40.0, metal_only: bool = False) -> QImage:
     """One side in the directions of the editor: the bottom is seen through the board.
 
     Transparent wherever there is no board. ``finest`` is the resolution in pixels per millimetre.
+    With ``metal_only`` bare metal is white and everything else black.
     """
     width, height = (box[2] - box[0]) * NM, (box[3] - box[1]) * NM
     scale = min(finest, PIXELS / max(width, height, 0.1))
@@ -60,6 +61,8 @@ def board_image(board: Board, side: Layer, box: BBox, finest: float = 40.0) -> Q
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setTransform(QTransform(scale, 0, 0, -scale, -box[0] * NM * scale, box[3] * NM * scale))
     p.setClipPath(outline)
+    if metal_only:
+        image.fill(Qt.GlobalColor.black)
 
     def draw(art: LayerArt, color: QColor) -> None:
         for piece, _ in art.areas:
@@ -67,12 +70,17 @@ def board_image(board: Board, side: Layer, box: BBox, finest: float = 40.0) -> Q
         for item in art.items:
             p.fillPath(shape_path(item.shape), color)
 
+    openings = _path(mask)
+    if metal_only:
+        p.setClipPath(openings.intersected(outline))
+        draw(copper, QColor("white"))
+        p.end()
+        return image
     p.fillPath(outline, colors[0])
     draw(copper, colors[1])
-    openings = _path(mask)
     p.setClipPath(openings.intersected(outline))
     p.fillPath(outline, QColor(SUBSTRATE))
-    draw(copper, QColor(METAL))
+    draw(copper, QColor(METAL[board.output.pad_finish]))
     p.setClipPath(outline.subtracted(openings) if silk.cleared else outline)
     draw(silk, colors[2])
     p.setClipping(False)

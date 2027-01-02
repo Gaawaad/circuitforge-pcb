@@ -46,6 +46,49 @@ def wants_steps(text: str) -> bool:
     return bool(task and re.search(rf"\b(?:{_CHECKED})\b", low))
 
 
+_OURS = r"\b(?:our|my|the|its?|your|this|own|circuitforge'?s?|from|with|by|to|into|in|using|use)\b"
+
+
+def wants_library_parts(text: str) -> bool:
+    """Whether a message asks for library parts in the place of the drawn ones, such as "rebuild it with our library"."""
+    low = text.casefold()
+    words = re.findall(r"[a-z]+", low)
+    if not any(w in ("lib", "libs") or _means(w, "library") or _means(w, "libraries") for w in words):
+        return False
+    wish = (
+        r"(?:re-?(?:build|draw|make|create|place)|convert|change|replace|swap|exchange|turn|use|transform|switch|make)"
+    )
+    what = r"\b(?:parts?|comp\w*|symbols?|circuits?|schematics?|it|them|this|these|everything|all|elements?)\b"
+    asked = re.match(rf"^\W*(?:{_POLITE}\W+)*{wish}\b", low) or re.search(rf"\b(?:want|need|like)\b.*\b{wish}\b", low)
+    return bool(asked and re.search(what, low) and re.search(_OURS, low) and len(words) < 40 and not low.endswith("?"))
+
+
+def _means(word: str, meant: str) -> bool:
+    """A mistyped word, such as "libiraiy"."""
+    return word[:2] == meant[:2] and len(word) > 4 and SequenceMatcher(None, word, meant).ratio() > 0.7
+
+
+def wants_circuit(text: str) -> bool:
+    """Whether a message describes a new circuit to be drawn, such as "create a schematic for a 555 blinker"."""
+    low = " ".join(text.casefold().split())
+    make = r"(?:create|make|draw|design|build|generate|draft|sketch)"
+    circuit = r"(?:circuits?|schematics?|sch[ea]matics?|curcuits?|diagrams?)"
+    found = re.match(
+        rf"^\W*(?:{_POLITE}\W+|me\W+)*{make}\s+(?:me\s+)?(?P<what>(?:[\w./-]+\s+){{0,7}}?){circuit}\b(?P<rest>.*)$", low
+    )
+    if not found or re.search(
+        r"\b(?:this|that|my|our|these|existing|current|selected|pcb|layout|board|it|the)\b", found["what"]
+    ):
+        return False
+    # "Create a schematic" alone says nothing about what it should do.
+    said = [
+        w
+        for w in f"{found['what']} {found['rest']}".split()
+        if w not in ("a", "an", "new", "please", "for", "me", "the")
+    ]
+    return bool(said)
+
+
 def read_note(text: str) -> str:
     """The rule in a message such as "Remember: use 0805 resistors", or nothing.
 

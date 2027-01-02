@@ -7,6 +7,7 @@ import threading
 import time
 from dataclasses import replace
 
+import bcd_file
 import pytest
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtTest import QTest
@@ -14,15 +15,19 @@ from PySide6.QtWidgets import QDialog
 from test_ai import KEY, change, finding, reply, said
 from test_ui import app, ui  # noqa: F401
 
-from circuitforge.ai import keys, providers
+from circuitforge.ai import commands, keys, providers
 from circuitforge.ai.answers import Change
 from circuitforge.ai.http import NetworkError
+from circuitforge.ai.proposals import plan
 from circuitforge.ai.router import Kind
-from circuitforge.core import pacing, project
+from circuitforge.core import pacing, project, proteus_import
 from circuitforge.core.checks import Severity
-from circuitforge.core.model import Trace
+from circuitforge.core.conversion import foreign
+from circuitforge.core.model import Board, Trace
+from circuitforge.core.netlist import build_netlist
+from circuitforge.core.schematic import Schematic
 from circuitforge.core.sheet_edits import disconnect_pin
-from circuitforge.ui import ai_dialogs, ai_settings, assistant, chat, fixing
+from circuitforge.ui import ai_dialogs, ai_settings, assistant, chat, fixing, library_parts
 from circuitforge.ui import ai_settings_dialog as dialogs
 
 K = Qt.Key
@@ -297,10 +302,7 @@ def test_the_messages_panel_repairs_one_or_all(bench, monkeypatch):
     unroute(bench, "OUT")
     messages, state = bench.w.pcb.messages, bench.w.state
     monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: YES)
-    item = next(
-        i for i in range(messages.tree.topLevelItemCount()) if "TIMING" in messages.tree.topLevelItem(i).text(1)
-    )
-    messages.tree.setCurrentItem(messages.tree.topLevelItem(item))
+    messages.tree.setCurrentItem(next(i for i in messages.items() if "TIMING" in i.text(1)))
     QTest.mouseClick(messages.fix_button, Qt.MouseButton.LeftButton)
     bench.wait()
     left = {state.board.net_name(r.net) for r in state.conn.rats}
@@ -827,3 +829,94 @@ def test_the_selection_goes_to_the_model(bench, monkeypatch):
     bench.will_say("Gone.", changes=[change("remove_selected", "selected")])
     bench.ask("delete this")
     assert zone.id not in bench.w.state.board.objects and len(loose(bench)) == 2
+
+
+# -- library parts ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "parts", "circuit"),
+    (
+        ("rebuild this circuit with our library components", True, False),
+        ("please convert the parts to our libiraiy componetes", True, False),
+        ("i want you to replace all symbols with the library ones", True, False),
+        ("what is in the library?", False, False),
+        ("add a 7447 from the library", False, False),
+        (
+            "create a schematic for bcd circuit using 7447 ic and 7 segnment and dip switch 4 bit binary input",
+            False,
+            True,
+        ),
+        ("Draw a 555 blinker circuit", False, True),
+        ("create a schematic", False, False),
+        ("make this circuit smaller", False, False),
+        ("draw the schematic again", False, False),
+        ("make the traces of the circuit wider", False, False),
+        ("create the pcb layout for my circuit", False, False),
+    ),
+)
+def test_which_messages_ask_for_library_parts_or_a_circuit(text, parts, circuit):
+    assert (commands.wants_library_parts(text), commands.wants_circuit(text)) == (parts, circuit)
+
+
+def test_rebuilding_with_the_library_needs_no_service(bench, monkeypatch, tmp_path):
+    with monkeypatch.context() as patch:
+        patch.setattr(proteus_import._Converter, "_to_library", lambda _s: None)
+        bench.w.state.mark_saved()
+        bench.w.state.sheet.doc.mark_saved()
+        assert bench.w.import_path(bcd_file.write(tmp_path / "BCD.pdsprj"))
+    monkeypatch.setattr(library_parts.LibraryPartsDialog, "exec", lambda _d: QDialog.DialogCode.Accepted)
+    bench.ask("rebuild it with our library components")
+    assert not foreign(bench.w.state.sheet.design) and not bench.requests
+    assert "15 parts of the library took the place" in bench.text
+
+
+def test_a_missing_part_is_searched_and_recommended(bench, monkeypatch):
+    bench.use("groq")
+    wrong = [change("add_part", "", symbol="Seven segment display", connections=["1=VCC"])]
+    bench.will_say("", [], wrong)
+    bench.will_say("", [], wrong)
+    monkeypatch.setattr(fixing.Fixer, "preview", lambda *_a, **_k: None)
+    bench.ask("add a seven segment display")
+    bench.wait()
+    assert "Similar parts: Display_7Segment_Anode" in bench.requests[1].body["messages"][-1]["content"]
+    assert "Display 7Segment Anode" in bench.text and "SnapMagic" in bench.text
+    looked = []
+    monkeypatch.setattr(bench.w, "find_parts", looked.append)
+    bench.panel._link(QUrl("cf:find:0"))
+    assert looked == ["Seven segment display"]
+    opened = []
+    monkeypatch.setattr(assistant.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    bench.panel._link(QUrl("cf:web:0:0"))
+    bench.panel._link(QUrl("cf:web:0:9"))
+    assert len(opened) == 1 and opened[0].startswith("https://www.snapeda.com/")
+
+
+def test_a_refusal_still_ends_with_recommendations(bench):
+    bench.use("groq")
+    for _ in range(2):
+        bench.will_say("The library has no symbol for a DIP switch.", [], [])
+    bench.ask("add a dip switch for the input")
+    bench.wait()
+    assert "Switch DIP 04" in bench.text
+
+
+def test_a_real_part_is_added_from_the_collection():
+    sheet = Schematic()
+    found = plan([Change("add_part", "", symbol="7447", connections=("A=IN_A", "a=SEG_A", "16=VCC"))], Board(), sheet)
+    (part,) = Schematic(found.sheet).parts
+    nets = {n.name: {r.label for r in n.pins} for n in build_netlist(Schematic(found.sheet)).nets}
+    assert part.symbol.name == "74LS47" and not found.steps[0].problem
+    assert nets["IN_A"] == {"U1.7"} and nets["SEG_A"] == {"U1.13"} and nets["VCC"] == {"U1.16"}
+
+
+def test_the_assistant_can_exchange_parts(tmp_path, monkeypatch):
+    monkeypatch.setattr(proteus_import._Converter, "_to_library", lambda _s: None)
+    sheet = proteus_import.load(bcd_file.write(tmp_path / "BCD.pdsprj")).project.schematic
+    every = plan([Change("use_library_parts", "all")], Board(), sheet)
+    assert not every.steps[0].problem and "74LS47 for U1" in every.steps[0].text and not every.new
+    assert not foreign(every.sheet_after)
+    one = plan([Change("use_library_parts", "U1", value="LM358")], Board(), sheet)
+    assert "cannot take the place" in one.steps[0].problem
+    unknown = plan([Change("use_library_parts", "U1", value="seven segment display")], Board(), sheet)
+    assert "Similar parts" in unknown.steps[0].problem

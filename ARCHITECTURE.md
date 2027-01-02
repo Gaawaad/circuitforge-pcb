@@ -32,6 +32,7 @@ circuitforge/
     ops.py            every design operation, as a function from board to changes
     connectivity.py   joined copper, missing connections, short circuits
     routing.py        corner geometry, obstacle lookup
+    avoiding.py       ways around obstacles for a trace drawn by hand
     rules.py          limits, net classes, accepted violations
     presets.py        limits published by manufacturers, with sources
     checks.py         issues, severities and exceptions, shared by both checks
@@ -62,9 +63,17 @@ circuitforge/
     placing.py        finds free room for a part
     sheet_edits.py    schematic edits by name, such as "connect U1.4 to VCC"
     repairs.py        repairs for reported problems, each tried and checked on a copy
+    forcing.py        repairs that may move other parts, redraw traces and make the board larger
     arrange.py        places for all parts, found by simulated annealing
     ports.py          what connectors are for, and the places at the edges of a board
     placements.py     several placements of a board, measured, compared and explained
+    forms.py          other sizes and shapes for a board
+    layering.py       how many copper layers a board needs, and which nets belong on each
+    wishes.py         the user's goal, locked parts, heat and strong currents
+    noise.py          parts that make noise or are disturbed by it, and nets with fast signals
+    sides.py          which parts can move to the bottom side
+    placement_store.py
+                      keeps the results of a comparison on disk
     tidy.py           shorter ways and better angles for existing traces
     lengths.py        how long the traces of a net are, and whether a group is equal
     matching.py       waves that make the traces of a group equally long
@@ -79,6 +88,11 @@ circuitforge/
     library.py        built-in footprints, and the own ones that were handed to it
     user_library.py   the file with the user's own parts
     collection.py     the parts that come with the program: search and drawings
+    shape_search.py   3D models of the collection that fit a footprint, and how they come to its pads
+    aligning.py       moving and turning a 3D model, and putting it back on its pads
+    prepared.py       library models converted once, large ones by a second copy of the program
+    finishes.py       which colours of 3D models are metal
+    shape_memory.py   the 3D models that the user chose, for all projects
     part_models.py    3D models of library parts: where they are, and fetching them
     part_files.py     parts from files that a user downloaded
     kicad_library.py  reads symbols and footprints from KiCad's library files
@@ -94,6 +108,9 @@ circuitforge/
     kicad.py          reads KiCad's text files
     kicad_sheet.py, kicad_board.py, kicad_import.py
                       turn schematic, board and project settings into a project
+    kicad_write.py    the notation of KiCad's files
+    kicad_sheet_out.py, kicad_board_out.py, kicad_export.py
+                      write a project for KiCad
     ole.py            reads compound files, the containers that Altium uses
     altium.py         finds the files of an Altium project and reads their records
     altium_sheet.py, altium_board.py, altium_import.py
@@ -108,6 +125,10 @@ circuitforge/
     proteus.py        reads Proteus 8 files (docs/proteus-format.md)
     proteus_import.py turns them into a project
     papers.py         pages, text and pictures of PDF files, Word files and pictures
+    counterparts.py   which library part stands for a part of another program, and which pin for which
+    conversion.py     exchanges parts of a schematic for these, and keeps every connection
+    pin_matching.py   which pin is likely which when the user picks another part, and what each is joined to
+    part_search.py    recommends parts for something that the library lacks
     drafting.py       draws a schematic from a list of parts and connections
   ai/                 no Qt imports, and core does not import it (enforced by a test)
     http.py           a small HTTP client that tests can replace
@@ -151,6 +172,11 @@ circuitforge/
     sheet_*.py        the same parts for the schematic
     sheets_bar.py     the tabs below the schematic, one for each sheet
     own_parts.py      the Library menu: new, edit, save, delete, import and export
+    look3d.py         options and shaders of the realistic 3D view
+    shadows.py        soft shadows on the board, painted once into a texture
+    axes3d.py         the X, Y and Z cross of the 3D view
+    part_preview.py   the small picture of the selected part in the 3D view
+    shape_finder.py   the window that searches and compares 3D shapes for a package
     part_finder.py    the window that searches the parts collection, and the fetching of 3D models
     part_editor.py, part_canvas.py, part_tools.py, part_dialogs.py
                       the editors for symbols and footprints
@@ -158,6 +184,8 @@ circuitforge/
     fit_dialog.py     fits the board edge to the parts
     placements_dialog.py
                       compares placements of the whole board
+    placement_search.py
+                      runs the comparison in the background and keeps its results
     layers_dialog.py  number, order and names of the copper layers
     board_workspace.py, sheet_workspace.py
                       actions, toolbars and commands of each side
@@ -190,7 +218,9 @@ circuitforge/
                       the calculators
     fixing.py         repairs and proposals: work beside the window, preview, applying
     fix_bar.py        the bar above the list of problems that shows how far that work is
+    library_parts.py  the window that exchanges parts for library parts, and the choice of one
     import_report.py  what an import changed or left out
+    kicad_report.py   what was written for KiCad, and what differs there
     recovery.py       autosave and crash recovery
   app.py              start-up, logging, unexpected-error handling
 ```
@@ -224,6 +254,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Tools never change the board while the user is deciding.** They show a preview and submit one edit at the end.
 
+**A trace drawn by hand bends at hulls, not on a grid.** `avoiding.py` gives every obstacle an eight-sided hull at the distance of the rules and searches over the corners of hulls. It learns of an obstacle only when a line runs into it, so an open board costs nothing. The search is a generator: `RouteTool` gives it 30 ms per movement of the mouse, and lets it go on in short parts while the mouse rests. The result is measured again by `ObstacleMap`, which shares no code with the search.
+
 **Connectivity follows copper.** Items are joined when they share a layer and their outlines touch. Drawing a line near a pad connects nothing.
 
 **A schematic is connected by position.** A wire end, pin or label joins whatever it lies on. Wires that only cross are joined by a junction. Equal names on labels and power symbols join their nets. Pins and wires sit on a 50 mil grid, so this needs no tolerance.
@@ -248,13 +280,17 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Nets of KiCad.** The connections of a KiCad schematic are worked out from positions and names, over all its sheets. They are first laid out beside each other in one plane, and labels keep the nets that crossed between them. `converting.py` then makes a sheet of each, and keeps them in one piece if that would change a connection. Altium and Proteus projects take the same way.
 
+**Writing for KiCad.** The files have the form of KiCad 7, which later versions read and convert. KiCad names a net by its own rules, and compares the names on the board with those of the schematic, so `kicad_sheet_out.py` works out the names that KiCad will find and the board uses them. Wires are split at dots, because KiCad joins wires only at their ends. Filled areas with holes become one line around each, joined by slits, as KiCad stores them. Identifiers are made from those of the project, so the same project gives the same files.
+
 **Nets of Altium.** How far a name reaches depends on a setting of the project, and buses, harnesses and repeated sheets carry nets between sheets. The importer first joins everything into groups, and then gives the labels names that differ wherever the nets do. When a board comes along, its nets are the check: the report lists every pad where board and schematic disagree. [docs/altium-format.md](docs/altium-format.md) describes the files.
 
 **The parts collection is data, not code.** `resources/parts/kicad.zip` is made by `packaging/make_parts.py` from KiCad's libraries and has their licence. Its index is read at the first search. The drawings are in chunks of 64, so a part costs one small read. A design never depends on it: what is placed is a copy, and a footprint that only the schematic names is saved with the project. A footprint names its 3D model as `kicad:folder/name.step`, which is a place in the user's data folder. The index knows size, checksum and dimensions of each model, so a file from the internet is only accepted when it is the expected one, and the size of a part is known before.
 
 **3D models are optional.** Every built-in package has a typical body made of blocks and cylinders. A STEP file is converted by cascadio (Open CASCADE); only its compiled part is loaded, which keeps numpy out of the program. The size of a model is stored in the project, so the collision check gives the same result when the file is missing.
 
-**The 3D view uses OpenGL 2.1 or ES 2.** On Windows, Qt's software renderer is part of the program for computers whose driver cannot draw it.
+**Pads tell where a model goes.** Footprints for the same package count from different points and lie in different directions. `shape_search.fit` finds the quarter turn and the shift that bring pads with the same number closest together, and the distance that is left says how well they fit. The memory of chosen shapes uses the same comparison to know a package again. What is remembered becomes an ordinary change of the project, so a project never depends on the memory.
+
+**The 3D view uses OpenGL 2.1 or ES 2.** The realistic look has shaders of its own; when a driver refuses them, the fast ones stay. Shadows are pressed onto a picture of the board and blurred, which every driver can do and which costs nothing while the board turns. On Windows, Qt's software renderer is part of the program for computers whose driver cannot draw it.
 
 **The assistant only talks.** An answer is text that must match a fixed schema. Names in it are looked up in the data that was sent; unknown ones are shown as such. Text is escaped before it is shown, and links are only made by the application, so an answer cannot open anything. An answer in the wrong form is sent back once and then refused.
 
@@ -272,6 +308,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Repairs never guess.** For each rule, `repairs.py` lists ways to solve a problem. Each way is tried on a copy and both checks run again. It counts only if the problem is gone and no error is new; the way with the fewest new warnings wins. Rules without an entry need a decision by the user. Many problems of one kind are first repaired together, with one check for all of them; what does not fit is left to the single repairs.
 
+**Forced repairs go further, in steps.** `forcing.py` runs only when the user asks. It tries gentle ways first: a part moves to one of the nearest places that are free of other parts, and the copper there is routed again. Then the parts around the problem are arranged anew, and last the board grows on one side. The same check decides. If nothing else helps, a result that leaves a connection to route is offered for parts that overlap, and the preview says so.
+
 **Repairs outlive edits.** The search works on a snapshot while the user goes on. Each repair, or each piece of a large one, knows the objects that it changes as they were. `refit` makes them again on the design as it is now and drops those whose objects were edited, whose problem is gone, or that would cause a new problem.
 
 **The simulator is a separate program.** ngspice runs as its own process in a temporary folder, with a time limit, and can be stopped. A crash or an endless calculation cannot harm the window. Nets and parts get neutral names in its input, so no name in a design can be read as a command. Its start file is replaced, so results do not depend on the user's own settings.
@@ -285,6 +323,12 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **Placement has a measurable goal.** `arrange` minimises the length of the connections with penalties for overlaps and the board edge. It uses a fixed seed, so the same board gives the same suggestion. Both `arrange` and `tidy` return ordinary changes that go through the same preview as repairs.
 
 **A placement is a plan for the edges, then a search.** `ports.py` guesses what each connector is for, and the user can correct it. Each plan in `placements.py` says at which sides the inputs, outputs and supplies may stand. `edge_places` lists the places there by pushing the part outwards until it would leave the board, so it needs no cases for shapes. The search of `arrange` then slides the connectors along these places while it moves the other parts. All results and the present board are measured by the same function. The points only put them in order; what the user reads are the measured values.
+
+**Results outlive their window.** `PlacementSearch` belongs to the PCB workspace, not to the window, so closing the window does not stop it. Results are stored in the program's own data folder, one file per project, and never in the project. A result holds whole boards. `changes_for` compares its board with the present one and refuses when parts or nets have changed, so an old result cannot undo later work.
+
+**Distances between parts are one list.** Heat and noise both become pairs of parts with a wanted distance, which the search of `arrange` treats like an overlap. Fast nets only count more in the length it minimises. So a new reason to keep parts apart needs a new list, not a new search.
+
+**Layers are tried, not computed.** `advise_layers` builds the same board with other stacks, routes it and counts what is missing. Nets are grouped by what they do, and every layer with signals lies beside a whole area of copper.
 
 **Waves have a fixed form.** `matching.py` draws every wave with the same proportions and works out its height from the missing length. The project stores only ordinary traces. A wave is recognised by its proportions, so matching again can take it out first, and a way around an obstacle is not mistaken for one. The result is measured and checked by the design rules on a copy like any other proposal.
 

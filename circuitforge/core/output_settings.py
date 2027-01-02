@@ -60,6 +60,11 @@ class ModelRef:
     extent: tuple[float, float, float, float, float, float] | None = None
 
 
+#: Given to a part that shows the typical body although its footprint has a model, and to a footprint whose typical
+#: body was chosen although there is a model for it.
+TYPICAL = ModelRef("")
+
+
 @dataclass(frozen=True, slots=True)
 class OutputSettings:
     export: ExportSettings = ExportSettings()
@@ -70,11 +75,20 @@ class OutputSettings:
     max_height_bottom: int = 0
     #: footprint name -> model
     models: tuple[tuple[str, ModelRef], ...] = ()
+    #: How bare pads look in 3D.
+    pad_finish: str = "gold"
     id: str = OUTPUT_ID
 
     def model(self, footprint: str) -> ModelRef | None:
-        return dict(self.models).get(footprint)
+        found = dict(self.models).get(footprint)
+        return found if found and found.path else None
 
+    def decided(self, footprint: str) -> bool:
+        """Whether somebody or something chose a shape for the footprint, the typical body included."""
+        return footprint in dict(self.models)
+
+
+PAD_FINISHES = {"gold": "Gold", "tin": "Tin"}
 
 MASK_COLORS = {
     "green": "Green",

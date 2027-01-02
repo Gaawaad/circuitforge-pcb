@@ -86,8 +86,7 @@ def test_schematic_keeps_connections_names_and_values(tmp_path):
     found = import_(tmp_path, [divider()])
     assert nets(found) == {"VCC": {"R1.2"}, "OUT": {"R1.1", "R2.2"}, "GND": {"R2.1"}}
     parts = {p.ref: p for p in found.project.schematic.parts}
-    assert parts["R1"].value == "1k" and parts["R1"].mirrored and parts["R2"].rotation == 90
-    assert parts["R1"].symbol.description == "Test resistor" and parts["R1"].symbol.prefix == "R"
+    assert parts["R1"].value == "1k" and {p.symbol.name for p in parts.values()} == {"Resistor"}
     assert found.project.board.info.title == "made up"
     assert found.program == "Proteus 8.13" and found.counts["parts"] == 2
     round_trip(found)

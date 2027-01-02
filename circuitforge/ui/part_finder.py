@@ -36,14 +36,15 @@ from PySide6.QtWidgets import (
 
 from ..core import part_models, sheet_ops
 from ..core.collection import CollectionError, Entry, Part, Print, collection
-from ..core.meshes import Mesh, MeshError, read_model
-from ..core.model import Board, Component, FootprintDef, Outline
+from ..core.meshes import Mesh, MeshError
+from ..core.model import FootprintDef
+from ..core.prepared import prepare
 from ..core.schematic import SymbolDef
 from ..core.shapes import ShapeStore
 from ..core.user_library import CATEGORY, LibraryError, Parts
 from .panels import FootprintPreview
 from .sheet_panels import SymbolPreview
-from .view3d import View3D, board_scene
+from .view3d import View3D, part_scene
 from .widgets import plural
 
 if TYPE_CHECKING:
@@ -53,6 +54,10 @@ SETTING = "parts/fetch_models"
 #: Larger models are only fetched for a preview when the button is pressed.
 QUICK_BYTES = 3_000_000
 ENTRY_ROLE = Qt.ItemDataRole.UserRole
+
+
+def file_size(size: int) -> str:
+    return f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{max(1, size // 1000)} KB"
 
 
 class ModelFetcher(QObject):
@@ -110,7 +115,7 @@ class ModelFetcher(QObject):
             known = collection().model_file(path)
             if known is None:
                 return None, "KiCad's library has no such 3D model"
-            return read_model(part_models.download(path, *known)), ""
+            return prepare(part_models.download(path, *known)), ""
         except (part_models.ModelError, MeshError, CollectionError) as exc:
             return None, str(exc)
 
@@ -381,6 +386,7 @@ class PartFinder(QDialog):
         self._present()
 
     def _present(self) -> None:
+        self.always.setChecked(self.fetching)  # the search for 3D shapes can change it too
         self.show()
         self.raise_()
         self.activateWindow()
@@ -578,13 +584,12 @@ class PartFinder(QDialog):
             self.solid_note.setText("3D model from KiCad's library.")
         else:
             size = (collection().model_file(ref.path) or (0, ""))[0]
-            large = f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{max(1, size // 1000)} KB"
             if self.fetcher.waiting(ref.path):
                 self.solid_note.setText("Getting the 3D model…")
             else:
                 problem = self._failed_models.get(ref.path)
                 self.solid_note.setText(problem or "The box has the size of the part.")
-                self.fetch.setText(f"Get 3D model ({large})")
+                self.fetch.setText(f"Get 3D model ({file_size(size)})")
                 self.fetch.setVisible(True)
                 if self.fetching and not problem and size <= QUICK_BYTES:
                     self._resting.start()
@@ -604,16 +609,7 @@ class PartFinder(QDialog):
         if self.solid.problem:
             return
         self.solid_box.show()
-        x0, y0, x1, y1 = footprint.courtyard
-        rim = 1_000_000
-        board = Board()
-        comp = Component("part", "", "", footprint, (0, 0))
-        edge = ((x0 - rim, y0 - rim), (x1 + rim, y0 - rim), (x1 + rim, y1 + rim), (x0 - rim, y1 + rim))
-        board.apply({"outline": Outline(edge), comp.id: comp})
-        scene = board_scene(board)
-        shape = self.store.shape(footprint, footprint.model)
-        scene.shapes = {footprint.name: shape.mesh}
-        scene.parts = [(comp, footprint.name, False)]
+        scene = part_scene(footprint, self.store.shape(footprint, footprint.model).mesh)
         self.solid.background = QColor(self.window_.colors.theme.canvas)
         self.solid.set_scene(scene, refit=True)
 

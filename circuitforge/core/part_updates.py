@@ -27,7 +27,8 @@ def replace_footprint(board: Board, ids: Collection[str], footprint: FootprintDe
     for comp in board.components:
         if comp.id in ids:
             nets = tuple((n, net) for n, net in comp.pad_nets if n in numbers)
-            changes[comp.id] = replace(comp, footprint=footprint, pad_nets=nets)
+            model = comp.model if comp.footprint.name == footprint.name else None
+            changes[comp.id] = replace(comp, footprint=footprint, pad_nets=nets, model=model)
     return changes
 
 

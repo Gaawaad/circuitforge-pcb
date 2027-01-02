@@ -31,8 +31,12 @@ def open_window(ui: Driver) -> View3DWindow:  # noqa: F811
     ui.settle()
     ui.w.actions_["view3d"].trigger()
     ui.settle()
-    assert ui.w._view3d is not None
-    return ui.w._view3d
+    window = ui.w._view3d
+    assert window is not None
+    # without the movements, and in plain colours; test_realistic.py is about those
+    window.switches["motion"].setChecked(False)
+    window._set_look(realistic=False)
+    return window
 
 
 def pick(window: View3DWindow, footprint: str) -> None:
@@ -59,7 +63,7 @@ def test_board_pictures(app):  # noqa: F811
     pads = list(board.all_pads())
     smd = next(p for p in pads if not p.drill)
     x, y = smd.center[0] / 1e6, smd.center[1] / 1e6
-    assert at(top, scene.box, x, y).name() == METAL
+    assert at(top, scene.box, x, y).name() == METAL["gold"]
     assert at(bottom, scene.box, x, y).name() != METAL
     drilled = next(p for p in pads if p.drill)
     x, y = drilled.center[0] / 1e6, drilled.center[1] / 1e6
@@ -82,7 +86,7 @@ def test_normals_point_away_from_the_triangle():
     mesh = Mesh()
     mesh.quad((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (1, 1, 1))
     data = with_normals(mesh)
-    assert len(data) == 6 * 9 and list(data[6:9]) == [0, 0, 1]
+    assert len(data) == 6 * 10 and list(data[6:9]) == [0, 0, 1]
 
 
 def test_shape_store(tmp_path):

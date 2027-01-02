@@ -107,6 +107,216 @@ def _power(name: str, ground: bool = False) -> SymbolDef:
     )
 
 
+def _everyday() -> list[SymbolDef]:
+    """Switches, displays and other parts that many circuits have."""
+    zigzag = _line((-2, 0), (-1.67, 0.8), (-1, -0.8), (-0.33, 0.8), (0.33, -0.8), (1, 0.8), (1.67, -0.8), (2, 0))
+    lead = _footprints("R_Axial")
+    wired = _footprints("WireToBoard_2P", "TerminalBlock_2P", "PinHeader_1x02")
+    sun = [_line((x, 2.6), (x + 0.8, 1.5)) for x in (-1.6, -0.5)]
+    sun += [_line((x + 0.25, 1.65), (x + 0.8, 1.5), (x + 0.75, 2.05)) for x in (-1.6, -0.5)]
+    blade = [_circle(-1.6, 0, 0.4), _circle(1.6, 0, 0.4), _line((-1.25, 0.2), (1.5, 1.5))]
+    cells = [_line((x, -h), (x, h)) for x, h in ((-1, 1.5), (-0.4, 0.8), (0.4, 1.5), (1, 0.8))]
+    plus = [_line((-2.2, 1.2), (-1.4, 1.2)), _line((-1.8, 0.8), (-1.8, 1.6))]
+    poles = ("+", "-")
+    found = [
+        _two_pin("Photoresistor", "Passive", "Photoresistor, LDR", "R", [zigzag, *sun], lead),
+        _two_pin(
+            "Thermistor",
+            "Passive",
+            "Thermistor, NTC or PTC",
+            "TH",
+            [zigzag, _line((-2, -1.4), (-1.3, -1.4), (1.5, 1.6))],
+            lead,
+        ),
+        _two_pin("Fuse", "Passive", "Fuse", "F", [_box(-2, -0.7, 2, 0.7), _line((-2, 0), (2, 0))], _footprints("Fuse")),
+        _two_pin("Switch_SPST", "Switches", "Switch, on and off", "SW", blade, wired),
+        _two_pin("Battery", "Electromechanical", "Battery, pin 1 positive", "BT", [*cells, *plus], wired, poles, 1),
+        _two_pin(
+            "Buzzer",
+            "Electromechanical",
+            "Buzzer, pin 1 positive",
+            "BZ",
+            [_circle(0, 0, 2), _circle(0, 0, 0.5), *plus],
+            wired,
+            poles,
+        ),
+        _two_pin("Speaker", "Electromechanical", "Speaker", "LS", [_circle(0, 0, 2), _circle(0, 0, 1)], wired),
+        _two_pin(
+            "Motor",
+            "Electromechanical",
+            "DC motor, pin 1 positive",
+            "M",
+            [_circle(0, 0, 2), _line((-0.8, -0.8), (-0.8, 0.8), (0, -0.2), (0.8, 0.8), (0.8, -0.8))],
+            wired,
+            poles,
+        ),
+        _two_pin(
+            "Lamp",
+            "Electromechanical",
+            "Lamp",
+            "LA",
+            [_circle(0, 0, 2), _line((-1.4, -1.4), (1.4, 1.4)), _line((-1.4, 1.4), (1.4, -1.4))],
+            wired,
+        ),
+        SymbolDef(
+            "Potentiometer",
+            "Passive",
+            "Potentiometer or trimmer, pin 2 is the wiper",
+            "RV",
+            (_pin(1, "", -4, 0, 0), _pin(2, "W", 0, 4, 270), _pin(3, "", 4, 0, 180)),
+            (zigzag, _line((0, 2), (0, 0.9)), _line((-0.4, 1.4), (0, 0.7), (0.4, 1.4))),
+            "",
+            _footprints("PinHeader_1x03"),
+            show_pins=False,
+        ),
+        SymbolDef(
+            "Switch_SPDT",
+            "Switches",
+            "Changeover switch, pin 2 is the common contact",
+            "SW",
+            (_pin(1, "A", 4, 2, 180), _pin(2, "COM", -4, 0, 0), _pin(3, "B", 4, -2, 180)),
+            (_circle(-1.6, 0, 0.4), _circle(1.6, 2, 0.4), _circle(1.6, -2, 0.4), _line((-1.25, 0.2), (1.3, 1.7))),
+            "",
+            _footprints("PinHeader_1x03"),
+            show_pins=False,
+        ),
+        SymbolDef(
+            "Relay_SPDT",
+            "Electromechanical",
+            "Relay with one changeover contact",
+            "K",
+            (
+                _pin(2, "COIL1", -4, 6, 270),
+                _pin(5, "COIL2", -4, -6, 90),
+                _pin(1, "COM", 3, -6, 90),
+                _pin(4, "NC", 2, 6, 270),
+                _pin(3, "NO", 4, 6, 270),
+            ),
+            (
+                _box(-6, -4, 6, 4),
+                _box(-5.5, -1, -2.5, 1),
+                _line((-4, 4), (-4, 1)),
+                _line((-4, -1), (-4, -4)),
+                _line((3, -4), (3, -1), (2.1, 2)),
+                _line((2, 4), (2, 2)),
+                _line((4, 4), (4, 2)),
+                _line((-2.5, 0), (2.5, 0)),
+            ),
+            "",
+            _footprints("Relay_SPDT"),
+        ),
+        SymbolDef(
+            "Bridge_Rectifier",
+            "Diodes",
+            "Bridge rectifier: 1 positive, 2 negative, 3 and 4 alternating",
+            "D",
+            (_pin(1, "+", 6, 0, 180), _pin(2, "-", -6, 0, 0), _pin(3, "AC1", 0, 6, 270), _pin(4, "AC2", 0, -6, 90)),
+            (
+                _line((4, 0), (0, 4), (-4, 0), (0, -4), (4, 0)),
+                _line((0.8, 0), (-0.8, 0.9), (-0.8, -0.9), (0.8, 0), filled=True),
+                _line((0.8, 0.9), (0.8, -0.9)),
+            ),
+            "",
+            _footprints("Bridge_DIP"),
+        ),
+        SymbolDef(
+            "Optocoupler",
+            "Integrated circuits",
+            "Optocoupler with transistor: 1 anode, 2 cathode, 3 emitter, 4 collector",
+            "U",
+            (_pin(1, "A", -6, 2, 0), _pin(2, "K", -6, -2, 0), _pin(3, "E", 6, -2, 180), _pin(4, "C", 6, 2, 180)),
+            (
+                _box(-4, -4, 4, 4),
+                _line((-4, 2), (-2.5, 2), (-2.5, 0.7)),
+                _line((-4, -2), (-2.5, -2), (-2.5, -0.7)),
+                _line((-3.2, 0.7), (-1.8, 0.7), (-2.5, -0.7), (-3.2, 0.7), filled=True),
+                _line((-3.2, -0.7), (-1.8, -0.7)),
+                _line((-1.2, 0.3), (0.6, 0.3)),
+                _line((0.1, 0.6), (0.6, 0.3), (0.1, 0)),
+                _line((1.5, -1.2), (1.5, 1.2)),
+                _line((1.5, 0.5), (2.8, 2), (4, 2)),
+                _line((1.5, -0.5), (2.8, -2), (4, -2)),
+            ),
+            "",
+            _footprints("DIP-4_"),
+            show_names=False,
+        ),
+    ]
+    found += [_segments(True), _segments(False)]
+    found += [_dip_switch(n) for n in (2, 4, 8)]
+    return found
+
+
+def _segments(anode: bool) -> SymbolDef:
+    """One digit with the pins of the usual 0.56 inch displays."""
+    common, name = ("CA", "Anode") if anode else ("CC", "Cathode")
+    order = ((7, "A"), (6, "B"), (4, "C"), (2, "D"), (1, "E"), (9, "F"), (10, "G"), (5, "DP"))
+    pins = [_pin(n, called, -8, 8 - 2 * i, 0, 2) for i, (n, called) in enumerate(order)]
+    pins += [_pin(3, common, -2, 12, 270, 2), _pin(8, common, 2, 12, 270, 2)]
+    shapes = [_box(-6, -8, 6, 10)]
+
+    def bar(x0: float, y0: float, x1: float, y1: float) -> SymbolShape:
+        if y0 == y1:
+            edge = (
+                (x0, y0),
+                (x0 + 0.4, y0 + 0.4),
+                (x1 - 0.4, y0 + 0.4),
+                (x1, y0),
+                (x1 - 0.4, y0 - 0.4),
+                (x0 + 0.4, y0 - 0.4),
+            )
+        else:
+            edge = (
+                (x0, y0),
+                (x0 + 0.4, y0 + 0.4),
+                (x0 + 0.4, y1 - 0.4),
+                (x0, y1),
+                (x0 - 0.4, y1 - 0.4),
+                (x0 - 0.4, y0 + 0.4),
+            )
+        return _line(*edge, edge[0], filled=True)
+
+    left, right, low, mid, high = -1.5, 3, -5, 0, 5
+    shapes += [bar(left + 0.15, y, right - 0.15, y) for y in (high, mid, low)]
+    shapes += [bar(x, y + 0.15, x, y + 4.85) for x in (left, right) for y in (low, mid)]
+    shapes.append(_circle(4.4, low, 0.35, filled=True))
+    return SymbolDef(
+        f"Display_7Segment_{name}",
+        "Displays",
+        f"7-segment display with one digit, common {name.casefold()}",
+        "DS",
+        tuple(pins),
+        tuple(shapes),
+        "",
+        _footprints("Display_7Segment"),
+        show_names=True,
+    )
+
+
+def _dip_switch(count: int) -> SymbolDef:
+    """Switches in one package. The pins of each face each other."""
+    top = count - 1 if count % 2 else count
+    pins = [_pin(i + 1, "", -5, top - 2 * i, 0, 2) for i in range(count)]
+    pins += [_pin(2 * count - i, "", 5, top - 2 * i, 180, 2) for i in range(count)]
+    shapes = [_box(-3, top - 2 * count, 3, top + 2)]
+    for i in range(count):
+        y = top - 2 * i
+        shapes += [_line((-3, y), (-1.6, y)), _line((1.6, y), (3, y)), _box(-1.6, y - 0.55, 1.6, y + 0.55)]
+        shapes.append(
+            _line((-1.6, y - 0.55), (-0.2, y - 0.55), (-0.2, y + 0.55), (-1.6, y + 0.55), (-1.6, y - 0.55), filled=True)
+        )
+    return SymbolDef(
+        f"Switch_DIP_{count:02d}",
+        "Switches",
+        f"DIP switch with {count} switches: pin 1 faces pin {2 * count}",
+        "SW",
+        tuple(pins),
+        tuple(shapes),
+        "",
+        _footprints(f"DIP-{2 * count}_"),
+    )
+
+
 def _build() -> list[SymbolDef]:
     lib = [_power("GND", ground=True)]
     lib += [_power(n) for n in ("VCC", "VDD", "+3V3", "+5V", "+9V", "+12V")]
@@ -264,6 +474,8 @@ def _build() -> list[SymbolDef]:
             inner=2,
         )
     )
+
+    lib += _everyday()
 
     for n in (2, 3, 4, 5, 6, 8, 10):
         left = [(i + 1, "", P.PASSIVE) for i in range(n)]
@@ -441,6 +653,10 @@ _SUPPLY_PIN = re.compile(
 _GROUND_PIN = re.compile(r"^(?:[ADPS]?GND\d*|[ADP]?VSS\w*|V-|VEE)$")
 
 
+#: The category of rectangles that stand for parts that the library does not have.
+BLOCKS = "Integrated circuits"
+
+
 def block_symbol(name: str, pins: Sequence[tuple[str, str]], prefix: str = "U", text: str = "") -> SymbolDef:
     """A rectangle for a part that the library does not have, with its ``pins`` as (number, name).
 
@@ -472,7 +688,7 @@ def block_symbol(name: str, pins: Sequence[tuple[str, str]], prefix: str = "U", 
 
     width = max(4, math.ceil((0.75 * (longest(left) + longest(right)) + 3) / 2))
     footprints = tuple(n for n, f in footprint_library().items() if set(f.pad_numbers) == {p for p, _ in pins})
-    drawn = _block(name, "Integrated circuits", text or f"{name}, {len(pins)} pins", prefix, left, right, width)
+    drawn = _block(name, BLOCKS, text or f"{name}, {len(pins)} pins", prefix, left, right, width)
     return replace(drawn, footprints=footprints)
 
 

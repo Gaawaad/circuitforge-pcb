@@ -26,7 +26,7 @@ class Body:
 
 def extent(output: OutputSettings, comp: Component) -> Extent | None:
     """The size of a part, from its model file or its simple body. None when it is not known."""
-    model = output.model(comp.footprint.name) or comp.footprint.model
+    model = comp.shape_ref(output)
     if model:
         return model.extent
     solids = solids_for(comp.footprint)

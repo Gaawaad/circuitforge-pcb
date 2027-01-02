@@ -48,7 +48,7 @@ def test_production_files_open_in_a_tab(ui, folder):  # noqa: F811
     assert ui.w.open_path(one)  # with File, Open; the project stays open
     page = ui.w._fab
     wait(page)
-    assert ui.state.project is project and tabs(ui) == ["Schematic", "PCB", "Production files"]
+    assert ui.state.project is project and tabs(ui) == ["Schematic", "PCB", "3D view", "Production files"]
     assert [x.layer.role.title for x in page.canvas.layers] == ["Top copper"]
     page.open([folder])
     wait(page)

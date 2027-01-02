@@ -1,5 +1,159 @@
 # Changelog
 
+## 3.20.1
+
+The program no longer stops while detailed 3D models arrive, for example when the assistant is opened above the 3D view.
+
+- Each model that arrived made the program paint the whole board again, and nothing else ran meanwhile. Now the board is painted only when something on it changed
+- Large model files are converted by a second copy of the program in the background, once; their triangles are kept beside the file. The search for fitting models runs beside the window too
+- The face of the assistant is drawn again only when it blinks, not seven times a second
+
+## 3.20.0
+
+A realistic 3D view. **Realistic** and **Fast** are beside **Appearance**, which opens the options.
+
+- **Real materials:** metal pins and pads shine, plastic is matt and the solder mask is glossy. Metal is known by its colour, because that is all that model files have
+- **Light:** soft shadows of the parts on the board, reflections of a bright room, smooth round surfaces, and four backgrounds besides that of the theme
+- **Detailed models when they fit:** parts with a typical body get the model of KiCad's library that has the same pads and the same kind of name. This needs your consent to fetch models, once for the whole program. They are saved with the project, **Undo** in the panel takes them back, and a typical body that you choose yourself stays
+- **Board colours and pads:** the colour of the solder mask can be changed here too, and bare pads are gold or tin. The finish is only for the picture; the production files do not mention it
+- **Smooth turning:** the board turns, moves and zooms to the next view instead of jumping. Can be switched off
+- **Axes:** X, Y and Z at the lower left. Can be switched off
+- Until a model is fetched, a part shows its typical body instead of a box when the two are about equally large
+
+With software rendering the view starts as Fast. CircuitForge 3.19 and older open projects with tin pads and show them in gold.
+
+## 3.19.0
+
+Every part in the 3D view can be edited by itself.
+
+- **One part or all of them.** When several parts have the same footprint, a click on one in the 3D view changes only that one: its shape, its place and its angle. **Change** in the panel shows which part it is, and has all parts with this footprint to choose from, each by itself or all together. A click on a row of the list selects them all, as before
+- **Use for all** gives the shape of one part to the others with its footprint. **Same as the others** takes its own shape away again
+- **Saved and exported.** The project keeps these shapes, a copy of a part takes its shape along, and the checks for touching and too tall parts use it. KiCad projects keep them in both directions
+- **The 3D view is there from the start**, as a tab beside the schematic and the PCB. If you close the tab, it stays closed the next time too, until you open it with Ctrl+3
+
+Only shapes that all parts with a footprint share are remembered for other projects. CircuitForge 3.18 and older open such a project, but show the shared shape for every part.
+
+## 3.18.1
+
+- **Every library part can be chosen.** When you pick another part for one that was read, the window shows a list of the pins: what each is connected to, and which pin of the new part it becomes. The program fills in what it can tell, and you choose the rest. Before, **Use this part** stayed grey when the pins had other names
+- **Change part** in the draft of a picture works for all parts, not only for unknown ones. In the schematic, right-click any part and choose **Use another library part**
+- A part number that lost its first character in a picture, such as 4LS47, is recognised, and a DIP switch gets as many switches as its name says
+- **The Library panel can be adjusted.** Drag the handle between the list and the picture, down to the end to hide the picture. The program remembers it. The lines between the panels are wider, so they are easier to grab, and the names of the buttons are not cut off any more
+
+## 3.18.0
+
+Circuits that the program reads are made of library parts, which are easy to edit.
+
+- **Proteus projects** open with CircuitForge's own parts instead of copies of the Proteus drawings: resistors, 74LS47, 7-segment displays, DIP switches, terminal blocks and many more. Connections, references, values and the footprints on the PCB stay as they were. A part whose match is not certain keeps its drawing, and the import report lists it
+- **Circuits from pictures, PDF files and descriptions** get the same parts. A part number such as 74LS47 becomes the real part with its pin names
+- **Missing parts are searched.** When the library lacks a part, the program recommends similar ones from its library and its collection of more than 22,000 parts. If none fits, links open a search on websites where you can download the part. Import it with **Library > Import parts**
+- **Schematic > Use library parts** does the same for a circuit that is open already. You see every exchange first, can choose another part, and Ctrl+Z takes it back
+- **The assistant** can do this too: "rebuild it with our library". When you ask for a circuit, it drafts one instead of stopping at a part that it does not know
+- New basic parts: 7-segment displays, DIP switches, relay, fuse, lamp, speaker, thermistor, bridge rectifier, optocoupler and others
+
+Check the pins of a display or relay against its datasheet before you order a board, because makers number them differently.
+
+## 3.17.0
+
+Problems sorted by priority, and repairs that do not give up so early.
+
+- **Priorities.** The Messages panel divides the problems into **Critical**, **High**, **Medium** and **Low**, with the number of each. Click the arrow of a group to close it. Point at its name to read what it means. When you change the severity of a rule, its priority follows. Reports show the priority too
+- **Overlapping parts are moved apart.** When the pads of two parts on the same net lay on each other, such as a capacitor on a pin of a chip, **Fix** moved the part but did not join the pads with a trace. That left an open connection, so the repair was refused. Now the trace is drawn
+- **Force fix** for what **Fix** cannot solve. It may move other parts, draw their traces again, and as the last resort make the board larger on one side. After **Fix all**, **Force repair** does this for everything that is left. You see every change before it is made, and Ctrl+Z takes it back
+
+Problems that moving things cannot solve, such as a part that is too tall, still need a decision from you, and say so.
+
+## 3.16.0
+
+Traces that you draw go around obstacles.
+
+- **Click a pad, move to the other pad, click.** The trace finds its way around pads, traces, vias, holes, cut-outs and the board edge while you move the mouse. It keeps exactly the distance that your design rules ask for and turns the way **Corners** says
+- Over copper of another net, the trace stops beside it instead of running across
+- **V** puts the via at the closest place where it fits
+- When there is no way on the layer, the trace is red and says so. Change the layer with **V**, or click a corner somewhere else
+- **Shift+X** or the new button beside **Corners** turns this off. Traces then run where you point, with a warning as before
+
+Other traces stay where they are; they are not pushed aside. Differential pairs do not go around obstacles yet.
+
+## 3.14.1
+
+- **Compare as many 3D shapes as you want**, from 1 to 16. Set the number in **Search 3D shapes**, below the list. The program remembers it. The shapes are arranged in columns that suit the window, and scroll when there is not enough room
+
+## 3.14.0
+
+Noise, fast signals and parts on both sides in the recommendations.
+
+- **Noise.** Switching supplies, their coils, motor drivers, motors and relays keep 10 mm away from sensitive parts such as crystals, microphones and amplifiers, where the board has room for it. Two parts that share a signal stay together
+- **Fast signals.** USB, Ethernet, memory and clock lines get short ways, and their traces are drawn before all others. The reasons say how much shorter they are than now, and which one is the longest
+- **Parts on both sides.** One more suggestion puts small surface-mount parts on the bottom and looks for the smallest board that works. It says how much smaller the board gets, and recommends it only when that is at least 20% (3% when your goal is the smallest board), because assembling both sides costs more
+- **Correct the guesses** on the new **Signals** tab: which parts make noise, which are sensitive, and which nets are fast
+- The goal **Best signals** counts noise and fast signals most
+
+Distances and lengths are rules of thumb, not a simulation. Connectors, lights, hot and noisy parts and everything you lock stay on the top. Results that 3.13 kept can still be opened.
+
+## 3.13.1
+
+- **Zoom to selected** in the 3D view works in the Windows download. In 3.13.0 it stopped with an error there, as in 3.12.1
+
+## 3.13.0
+
+Recommendations for the whole board: placement, size, shape and copper layers.
+
+- **Results are kept.** Open **Recommend placements** again and everything is still there, also after you restart the program. Nothing is worked out anew until you press **Suggest again**
+- **It works in the background.** Close the window and go on with your board. The bar at the bottom shows the progress and says when the results are ready
+- **Sizes and shapes.** Next to placements on your present board, it suggests a smaller or larger one of the same shape, and rectangular, square, long and round boards, or your board with empty corners cut away. It names the best, and also the best one if your board has to stay as it is
+- **Copper layers.** It tries 2, 4 and, when they help, 6 layers, recommends a number, and shows which groups of nets belong on each layer: ground, supplies, fast signals, sensitive inputs and the rest. You can choose the number yourself, and every suggestion follows it
+- **Your goal.** Choose the smallest board, the lowest cost, the easiest to solder or the best signals
+- **Heat and strong currents.** Hot parts keep away from parts that heat can harm, and surface-mount ones get a copper area. Type the current of a net, and its traces get the width it needs
+- **Keep what must stay.** Lock connectors, holes or any other part, or the size of the board. Everything else is arranged around them
+
+Heat is estimated with simple rules, not simulated, so check the datasheets of hot parts. A simple board takes about a minute, a dense one up to ten. When a finished board is too dense to be routed again by the program, it says so and advises you to keep it.
+
+## 3.12.2
+
+- **Zoom to selected** works in the Windows download too. In 3.12.1 it stopped with an error there
+
+## 3.12.1
+
+Select parts in the 3D view and bring their models into place.
+
+- **Click a part in the 3D view** and its package is highlighted in the list. Select a package in the list and its parts are highlighted on the board. Parts that are hidden behind something shine through
+- **The same selection everywhere.** What you select in 3D is also selected in the PCB and the schematic, and the other way round
+- **Clear selection** takes the highlight away. So does the **Esc** key, or a click beside the board
+- **A small picture at the bottom right** shows only the selected part on its pads. It turns together with the board
+- **Move a model with buttons.** Arrows move it in the direction you see, by the step you choose. Others turn it, lift it, lower it or tip it over. **Undo** takes back the last change
+- **Align to pads** puts a model back in the best place in one press. **On the board** lets it touch the board
+- **Zoom to selected** is a checkbox that brings the selected part close and makes the others see-through
+- **A warning when parts touch** or are too tall for the height you allow. It names the parts and marks them red on the board, and a click on a line shows the place
+
+The check for touching parts compares the boxes around the models, so parts with a round or slanted shape can be reported although a little air is left between them.
+
+## 3.12.0
+
+Find, compare and remember the 3D shapes of packages.
+
+- **Packages from other programs have their shape again.** Parts such as `C_0402 (KiCad)` or `D_SOD-123 (KiCad)` said "No shape" in the 3D view, because an import had changed their names. Projects you already have show them without any change. Small parts that another program draws upright get a body that lies on their pads
+- **Search 3D shapes** in the 3D view looks for the selected package among more than 7,000 models of KiCad's library. It starts with the name of the package. With an empty line it lists everything for the same pads, which helps when the name is unknown
+- **The shape goes where it belongs.** The program turns and moves it so that its pads lie on yours
+- **Compare up to four shapes** beside each other, on the pads of your own footprint, with their sizes and how well the pads match. The best match comes first
+- **Your choice is remembered.** The same package gets the same shape in your other projects when you open the 3D view there. This works for model files of your own too, and for how you moved or turned them. **Use typical body** forgets a choice, and a checkbox turns remembering off
+
+A package in the list of the 3D view also stays selected now while the Ctrl key is held.
+
+Models are still only fetched from gitlab.com when you ask for it or have allowed it.
+
+## 3.11.0
+
+Export to KiCad, and a clearer view of one layer at a time.
+
+- **File > Export to KiCad** writes the schematic and the PCB as a KiCad project, which KiCad 7 and newer open. Sheets, connections, symbols, footprints, traces, vias, filled copper areas, inner layers, cut-outs, texts, 3D models, net classes and limits come along
+- **Nothing is written over.** The project goes into a new folder, and your CircuitForge project stays as it is. A report says what is different in KiCad
+- **Names fit together.** Board and schematic belong to each other in KiCad too, and its check for differences between the two finds none
+- All 16 examples were read with KiCad 7, 9 and 10 and have the same connections there. The rule checks of KiCad 9 and 10 find no errors in them
+- **Dim the other layers** with the new button beside the layer, with **Ctrl+H**, or in the Layers panel. Only the layer you work on stays clear, and the others are faint behind it
+
+KiCad's lettering looks a little different on the silkscreen. Groups of equal length, accepted violations and settings of the simulation have no place in KiCad's files or are left out.
+
 ## 3.10.0
 
 Schematics with several sheets, so that a large design can be read one part at a time.

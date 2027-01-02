@@ -10,16 +10,27 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 from dataclasses import replace
 
+from .counterparts import usual_footprint
 from .geometry import BBox, Point, bbox_of, bbox_overlap, bbox_union, dist
 from .library import footprint_library
 from .model import new_id
 from .netlist import Netlist, PinRef, SheetNet, build_netlist, on_wire
 from .ops import OperationError
+from .part_search import find, recommend
 from .schematic import GRID, Label, NoConnect, Schematic, Symbol, SymbolDef, Wire
 from .sheet_ops import SheetChanges, add_symbol, add_wires, clean_name, snap
 from .symbols import symbol_library
 
 GROUNDS = ("GND", "AGND", "VSS", "0V")
+
+
+class UnknownPart(OperationError):
+    """A part that neither the library nor the parts collection has under this name. Says what is similar."""
+
+    def __init__(self, kind: str) -> None:
+        self.kind, self.similar = kind, [r.name for r in recommend(kind, most=5)]
+        near = f". Similar parts: {', '.join(self.similar)}" if self.similar else ", and nothing similar was found"
+        super().__init__(f"The library has no part called {kind or '(missing)'}{near}")
 
 
 def find_pin(sch: Schematic, name: str) -> PinRef:
@@ -28,6 +39,8 @@ def find_pin(sch: Schematic, name: str) -> PinRef:
     part = find_part(sch, ref)
     folded = number.casefold()
     exact = [p for p in part.symbol.pins if p.number.casefold() == folded]
+    exact = exact or [p for p in part.symbol.pins if p.name == number]  # a decoder has inputs A to D and outputs a to g
+    exact = exact if len(exact) == 1 else []
     named = [p for p in part.symbol.pins if p.name.casefold() == folded]
     if found := exact or (named if len(named) == 1 else []):
         return PinRef(part, found[0])
@@ -158,14 +171,14 @@ def add_part(
     sheet: str | None = None,
 ) -> tuple[Symbol, SheetChanges]:
     """Add a part from the library and connect its pins by name. Without ``sheet`` it goes where its neighbours are."""
-    folded = kind.strip().casefold().replace(" ", "_")
-    symbol = next((s for n, s in symbol_library().items() if n.casefold().replace(" ", "_") == folded), None)
+    symbol = find(kind)
     if symbol is None or symbol.power:
-        raise OperationError(f"The library has no part called {kind}")
+        raise UnknownPart(kind)
     wanted = [(p.strip(), n.strip()) for p, n in connections]
     numbers = {p.number: p for p in symbol.pins}
     for pin, _ in wanted:
-        if pin not in numbers and sum(p.name.casefold() == pin.casefold() for p in symbol.pins) != 1:
+        names = [p.name for p in symbol.pins]
+        if pin not in numbers and names.count(pin) != 1 and sum(n.casefold() == pin.casefold() for n in names) != 1:
             raise OperationError(f"{symbol.name} has no pin {pin}")
     if footprint and footprint not in footprint_library():
         raise OperationError(f"Footprint {footprint} is not in the library")
@@ -185,7 +198,7 @@ def add_part(
     key, changes = add_symbol(sch, symbol, spot, sheet=page)
     part = changes[key]
     assert isinstance(part, Symbol)
-    part = replace(part, value=value.strip() or part.value, footprint=footprint or part.footprint)
+    part = replace(part, value=value.strip() or part.value, footprint=footprint or usual_footprint(symbol))
     changes[key] = part
     for pin, net in wanted:
         changes |= connect_pin(_with(sch, changes), f"{part.ref}.{pin}", net)

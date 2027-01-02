@@ -424,8 +424,9 @@ Acceptance: a user sees several different placements of the whole board that sui
 | What the user decides comes first | Done | `test_what_the_user_says_comes_first` |
 | A window to compare and use them, which can be stopped and undone | Done | `test_from_the_menu_to_the_board`, `test_stop_keeps_what_is_there` |
 | Orders in the chat | Done | `test_the_assistant_can_ask_for_one_kind` |
-| Heat, strong currents and keep-out areas of a housing | Open | |
-| Parts on both sides of the board | Open | |
+| Heat and strong currents | Done in 3.13 | `test_heat_is_guessed_and_gets_room` |
+| Keep-out areas of a housing | Open | |
+| Parts on both sides of the board | Done in 3.14 | `test_parts_on_both_sides_make_the_board_smaller` |
 | Connectors at angles other than 90° on round boards | Open | |
 
 ## Version 3.9: examples with more than two layers
@@ -461,6 +462,142 @@ Acceptance: a user can spread a circuit over several sheets and move parts betwe
 | Sheets inside other sheets, and one sheet used several times | Open | |
 | Buses | Open | |
 
+## Version 3.11: export to KiCad
+
+Acceptance: a user can open any CircuitForge project in KiCad, with the same connections and the same copper, and go on with it there.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Schematic with sheets, symbols, labels and supplies | Done | `test_an_example_comes_back_the_same`, `test_a_difficult_schematic_keeps_its_connections`; netlists of all 16 examples compared in KiCad 7, 9 and 10, outside this repository |
+| Board with traces, vias, filled zones, inner layers, cut-outs, texts, net classes and limits | Done | `test_a_difficult_board_keeps_everything`, `test_curves_of_the_edge_are_closed`, `test_holes_are_joined_to_the_edge_without_changing_the_area` |
+| The same copper and nets in KiCad itself | Done | `test_kicad_draws_the_same_copper_and_finds_the_same_nets`, which needs KiCad and is skipped without it; Gerber files of KiCad 7 and 10 compared, outside this repository |
+| Footprint and symbol libraries and 3D models beside the project | Done | `test_models_and_footprints_come_along`, `test_every_footprint_can_be_written` |
+| A new folder each time, and a report of what differs | Done | `test_nothing_is_written_over`, `test_a_project_is_exported_from_the_menu` |
+| Dim all layers but the one that is worked on | Done | `test_the_other_layers_can_be_dimmed` |
+| Opened by hand in KiCad on Windows | Open | |
+| Export to Altium or Proteus | Open | |
+
+## Version 3.12: shapes of packages
+
+Acceptance: a user finds a 3D shape for a package from the 3D view, compares several, puts one on the part, and gets it again in the next project.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Packages that an import renamed or turned keep their typical body | Done | `test_a_package_keeps_its_body_under_the_name_of_an_import`, `test_a_body_lies_on_its_pads_when_they_are_turned`, `test_a_board_that_comes_back_from_kicad_has_all_its_shapes` |
+| Search by name and by pads | Done | `test_models_are_found_by_name_and_by_pads` |
+| The shape is turned and moved to the pads | Done | `test_a_model_is_turned_and_moved_to_the_pads` |
+| Compare several beside each other, up to 16 as the user chooses (3.14.1) | Done | `test_the_number_of_compared_shapes_is_chosen`, `test_a_shape_is_found_compared_and_placed`, `test_the_selection_says_what_is_compared` |
+| Remembered for other projects, own files included | Done | `test_choices_are_remembered_for_the_same_package`, `test_using_a_shape_fetches_it_and_other_projects_get_it`, `test_an_own_model_file_is_copied_for_other_projects` |
+| Move, turn and tip a model with buttons, as it is seen (3.12.1) | Done | `test_arrows_move_the_model_as_it_is_seen`, `test_turning_tipping_and_resting` |
+| Put a model back on its pads in one press (3.12.1) | Done | `test_a_model_of_the_collection_goes_back_to_its_pads`, `test_align_and_undo` |
+| A click in 3D selects the row, and the row selects the parts; cleared with one press (3.12.1) | Done | `test_a_click_selects_the_row_and_the_row_selects_the_parts`, `test_the_selection_is_cleared` |
+| One selection for 3D, PCB and schematic (3.12.1) | Done | `test_the_same_parts_are_selected_everywhere` |
+| Zoom to the selected part, with the others see-through (3.12.1) | Done | `test_zoom_to_the_selected_part` |
+| A warning in 3D when parts touch or are too tall (3.12.1) | Done | `test_parts_that_touch_or_are_too_tall_are_shown` |
+| Search on websites of part makers | Open | |
+
+## Version 3.13: recommended size, shape and layers
+
+Asked for by the user on 2027-01-01: "i want a recommendation unit recommends the best placements and the best board sizes and best shapes according to the board shape and recommend more and make this works in the background and recommend the best", and later "recommend the best layer number and best group of traces at each layer" with "an option to chose the layer number".
+
+Acceptance: a user says what matters, goes on working, and later finds the best board with its placement, size, shape and copper layers, with the reasons, and uses it with a click.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Results are kept when the window closes and after a restart | Done | `test_the_work_goes_on_while_the_window_is_closed`, `test_results_are_there_after_a_restart`, `test_results_are_kept_on_disk` |
+| The search runs in the background | Done | `test_the_work_goes_on_while_the_window_is_closed`, `test_another_project_ends_the_work` |
+| Old results are only used while the circuit is the same | Done | `test_a_result_can_be_used_as_long_as_the_circuit_is_the_same`, `test_a_changed_board_cannot_get_old_results` |
+| Other sizes and shapes, up to a largest size | Done | `test_smaller_boards_of_other_shapes`, `test_the_largest_size_is_kept`, `test_empty_corners_are_cut_away` |
+| The number of copper layers, and the groups of nets on each | Done | `test_few_layers_are_enough_for_a_simple_board`, `test_nets_are_grouped`, `test_every_signal_layer_is_beside_an_area` |
+| The user chooses the number of layers | Done | `test_a_chosen_number_of_layers_counts_for_every_suggestion` |
+| Goals: smallest, lowest cost, easiest to solder, best signals | Done | `test_the_goal_decides_what_is_best`, `test_good_signals_ask_for_a_layer_of_ground` |
+| Heat and strong currents | Done | `test_heat_is_guessed_and_gets_room`, `test_strong_currents_get_wide_traces` |
+| Parts, holes and the board size can be locked | Done | `test_locked_parts_keep_their_exact_place`, `test_choices_are_used_and_remembered` |
+| Dense boards that the router cannot finish | Partly: the finished board is kept, and placements are shown without traces | `test_a_finished_dense_board_is_not_given_up` |
+
+## Version 3.14: noise, fast signals and both sides
+
+Chosen by the user on 2027-01-01 as the step after 3.13.
+
+Acceptance: the recommendation takes noise and fast signals into account, and says whether parts on the bottom make the board small enough to be worth it.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Switching supplies and other noisy parts keep away from sensitive ones | Done | `test_noisy_and_sensitive_parts_are_understood`, `test_sensitive_parts_get_away_from_noise`, `test_parts_that_share_a_signal_belong_together` |
+| Short ways for USB, Ethernet and other fast signals | Done | `test_fast_nets_are_found_and_can_be_corrected`, `test_fast_signals_get_short_ways` |
+| Parts on both sides, when they make the board enough smaller to be worth it | Done | `test_parts_on_both_sides_make_the_board_smaller`, `test_whether_both_sides_are_worth_it`, `test_only_small_parts_go_to_the_bottom` |
+| The user can correct what is noisy, sensitive or fast | Done | `test_choices_are_used_and_remembered` |
+| Corrections from the user's own boards | Open | |
+
+## Version 3.16: traces that go around obstacles
+
+Asked for by the user on 2027-01-02: "when make a trace manual from pad to pad the created trace not avoid and other parts and overlaps [...] i want it such as Proteus and other professional PCB programs".
+
+Acceptance: a trace drawn with two clicks, from pad to pad, breaks no design rule wherever there is a way on its layer.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Around pads, traces, vias, holes, cut-outs and the board edge while the mouse moves | Done | `test_from_pad_to_pad_past_a_resistor`, `test_around_a_cutout_and_within_the_board`, `test_ways_on_a_real_board_keep_the_rules` |
+| At the distance of the rules, with the chosen corners | Done | `test_around_a_wall_at_the_distance_of_the_rules` |
+| Vias where they fit | Done | `test_a_via_moves_to_where_it_fits` |
+| The window stays responsive on full boards | Done | `test_a_search_goes_on_where_it_stopped`, `test_a_long_search_goes_on_while_the_mouse_rests` |
+| It says when there is no way, and can be turned off | Done | `test_no_way_is_said_and_drawn`, `test_it_can_be_switched_off_and_is_remembered` |
+| Pushing other traces aside | Open | |
+| Differential pairs around obstacles | Open | |
+
+## Version 3.17: priorities and forced repairs
+
+Asked for by the user on 2027-01-02.
+
+Acceptance: important errors such as overlapping parts can be solved by the program, and the list of problems is divided by priority.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Parts that overlap with joined pads are moved apart | Done | `test_parts_whose_pads_lay_on_each_other_are_moved_apart_and_joined_by_a_trace` |
+| A forced repair for what is left | Done | `test_a_part_without_room_is_forced_to_fit`, `test_force_is_offered_for_what_fix_all_leaves`, `test_one_problem_can_be_forced_from_the_list` |
+| The board grows only as the last resort | Done | `test_a_board_gets_larger_on_one_side_only` |
+| Problems divided into critical, high, medium and low | Done | `test_priority`, `test_the_list_is_divided_by_priority_and_remembers_closed_groups` |
+
+## Version 3.18: library parts for circuits that were read
+
+Asked for by the user on 2027-01-02: "i want the readed circuit shown in the schematic from our libiraiy componetes to easy edit", "if any missing part in the lib search for it and recommend the part", "i want that general for any image schematic".
+
+Acceptance: a BCD circuit from Proteus opens with library parts only and the same connections, and a missing part leads to recommendations instead of an end.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Parts of Proteus files become library parts with the same connections | Done | `test_a_bcd_circuit_becomes_parts_of_the_library`, `test_every_turn_keeps_the_connections`; the user's own file was not available |
+| What is not certain stays, and can be chosen | Done | `test_what_is_not_certain_stays`, `test_a_part_that_is_not_certain_can_be_chosen` |
+| The same for pictures, documents and descriptions | Done | `test_a_part_number_in_a_picture_becomes_the_real_part`, `test_a_circuit_described_in_the_chat_is_drafted_with_library_parts` |
+| Missing parts are searched and recommended | Done | `test_search_recommends`, `test_a_missing_part_is_searched_and_recommended` |
+| The assistant exchanges the parts of an open circuit | Done | `test_the_assistant_can_exchange_parts`, `test_rebuilding_with_the_library_needs_no_service` |
+| Downloading parts from websites without the browser | Open | |
+
+## Version 3.19: each part by itself in 3D
+
+Acceptance: on a board with several equal parts, a user gives one of them another shape, moves it, saves, and finds it again, while the others stay as they were.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| A change goes to one part, some, or all with a footprint | Done | `test_changes_go_to_the_footprint_or_to_the_part`, `test_one_of_several_is_edited_in_the_view` |
+| The search keeps the part it was opened for | Done | `test_the_search_is_for_the_part_it_was_opened_for` |
+| Saved with the project, and gone when the footprint changes | Done | `test_own_models_are_saved_and_leave_with_the_footprint` |
+| Kept in KiCad projects | Done | `test_kicad_keeps_them` |
+| The tab is there from the start | Done | `test_the_3d_tab_is_there_from_the_start` |
+
+## Version 3.20: a realistic 3D view
+
+Acceptance: a user opens a board in 3D and sees metal, plastic, shadows and detailed parts, can switch each of them off, and can still turn a board of 70 parts smoothly.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Metal, plastic and mask look different | Done | `test_metal_is_known_by_its_colour`, `test_bare_metal_and_the_finish_of_the_pads` |
+| Shadows, reflections, smooth surfaces and backgrounds | Done | `test_shadow_and_look_are_painted`, `test_shadows_fall_away_from_the_lamp`, `test_round_surfaces_become_smooth_and_edges_stay` |
+| Detailed models come by themselves, after consent | Done | `test_detailed_models_need_consent_and_come_once`, `test_sure_shapes_are_of_the_same_kind`, `test_a_chosen_typical_body_is_kept` |
+| Gold or tin pads are saved | Done | `test_finish_is_saved_and_old_files_have_gold` |
+| Each option has a switch and is remembered | Done | `test_appearance_is_changed_in_the_panel`, `test_look_is_remembered` |
+| The board turns to the next view | Done | `test_turning_takes_the_short_way` |
+
 ## Later versions
 
 | Version | Scope |
@@ -487,7 +624,20 @@ Acceptance: a user can spread a circuit over several sheets and move parts betwe
 | 3.8 | Done: several placements of the whole board from its inputs, outputs and shape, with a recommendation |
 | 3.9 | Done: five advanced examples with 4 and 6 copper layers |
 | 3.10 | Done: schematics with several sheets |
-| 3.x | Design variants, board panels, KiCad export, long holes, keep-out areas |
+| 3.11 | Done: export to KiCad, and dimming of the other layers |
+| 3.12 | Done: search, comparison and memory for the 3D shapes of packages |
+| 3.13 | Done: recommended board size, shape and copper layers, goals, heat, strong currents and locked parts, worked out in the background |
+| 3.14 | Done: noise and fast signals, and parts on both sides, in the recommendations |
+| 3.16 | Done: traces drawn by hand go around obstacles |
+| 3.17 | Done: problems sorted by priority, and forced repairs |
+| 3.18 | Done: circuits that are read use library parts, and missing parts are recommended |
+| 3.x (idea) | Limits and cost of JLCPCB, OSH Park and AISLER in the recommendations; real prices need up-to-date figures from each maker |
+| 3.18.1 | Done: any library part can be chosen, with a list of its pins, and the Library panel can be adjusted |
+| 3.19 | Done: each part can have a 3D shape of its own, and the 3D tab is open from the start |
+| 3.20 | Done: a realistic 3D view with materials, light, detailed models, board colours, smooth turning and axes |
+| 3.20.1 | Done: detailed models are prepared beside the window, which keeps answering |
+| 3.x (chosen by the user as next for the 3D view) | Solder joints; layers that can be hidden, pulled apart or cut through; high-quality pictures and a video of the turning board; export of the board with its parts as a STEP file; a right-click menu with all views, turning and flipping |
+| 3.x | Design variants, board panels, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |
 
 The proposed versions come from notes the user added on 2026-12-30. Their place in the order is open.

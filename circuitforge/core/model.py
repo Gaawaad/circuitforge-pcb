@@ -292,6 +292,14 @@ class Component:
     #: Id of the schematic symbol this part belongs to; None for parts that only exist on the board.
     symbol: str | None = None
     label: LabelPlace = LabelPlace.ABOVE
+    #: A 3D model of its own, for a part that should differ from the others with its footprint.
+    model: ModelRef | None = None
+
+    def shape_ref(self, output: OutputSettings) -> ModelRef | None:
+        """The 3D model that counts: its own, the one chosen for the footprint, or that of the library."""
+        if self.model is not None:
+            return self.model if self.model.path else None
+        return output.model(self.footprint.name) or self.footprint.model
 
     def net_of(self, number: str) -> str | None:
         return dict(self.pad_nets).get(number)
@@ -493,24 +501,27 @@ def place_silk(comp: Component) -> tuple[Shape, ...]:
     return tuple(strokes)
 
 
+def label_spot(comp: Component, box: BBox) -> Point:
+    """The middle of the reference beside a part with this extent."""
+    x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+    up = LABEL_HEIGHT // 2 + LABEL_GAP
+    aside = text_width(comp.ref, LABEL_HEIGHT) // 2 + LABEL_GAP
+    return {
+        LabelPlace.ABOVE: (x, box[3] + up),
+        LabelPlace.BELOW: (x, box[1] - up),
+        LabelPlace.LEFT: (box[0] - aside, y),
+        LabelPlace.RIGHT: (box[2] + aside, y),
+    }.get(comp.label, (x, y))
+
+
 def place_label(comp: Component, box: BBox) -> tuple[Shape, ...]:
     """The reference as silkscreen strokes. It always reads upright, whatever the part's rotation."""
     breathe()
     if comp.label is LabelPlace.HIDDEN or not comp.ref:
         return ()
-    x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
-    up = LABEL_HEIGHT // 2 + LABEL_GAP
-    aside = text_width(comp.ref, LABEL_HEIGHT) // 2 + LABEL_GAP
-    at = {
-        LabelPlace.ABOVE: (x, box[3] + up),
-        LabelPlace.BELOW: (x, box[1] - up),
-        LabelPlace.LEFT: (box[0] - aside, y),
-        LabelPlace.RIGHT: (box[2] + aside, y),
-        LabelPlace.CENTER: (x, y),
-    }[comp.label]
     return tuple(
         Shape((a, b), SILK_WIDTH // 2)
-        for line in text_strokes(comp.ref, LABEL_HEIGHT, at, comp.side is Layer.BOTTOM)
+        for line in text_strokes(comp.ref, LABEL_HEIGHT, label_spot(comp, box), comp.side is Layer.BOTTOM)
         for a, b in zip(line, line[1:], strict=False)
     )
 

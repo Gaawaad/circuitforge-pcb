@@ -77,7 +77,17 @@ Click the **PCB** tab above the drawing area. The parts from your schematic are 
 
 Drag the parts onto the board. **R** rotates and **F** moves a part to the other side.
 
-**Board > Recommend placements** does it for you. It shows several ways to place all parts, with the connectors at the edges where inputs, outputs and the supply belong, and recommends one. Check the list on the left: it says what the program takes each connector for. Choose a side there when your housing decides it, and press **Suggest again**. **Use this placement** takes the one that is selected.
+**Board > Recommend placements** does it for you. It suggests places for all parts, and also other sizes and shapes for the board and the number of copper layers. The best one has a star, with the reasons below it. This takes a minute or more, so you can close the window and go on. The bar at the bottom tells you when it is ready, and the results stay.
+
+On the left you say what you want:
+
+- **Goal**: what matters most, how many copper layers, how large the board may be, and whether small parts may go to the bottom
+- **Connectors**: what each connector is for. Choose a side when your housing decides it
+- **Heat, current**: which parts get hot, and how much current flows where it is strong
+- **Signals**: which parts make noise, which are sensitive to it, and which nets are fast
+- **Keep**: parts, holes or a board size that must stay
+
+Press **Suggest again** after a change. **Use this placement** takes the one that is selected, and **Ctrl+Z** takes it back.
 
 To improve only a few parts, select them and choose **Board > Arrange parts**.
 
@@ -92,18 +102,18 @@ To see every change before it is made, turn off **Schematic > Keep the PCB and s
 Pick a trace width in the toolbar and press **X**.
 
 1. Click a pad to start. Pads on the same net are circled.
-2. Click to add corners.
-3. Click the destination pad to finish.
+2. Move to the destination pad. The trace finds its way around pads, traces, vias and holes, as close as the design rules allow.
+3. Click that pad to finish. To lead the trace another way, click corners in between.
 
 While routing:
 
 - **/** swaps the corner to the other side.
-- **V** drops a via and continues on the layer you worked on before. Choosing another layer in the toolbar does the same with that layer.
+- **V** drops a via, at the closest place where it fits, and continues on the layer you worked on before. Choosing another layer in the toolbar does the same with that layer.
 - **W** changes the trace width.
 - **Backspace** goes back one step.
 - **Enter** ends the trace where it is, and **Esc** cancels it.
 
-A trace turns red where it would touch copper of another net, and it cannot be placed there. It shows a warning where it comes closer than the rules allow.
+A trace turns red when there is no way around on its layer, and it cannot be placed there. Go on with another layer then. **Shift+X** turns going around off, for a trace that should run exactly where you point. It then shows a warning where it comes closer than the rules allow.
 
 **Board > Route missing connections** finds traces for what is left, and **Board > Tidy traces** looks for shorter ways and replaces odd angles and sharp corners.
 
@@ -128,7 +138,7 @@ Double-click a text to edit it, drag it to move it, press **R** to turn it and *
 
 ## 8. Check and save
 
-The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters. **Fix** looks for a repair of the chosen line and **Fix all** for repairs of everything, such as routes for missing connections. A bar above the list shows the progress, and the list shows which problems are waiting, being worked on, repaired or not repairable. You can go on working meanwhile, and **Stop** keeps what was found. You see the result before anything changes.
+The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters. **Fix** looks for a repair of the chosen line and **Fix all** for repairs of everything, such as routes for missing connections. A bar above the list shows the progress, and the list shows which problems are waiting, being worked on, repaired or not repairable. You can go on working meanwhile, and **Stop** keeps what was found. You see the result before anything changes. The problems are divided by priority, from **Critical** to **Low**. When **Fix** finds nothing, **Force fix** may also move other parts, draw their traces again or make the board larger.
 
 - **Rules** sets the limits. Start from your manufacturer's preset, and give supplies wider traces with a net class.
 - **Accept** keeps a violation and notes your reason.
@@ -141,9 +151,17 @@ The previous save is kept next to the project as a `.bak` file. If the applicati
 
 ## 9. Look at it in 3D
 
-Press **Ctrl+3**. Drag to turn the board, drag with the right button to move it, and use the wheel to zoom. The view has its own tab beside the schematic and the PCB, and follows your changes. Close the tab with its cross.
+Open the **3D view** tab, or press **Ctrl+3**. Drag to turn the board, drag with the right button to move it, and use the wheel to zoom. The view has its own tab beside the schematic and the PCB, and follows your changes. Close the tab with its cross.
 
-Parts are drawn as typical bodies of their package. To show the real part, select its footprint in the list and choose a STEP or STL file, for example from the manufacturer's website. A part whose model file is missing appears as a clear red box.
+**Realistic** shows real materials, shadows and reflections; choose **Fast** when the board turns slowly. **Appearance** has a switch for each of them, the background, the colours of the board and its pads, the axes, and **Detailed models**, which gives parts the matching models of KiCad's library.
+
+Other parts are drawn as typical bodies of their package. To show the real part, select its footprint in the list and press **Search 3D shapes**, which compares what KiCad's library has for it. Or choose a STEP or STL file, for example from the manufacturer's website. The program remembers your choice for other projects. A part whose model file is missing appears as a clear red box.
+
+Click a part to select it. It is highlighted in the list, in the PCB and in the schematic too, and a small picture at the bottom right shows it alone. **Zoom to selected** brings it close and makes the other parts see-through. **Clear selection** or **Esc** ends the selection.
+
+A click on one part changes only that one, and a click on a row of the list changes all parts with that footprint. **Change** in the panel shows which it is.
+
+When a model does not sit on its pads, press **Align to pads**, or move and turn it with the buttons below the list. Parts that touch, or that are taller than the height you allow, turn red and are named below the buttons.
 
 ## 10. Make the manufacturing files
 
@@ -189,7 +207,8 @@ The assistant can be wrong. The rule checks are exact; its opinions are not.
 2. Tick the pages to send. Drag over the circuit to send only that part.
 3. Look at what is sent, then choose **Send**. Pictures need a model that can see; AI settings has a choice for it under **Pictures**. For Ollama, gemma4:e4b is one.
 4. Compare the draft with its source. **To check** lists what was hard to read. Change values and connections in the lists, untick parts, or write what is wrong and choose **Correct with AI**.
-5. Choose **Add to the schematic**. **Ctrl+Z** takes it back.
+5. When the library lacks a part, the draft recommends similar ones. Choose one, or search for another.
+6. Choose **Add to the schematic**. **Ctrl+Z** takes it back.
 
 ## Working without a schematic
 
@@ -229,8 +248,9 @@ Compare your footprint with the datasheet once more before you order a board.
 
 1. Choose **File > Import a project** and pick the `.pdsprj` file. The first window has a button for it too.
 2. Read the report. **Please check** lists what may need your attention. You can open it again with **File > Import report**.
-3. Compare the schematic and the PCB with Proteus.
-4. Press **Ctrl+S** to save it as a CircuitForge project. The Proteus file stays as it is.
+3. If the report names parts that kept their Proteus drawing, choose **Recommend library parts** and pick a similar one for each. **Schematic > Use library parts** opens the same window later, also for projects from older versions.
+4. Compare the schematic and the PCB with Proteus.
+5. Press **Ctrl+S** to save it as a CircuitForge project. The Proteus file stays as it is.
 
 Projects of Proteus 8.6 and 8.13 were tested. Simulation models are not taken over.
 
@@ -250,7 +270,7 @@ The plane needs to be a copper zone that covers the whole way. When the two nets
 1. Choose **Board > Copper layers**, pick **4 layers**, and give the inner ones names such as GND and 3V3.
 2. Choose the first inner layer in the toolbar and its net beside it, then **Board > Cover the board with a copper zone**. Do the same for the second one.
 3. Route as usual. **Board > Route missing connections** joins small parts to the planes with vias.
-4. To look at one layer alone, right-click it in the Layers panel and choose **Show no other copper**.
+4. To look at one layer alone, right-click it in the Layers panel and choose **Show no other copper**. **Ctrl+H**, or the button beside the layer in the toolbar, keeps the others in sight but faint.
 
 **Shift+PgDown** and **Shift+PgUp** go one layer down or up. Vias go through all layers.
 
@@ -261,6 +281,14 @@ The plane needs to be a copper zone that covers the whole way. When the two nets
 3. Compare the schematic and the PCB with KiCad, then press **Ctrl+S** to save a CircuitForge project. The KiCad files stay as they are.
 
 KiCad 6 and newer can be opened. Open an older project in a new KiCad and save it there first.
+
+## Go on in KiCad
+
+1. Choose **File > Export to KiCad** and pick where the new folder goes.
+2. Read the report. It says what is different in KiCad. **Open folder** shows the files.
+3. Open the `.kicad_pro` file with KiCad 7 or newer.
+
+The KiCad project is a copy. Changes you make there do not come back by themselves; open them with **File > Import a project**.
 
 ## Open an Altium project
 

@@ -37,11 +37,14 @@ PITCHES = (mm(0.25), mm(0.125))
 USUAL_VIA = (mm(0.8), mm(0.4))
 VIA_COST = mm(4)  # a via is worth this much detour
 OTHER_ZONE = 1.4  # crossing the zone of another net cuts it up
+AWAY = 1.6  # on a layer that is not meant for the net
 MOST_STEPS = 400_000
 MOST_SECONDS = 20.0  # for one connection, however much time there is
 CELL = mm(2)
 
 Node = tuple[int, int, int]  # column, row, layer number
+#: The layers that are meant for a net. It can still use others where that saves a long way.
+Homes = Mapping[str, Collection[Layer]]
 #: Called with the net that is worked on, and how many connections of each net are routed so far.
 Tell = Callable[[str, Mapping[str, int]], None]
 
@@ -64,24 +67,28 @@ def route_missing(
     seconds: float = 20.0,
     tell: Tell | None = None,
     widths: Mapping[str, int] | None = None,
+    homes: Homes | None = None,
+    first: Collection[str] = (),
 ) -> Routed:
     """Route what is missing on ``nets``, or on every net. ``board`` itself is left alone.
 
     ``tell`` hears about every connection before it is tried. ``widths`` holds the wanted
-    widths of nets where they are not the usual ones."""
+    widths of nets where they are not the usual ones, ``homes`` the layers that they should stay on.
+    The nets in ``first`` get their traces before the others, and with them the shortest ways."""
     stop = time.monotonic() + seconds
     widths = widths or {}
-    first = _attempt(board, nets, (), stop, tell, widths)
-    if not first.failed or not first.done or time.monotonic() > stop:
-        return first
+    early = tuple(first)
+    one = _attempt(board, nets, early, stop, tell, widths, homes)
+    if not one.failed or not one.done or time.monotonic() > stop:
+        return one
     # Whatever found no way goes first in a second attempt, before the others take its room.
-    second = _attempt(board, nets, tuple(first.failed), stop, tell, widths)
-    best = min(first, second, key=_missing)
-    if not second.failed.keys() - first.failed.keys() or time.monotonic() > stop:
+    two = _attempt(board, nets, (*one.failed, *early), stop, tell, widths, homes)
+    best = min(one, two, key=_missing)
+    if not two.failed.keys() - one.failed.keys() or time.monotonic() > stop:
         return best
     # Now others found no way, so the nets compete for room. Direct ways to the pads,
     # at any angle, take a little less of it, and a complete board matters more.
-    third = _attempt(board, nets, (), stop, tell, widths, direct=True)
+    third = _attempt(board, nets, early, stop, tell, widths, homes, direct=True)
     return _straighter(board, third) if _missing(third) < _missing(best) else best
 
 
@@ -116,22 +123,34 @@ def _missing(routed: Routed) -> int:
     return sum(routed.failed.values())
 
 
-def route_again(board: Board, old: Board, nets: Collection[str], seconds: float, narrower: bool = True) -> Routed:
+def route_again(
+    board: Board,
+    old: Board,
+    nets: Collection[str],
+    seconds: float,
+    narrower: bool = True,
+    homes: Homes | None = None,
+    least: Mapping[str, int] | None = None,
+    first: Collection[str] = (),
+) -> Routed:
     """Route nets whose traces were taken away, in the width that they had on the ``old`` board.
 
-    With ``narrower``, what finds no way like that is tried in the width that the rules allow."""
+    ``least`` holds nets that should be at least this wide. With ``narrower``, what finds no way like that is tried in the width that the rules allow."""
     stop = time.monotonic() + seconds
     widths = {n: usual_width(old, n) for n in nets if any(t.net == n for t in old.traces)}
+    for net, width in (least or {}).items():
+        if net in nets:
+            widths[net] = max(width, widths.get(net) or usual_width(board, net))
     strict = Board(dict(board.objects))
     strict.apply(
         {n.id: replace(n, limits=replace(n.limits, trace_width=widths[n.id])) for n in board.nets if n.id in widths}
     )
-    result = route_missing(strict, nets, seconds * (0.7 if narrower else 1.0))
+    result = route_missing(strict, nets, seconds * (0.7 if narrower else 1.0), homes=homes, first=first)
     if not result.failed or not narrower:
         return result
     copy = Board(dict(board.objects))
     copy.apply(result.changes)
-    more = route_missing(copy, nets, max(1.0, stop - time.monotonic()), widths=widths)
+    more = route_missing(copy, nets, max(1.0, stop - time.monotonic()), widths=widths, homes=homes, first=first)
     return Routed(result.changes | more.changes, result.done + more.done, more.failed)
 
 
@@ -142,6 +161,7 @@ def _attempt(
     stop: float,
     tell: Tell | None,
     widths: Mapping[str, int],
+    homes: Homes | None = None,
     direct: bool = False,
 ) -> Routed:
     copy = board.snapshot()
@@ -170,7 +190,8 @@ def _attempt(
             most = min(MOST_SECONDS, max(3.0, (stop - now) / 4))
             width = max(widths.get(rat.net, 0), copy.net_limits(rat.net).trace_width or 0)
             width = width if rat.net in widths else usual_width(copy, rat.net)
-            found = _route(copy, conn, rat.net, rat.a_owner, rat.a, rat.b, min(stop, now + most), width, direct)
+            home = homes.get(rat.net) if homes else None
+            found = _route(copy, conn, rat.net, rat.a_owner, rat.a, rat.b, min(stop, now + most), width, direct, home)
         except _OutOfTime:
             found = None
         if found is None:
@@ -202,6 +223,7 @@ def _route(
     stop: float,
     wanted: int,
     direct: bool,
+    home: Collection[Layer] | None = None,
 ) -> Changes | None:
     start, goals, areas = _ends(conn, net, owner, a)
     if not start or not (goals or areas):
@@ -223,7 +245,7 @@ def _route(
         room = _Room(board, conn, net, width, via, window)
         # A signal keeps one width. For a supply, every wide piece helps.
         most = wanted if supply else width
-        search = _Search(room, pitch, window, stop, most, least, direct)
+        search = _Search(room, pitch, window, stop, most, least, direct, home)
         if found := search.run(start, goals, areas):
             return found
     return None
@@ -431,10 +453,24 @@ def _gap(p: Point, shape: Shape) -> float:
 
 class _Search:
     def __init__(
-        self, room: _Room, pitch: int, window: BBox, stop: float, most: int, least: int, direct: bool = False
+        self,
+        room: _Room,
+        pitch: int,
+        window: BBox,
+        stop: float,
+        most: int,
+        least: int,
+        direct: bool = False,
+        home: Collection[Layer] | None = None,
     ) -> None:
         self.room, self.pitch, self.stop = room, pitch, stop
         self.layers = room.layers
+        cut = {layer for layer, _ in room.zones}
+        #: what a step costs on each layer
+        self.ground = [
+            (OTHER_ZONE if layer in cut else 1.0) * (AWAY if home and layer not in home else 1.0)
+            for layer in room.layers
+        ]
         self.most, self.least = most, least  # widths
         self.direct = direct  # whether a line may reach a pad at any angle when that is shorter
         self.pads: list[CopperItem] = []
@@ -565,7 +601,7 @@ class _Search:
                 following = (x + dx, y + dy, layer)
                 if following in done or not self._is_free(following):
                     continue
-                price = base + (1.0 if dx == 0 or dy == 0 else 1.4142) * self._ground(following)
+                price = base + (1.0 if dx == 0 or dy == 0 else 1.4142) * self.ground[layer]
                 if heading != (0, 0) and heading != (dx, dy):
                     # A right angle or sharper is to be avoided more than a 45° bend.
                     price += 0.5 if heading[0] * dx + heading[1] * dy > 0 else 4.0
@@ -580,9 +616,6 @@ class _Search:
                         cost[other], came[other] = price, node
                         heapq.heappush(heap, (price + ahead(other), other))
         return None
-
-    def _ground(self, node: Node) -> float:
-        return OTHER_ZONE if any(layer is self.layers[node[2]] for layer, _ in self.room.zones) else 1.0
 
     # -- drawing ----------------------------------------------------------
 

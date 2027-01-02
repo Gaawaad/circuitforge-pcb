@@ -131,7 +131,7 @@ def plan_board_update(
                     )
                 )
             if old.footprint.name != footprint.name:
-                comp = replace(comp, footprint=footprint)
+                comp = replace(comp, footprint=footprint, model=None)
                 plan.differences.append(
                     Difference(Kind.CHANGE, part.ref, f"Footprint {old.footprint.name} becomes {footprint.name}")
                 )

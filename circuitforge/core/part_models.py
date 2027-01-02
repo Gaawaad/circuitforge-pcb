@@ -38,6 +38,10 @@ def set_model_folder(folder: Path) -> None:
     _folder = folder
 
 
+def model_folder() -> Path | None:
+    return _folder
+
+
 def is_library_path(path: str) -> bool:
     return path.startswith((KICAD, OWN))
 
@@ -55,6 +59,11 @@ def locate(path: str) -> Path | None:
         if path.startswith(kind) and _safe(name := path[len(kind) :]):
             return _folder / place / name
     return None
+
+
+def is_inside(file: Path) -> bool:
+    """Whether a file belongs to the folder of the library models."""
+    return _folder is not None and file.is_relative_to(_folder)
 
 
 def missing(path: str) -> bool:

@@ -17,6 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from . import proteus
+from .conversion import bring_footprints
+from .conversion import convert as convert_parts
 from .converting import (
     Connection,
     Converter,
@@ -29,6 +31,7 @@ from .converting import (
     sorted_names,
     without_repeats,
 )
+from .counterparts import PACKAGE
 from .geometry import BBox, Point, bbox_of, bbox_union, point_in_polygon, polygon_problem
 from .imported import Imported
 from .lettering import text_strokes
@@ -125,8 +128,10 @@ class _Converter(Converter):
         if self.source.sheets:
             self._schematic(self.source.sheets)
             self._link()
+            self._to_library()
         self.board.apply({self.board.info.id: BoardInfo(self.title)})
         project = Project(self.board, self.sheet)
+        bring_footprints(project)
         counts = {
             "parts": len(self.sheet.parts),
             "wires": len(self.sheet.wires),
@@ -531,6 +536,7 @@ class _Converter(Converter):
             rotation,
             mirrored,
             footprint.name if footprint else None,
+            properties=((PACKAGE, info.package),) if info and info.package and not footprint else (),
         )
         drawn = {*pad_of, *(pad for pad, _ in hidden)}
         if footprint:  # supply pads that only the PCB knows
@@ -677,6 +683,34 @@ class _Converter(Converter):
                 check=False,
             )
         self._bring_in_step()
+
+    def _to_library(self) -> None:
+        """Parts of the library take the place of the drawn ones, as far as it is certain which they are."""
+        boards = {c.symbol: c.footprint.pad_numbers for c in self.board.components if c.symbol}
+        found = convert_parts(self.sheet, pads=lambda s: boards.get(s.id))
+        self.sheet.apply(found.changes)
+        listed = {(s.ref, name) for s, name in ((self._symbol(r), n) for r, n in found.done) if s}
+        if listed:
+            self.note(
+                "These parts are parts of the library now, with the connections that they had.",
+                sorted_names(f"{ref}: {name.replace('_', ' ')}" for ref, name in listed),
+                check=False,
+            )
+        if found.missing:
+            self.note(
+                "The library parts have these pins, and the file says nothing about them. Connect them, or mark them as"
+                " unused.",
+                sorted_names(found.missing),
+            )
+        if found.kept:
+            self.note(
+                "These parts look as in Proteus, because it is not certain which part of the library they are. Choose"
+                " Schematic > Use library parts to see recommendations.",
+                sorted_names(f"{ref}: {why}" for ref, why in found.kept),
+            )
+
+    def _symbol(self, ref: str) -> Symbol | None:
+        return next((s for s in self.sheet.parts if s.ref == ref), None)
 
 
 def _turn(place: Place) -> float:

@@ -65,7 +65,7 @@ _CONTENT: tuple[tuple[bytes, str, str, str], ...] = (
     (rb"^\x06\x33\xaa\xff", "Sprint Layout", "board", "Export Gerber files there. CircuitForge can show those."),
     (rb"<IPC-2581", "", "an IPC-2581 production file", _NO_WAY),
     (rb"^(?:C[^\n]*\n)*C\s+IPC-D-356|^P\s+JOB\s", "", "a net list for electrical tests (IPC-D-356)", ""),
-    (rb"^ISO-10303-21", "", "a 3D model (STEP)", "In the 3D view, choose a part and use it with “Choose model file”."),
+    (rb"^ISO-10303-21", "", "a 3D model (STEP)", "In the 3D view, choose a part and use it with “Model file”."),
     (rb"^#VRML", "", "a 3D model (VRML)", "The 3D view uses STEP and STL models."),
     (rb"^\s*0\s*\r?\nSECTION", "", "a DXF drawing", _NO_WAY),
     (rb"^%PDF", "", "a PDF document", "It is a picture of a design, not the design itself."),

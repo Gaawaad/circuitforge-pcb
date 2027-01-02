@@ -316,3 +316,76 @@ def test_models_that_cannot_see_are_told_apart():
     with pytest.raises(AIError) as caught:
         link("groq", service).complete(LOOK, drafts.schema())
     assert caught.value.trouble is Trouble.BLIND
+
+
+# -- parts of the library in place of blocks ------------------------------------------------------------
+
+
+def bcd(chip: dict, **more) -> dict:
+    """A 7447 that drives a display, as a model lists it from a picture."""
+    parts = [
+        {"ref": "U1", "kind": "Other", "value": "7447", "package": "", "source": "picture 1", "confidence": "high"}
+        | chip
+    ]
+    parts.append({"ref": "DS1", "kind": "Display_7Segment_Anode", "value": "", "package": "", "pins": [], "source": "", "confidence": "high"})  # fmt: skip
+    nets = [("A", ["U1.A", "SW1.8"]), ("SEG_A", ["U1.a", "R1.1"]), ("DA", ["R1.2", "DS1.A"]), ("VCC", ["SW1.1", "DS1.3"]), ("GND", ["R2.2"]), ("LT", ["U1.3", "R2.1"])]  # fmt: skip
+    parts += [{"ref": r, "kind": "Resistor", "value": "220", "package": "", "pins": [], "source": "", "confidence": "high"} for r in ("R1", "R2")]  # fmt: skip
+    parts.append({"ref": "SW1", "kind": "Other", "value": "DIP switch", "package": "", "pins": [f"{n}=" for n in range(1, 9)], "source": "", "confidence": "high"})  # fmt: skip
+    return answer(
+        parts=parts, nets=[{"name": n, "pins": p, "source": "", "confidence": "high"} for n, p in nets], **more
+    )
+
+
+@pytest.mark.parametrize(
+    "chip",
+    (
+        {"pins": []},
+        {"pins": ["7=A", "1=B", "2=C", "6=D", "13=a", "12=b", "11=c", "10=d", "9=e", "15=f", "14=g", "3=LT"]},
+    ),
+)
+def test_a_part_number_in_a_picture_becomes_the_real_part(chip):
+    reading = drafts.parse(json.dumps(bcd(chip)))
+    u1 = reading.circuit.part("U1")
+    assert u1 and u1.symbol.name == "74LS47" and len(u1.symbol.pins) == 16
+    nets = {n.name: set(n.pins) for n in reading.circuit.nets}
+    assert ("U1", "7") in nets["A"] and ("U1", "13") in nets["SEG_A"] and ("U1", "3") in nets["LT"]
+    assert ("U1", "16") in nets["VCC"] and ("U1", "8") in nets["GND"], "supplies that a drawing leaves out"
+    assert reading.circuit.part("SW1").symbol.name == "Switch_DIP_04" and not reading.blocks
+    assert any("U1.16" in t for t in reading.exchanged)
+    assert draw(reading.circuit).changes
+    again = drafts.parse(drafts.as_text(reading))
+    assert {n.name: set(n.pins) for n in again.circuit.nets} == nets
+    assert again.circuit.part("U1").symbol == u1.symbol
+
+
+def test_a_part_that_nobody_knows_stays_a_block():
+    reading = drafts.parse(json.dumps(bcd({"value": "QX12345", "pins": ["3=LT", "7=A", "13=a"]})))
+    assert reading.blocks == ["U1"] and drafts.is_block(reading.circuit.part("U1").symbol)
+
+
+def test_the_request_names_the_pins_of_parts_it_mentions():
+    text = drafts.Material("a bcd circuit with a 7447").messages()[1].text
+    assert "74LS47: 1=B, 2=C" in text
+
+
+def test_resistors_between_two_chips_stand_in_a_column():
+    library = symbol_library()
+    parts = [DraftPart("J1", library["Connector_08"]), DraftPart("DS1", library["Display_7Segment_Anode"])]
+    pins = {p.name: p.number for p in library["Display_7Segment_Anode"].pins}
+    nets = []
+    for n, letter in enumerate("ABCDEFG", 1):
+        parts.append(DraftPart(f"R{n}", library["Resistor"], "330"))
+        nets += [
+            DraftNet(f"N{n}", (("J1", str(n)), (f"R{n}", "1"))),
+            DraftNet(f"S{n}", ((f"R{n}", "2"), ("DS1", pins[letter]))),
+        ]
+    made = [o for o in draw(Circuit(parts, nets)).changes.values() if isinstance(o, Symbol)]
+    places = [o.position for o in made if o.ref.startswith("R")]
+    assert len({x for x, _ in places}) == 1 and len({y for _, y in places}) == 7
+
+
+def test_an_open_pin_is_not_joined_by_accident():
+    library = symbol_library()
+    parts = [DraftPart("U1", library["Connector_08"]), *(DraftPart(f"R{n}", library["Resistor"]) for n in range(1, 4))]
+    nets = [DraftNet(f"N{n}", (("U1", str(2 * n)), (f"R{n}", "1"))) for n in range(1, 4)]
+    assert draw(Circuit(parts, nets)).changes  # raises when the drawing says something else

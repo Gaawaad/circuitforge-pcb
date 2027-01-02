@@ -21,6 +21,11 @@ class Note:
     check: bool = True  # worth a look, not only for information
 
 
+def listed(notes: Iterable[Note]) -> list[dict[str, Any]]:
+    """The notes as they are kept in a file and shown."""
+    return [{"text": n.text, "places": n.places, "check": n.check} for n in notes]
+
+
 @dataclass(slots=True)
 class Imported:
     project: Project
@@ -37,5 +42,5 @@ class Imported:
             "source": source,
             "program": self.program,
             "counts": self.counts,
-            "notes": [{"text": n.text, "places": n.places, "check": n.check} for n in self.notes],
+            "notes": listed(self.notes),
         }

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 BODY, LEG, EYE = "#1f4d3f", "#e0a050", "#f6ead2"  # those of the program's icon
 BLINK_EVERY, BLINK = 4.2, 0.16  # seconds
-STILL, MOVING = 140, 40  # milliseconds between two pictures
+MOVING = 40  # milliseconds between two pictures
 
 
 class Mood(Enum):
@@ -34,7 +34,7 @@ class Character(QWidget):
         self.setFixedSize(QSize(size, size))
         self.mood = Mood.IDLE
         self._timer = QTimer(self)
-        self._timer.timeout.connect(self.update)
+        self._timer.timeout.connect(self._next)
         if clickable:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -48,9 +48,21 @@ class Character(QWidget):
     def _pace(self) -> None:
         still = self.style().styleHint(QStyle.StyleHint.SH_Widget_Animation_Duration, None, self) == 0
         if self.isVisible() and not still:
-            self._timer.start(STILL if self.mood is Mood.IDLE else MOVING)
+            self._timer.start(self._pause())
         else:
             self._timer.stop()
+
+    def _pause(self) -> int:
+        """Milliseconds to the next picture. At rest only a blink changes something, and each picture costs the
+        window around it a new one too."""
+        if self.mood is not Mood.IDLE:
+            return MOVING
+        since = time.monotonic() % BLINK_EVERY
+        return math.ceil(((BLINK if since < BLINK else BLINK_EVERY) - since) * 1000) + 5
+
+    def _next(self) -> None:
+        self.update()
+        self._timer.start(self._pause())
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
