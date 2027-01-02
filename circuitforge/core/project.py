@@ -444,6 +444,8 @@ def to_dict(project: Project) -> dict[str, Any]:
                     "pad_nets": dict(obj.pad_nets),
                     "symbol": obj.symbol,
                     "label": obj.label.value,
+                    # Only where there is one, so that other files stay as they were.
+                    **({} if obj.model is None else {"model": _model_out(obj.model)}),
                 }
             )
         elif isinstance(obj, Trace):
@@ -1002,6 +1004,7 @@ def _read(raw: dict[str, Any]) -> Project:
                 tuple(nets.items()),
                 None if c["symbol"] is None else _str(c["symbol"], what),
                 LabelPlace(c["label"]),
+                _model_in(c["model"]) if c.get("model") else None,
             )
         )
     for t in data["traces"]:

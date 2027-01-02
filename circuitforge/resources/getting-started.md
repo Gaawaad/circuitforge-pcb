@@ -151,11 +151,13 @@ The previous save is kept next to the project as a `.bak` file. If the applicati
 
 ## 9. Look at it in 3D
 
-Press **Ctrl+3**. Drag to turn the board, drag with the right button to move it, and use the wheel to zoom. The view has its own tab beside the schematic and the PCB, and follows your changes. Close the tab with its cross.
+Open the **3D view** tab, or press **Ctrl+3**. Drag to turn the board, drag with the right button to move it, and use the wheel to zoom. The view has its own tab beside the schematic and the PCB, and follows your changes. Close the tab with its cross.
 
 Parts are drawn as typical bodies of their package. To show the real part, select its footprint in the list and press **Search 3D shapes**, which compares what KiCad's library has for it. Or choose a STEP or STL file, for example from the manufacturer's website. The program remembers your choice for other projects. A part whose model file is missing appears as a clear red box.
 
 Click a part to select it. It is highlighted in the list, in the PCB and in the schematic too, and a small picture at the bottom right shows it alone. **Zoom to selected** brings it close and makes the other parts see-through. **Clear selection** or **Esc** ends the selection.
+
+A click on one part changes only that one, and a click on a row of the list changes all parts with that footprint. **Change** in the panel shows which it is.
 
 When a model does not sit on its pads, press **Align to pads**, or move and turn it with the buttons below the list. Parts that touch, or that are taller than the height you allow, turn red and are named below the buttons.
 

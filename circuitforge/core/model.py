@@ -292,6 +292,14 @@ class Component:
     #: Id of the schematic symbol this part belongs to; None for parts that only exist on the board.
     symbol: str | None = None
     label: LabelPlace = LabelPlace.ABOVE
+    #: A 3D model of its own, for a part that should differ from the others with its footprint.
+    model: ModelRef | None = None
+
+    def shape_ref(self, output: OutputSettings) -> ModelRef | None:
+        """The 3D model that counts: its own, the one chosen for the footprint, or that of the library."""
+        if self.model is not None:
+            return self.model if self.model.path else None
+        return output.model(self.footprint.name) or self.footprint.model
 
     def net_of(self, number: str) -> str | None:
         return dict(self.pad_nets).get(number)

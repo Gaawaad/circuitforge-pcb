@@ -41,8 +41,9 @@ Select a footprint in the list of the 3D view and press **Search 3D shapes**. Th
 
 - Up to four shapes are shown beside each other on the pads of your footprint. Set another number, up to 16, below the list. Hold **Ctrl** and click in the list to choose which ones.
 - Each one says how far its pads are from yours, and how large it is. The best match comes first. Pad sizes are not compared, and the program cannot know which product you will solder on, so compare the height with the datasheet where it matters.
-- **Use this shape** puts it on all parts with this footprint, turned and moved to fit the pads. Correct it with the fields for moving and turning.
-- With **Remember my choice for all projects**, the same package gets this shape in other projects too, when you open the 3D view there. The name and the places of the pads must be the same. A project that has a choice of its own keeps it. **Use typical body** forgets the choice.
+- **Use this shape** puts it on the part that you clicked, or on all parts with this footprint when you selected the row, turned and moved to fit the pads. Correct it with the fields for moving and turning.
+- With **Remember my choice for all projects**, the same package gets this shape in other projects too, when you open the 3D view there. The name and the places of the pads must be the same. A project that has a choice of its own keeps it. **Typical body** forgets the choice.
+- **Change** above the buttons says which parts a change is for. **Use for all** gives the shape of one part to the others with its footprint, and **Same as the others** takes it away again. A shape that only some parts have is not remembered for other projects.
 - When the shape is not in its place, **Align to pads** in the 3D view puts it there. The buttons beside it move, turn and lift it in small steps. They work for your own model files too.
 
 The choices are in the file `chosen-shapes.json` beside the fetched models. Your own model files are copied there, up to 50 MB each. If you send a project to somebody, send such a file along.

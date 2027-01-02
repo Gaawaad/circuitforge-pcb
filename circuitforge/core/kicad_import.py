@@ -18,7 +18,7 @@ from .kicad_board import BoardReader, FootprintReader
 from .kicad_library import placement
 from .kicad_sheet import SheetReader
 from .model import FootprintDef
-from .output_settings import ModelRef
+from .output_settings import TYPICAL, ModelRef
 from .project import Project, ProjectError
 from .schematic import Symbol
 from .shapes import set_model
@@ -140,34 +140,54 @@ class _Converter(Converter):
         return found
 
     def _models(self, models: dict[str, list[Node]]) -> None:
-        """Use the 3D models of KiCad where they are on this computer."""
+        """Use the 3D models of KiCad where they are on this computer. Each part can have a model of its own there."""
         roots = list(_model_folders(self.files.folder))
-        for name, nodes in models.items():
-            for node in nodes[:1]:
-                path = _model_file(node.text(), self.files.folder, roots)
-                if node.flag("hide"):
-                    continue
-                if path is None:
-                    if known := _collected_model(node):
-                        self.board.apply(set_model(self.board, name, known))
-                    continue
-                offset, turn, scale = (
-                    [(part.get("xyz") or Node()).number(i, default) for i in range(3)]
-                    for part, default in (
-                        (node.get("offset") or Node(), 0.0),
-                        (node.get("rotate") or Node(), 0.0),
-                        (node.get("scale") or Node(), 1.0),
-                    )
-                )
-                if len(set(scale)) != 1 or not 0 < scale[0] < 1000:
-                    continue
-                ref = ModelRef(
-                    str(path),
-                    (offset[0], offset[1], offset[2]),
-                    (-turn[0], -turn[1], -turn[2]),
-                    scale[0],
-                )
+        known: dict[tuple[str, ModelRef], ModelRef | None] = {}
+
+        def of(nodes: list[Node]) -> ModelRef | None:
+            if not nodes or nodes[0].flag("hide"):
+                return None
+            key = (nodes[0].text(), placement(nodes[0]))
+            if key not in known:
+                known[key] = self._model(nodes[0], roots)
+            return known[key]
+
+        found: dict[str, list[ModelRef | None]] = {}
+        for comp in self.board.components:
+            found.setdefault(comp.footprint.name, []).append(of(models.get(comp.id, [])))
+        # What most parts with a footprint have is for all of them.
+        shared = {name: max(refs, key=refs.count) for name, refs in found.items()}
+        for name, ref in shared.items():
+            if ref:
                 self.board.apply(set_model(self.board, name, ref))
+        for comp in self.board.components:
+            nodes = models.get(comp.id, [])
+            usual, ref = shared[comp.footprint.name], of(nodes)
+            if ref is not None and ref != usual:
+                self.board.apply({comp.id: replace(comp, model=ref)})
+            elif usual and not nodes:
+                self.board.apply({comp.id: replace(comp, model=TYPICAL)})
+
+    def _model(self, node: Node, roots: list[Path]) -> ModelRef | None:
+        path = _model_file(node.text(), self.files.folder, roots)
+        if path is None:
+            return _collected_model(node)
+        offset, turn, scale = (
+            [(part.get("xyz") or Node()).number(i, default) for i in range(3)]
+            for part, default in (
+                (node.get("offset") or Node(), 0.0),
+                (node.get("rotate") or Node(), 0.0),
+                (node.get("scale") or Node(), 1.0),
+            )
+        )
+        if len(set(scale)) != 1 or not 0 < scale[0] < 1000:
+            return None
+        return ModelRef(
+            str(path),
+            (offset[0], offset[1], offset[2]),
+            (-turn[0], -turn[1], -turn[2]),
+            scale[0],
+        )
 
 
 # -- libraries on this computer ---------------------------------------------------------------

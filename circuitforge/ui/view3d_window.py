@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QFormLayout,
     QGridLayout,
@@ -38,7 +40,7 @@ from ..core.model import Component, FootprintDef, Layer, natural_key
 from ..core.output_settings import OUTPUT_ID, ModelRef
 from ..core.part_models import HOST, OWN, ModelError, is_library_path
 from ..core.shape_memory import ShapeMemory, ShapeMemoryError
-from ..core.shapes import Shape3D, ShapeStore, set_model, users
+from ..core.shapes import Shape3D, ShapeStore, change_models, follow_others, own_shapes, users
 from .part_preview import PartPreview
 from .sheet_dialogs import make_table
 from .state import AppState
@@ -49,6 +51,7 @@ from .widgets import ChoiceCombo, CommitEdit, LengthEdit, Shrinkable, plural
 SOFTWARE_SETTING = "view3d/software"
 REMEMBER_SETTING = "view3d/remember"
 FOCUS_SETTING = "view3d/focus"
+TAB_SETTING = "view3d/tab"  # whether the tab is there when the program starts
 #: Own model files larger than this are not copied for other projects.
 KEEP_BYTES = 50_000_000
 CHANGE = "Change 3D model"  # what the history calls it
@@ -57,10 +60,14 @@ TOGETHER = 0.6  # seconds between steps that are undone as one
 AXES = "XYZ"
 
 
+#: From the model of a part now to the one it should have. None is the typical body.
+Change = Callable[[ModelRef | None, Component], ModelRef | None]
+
+
 class View3DWindow(QWidget):
     title = "3D view"
     modelsWanted = Signal(object)  # library models to fetch
-    searchWanted = Signal(object, str)  # a footprint to find a shape for, and what it has now
+    searchWanted = Signal(object, str, str)  # a footprint to find a shape for, what it has now, and for which parts
     hint = "Click a part to select it, drag to turn, right-drag to move, wheel to zoom, double-click to fit"
 
     def __init__(self, state: AppState, colors: Palette, settings: QSettings, parent: QWidget | None = None) -> None:
@@ -74,7 +81,9 @@ class View3DWindow(QWidget):
         self.view = View3D()
         self.view.failed.connect(self._failed)
         self.view.clicked.connect(self._part_clicked)
-        self.shapes: dict[str, Shape3D] = {}
+        self.shapes: dict[str, Shape3D] = {}  # by footprint, for the parts that have no shape of their own
+        self.own: dict[str, Shape3D] = {}  # by part
+        self._search_for: tuple[str, set[str]] = ("", set())  # the parts that the search was opened for
         self.trouble_spots: list[Issue] = []
         self._chosen: set[str] = set()  # parts that were picked one by one; empty when the row counts
         self._sharing = False
@@ -142,19 +151,29 @@ class View3DWindow(QWidget):
         self.clear = QPushButton("Clear selection")
         self.clear.setToolTip("Nothing is highlighted then. Esc and a click beside the parts do the same.")
         self.clear.clicked.connect(self.clear_selection)
+        self.scope = QComboBox()
+        self.scope.setAccessibleName("Parts to change")
+        self.scope.setToolTip("Change all parts with this footprint, or only one of them")
+        self.scope.activated.connect(self._scope_chosen)
+        self.same = QPushButton("Same as the others")
+        self.same.setToolTip("Take away the shape that only this part has")
+        self.same.clicked.connect(self.follow_others)
+        self.spread = QPushButton("Use for all")
+        self.spread.setToolTip("Give this shape, in its place, to all parts with this footprint")
+        self.spread.clicked.connect(self.use_for_all)
         self.note = QLabel(wordWrap=True)
         self.note.setProperty("role", "muted")
         self.find = QPushButton("Search 3D shapes…")
         self.find.setToolTip("Find the 3D shape of this package among the models of KiCad's library")
         self.find.clicked.connect(self.search)
         self.table.cellDoubleClicked.connect(lambda *_a: self.search())
-        self.choose = QPushButton("Choose model file…")
+        self.choose = QPushButton("Model file…")
         self.choose.clicked.connect(self.choose_model)
-        self.typical = QPushButton("Use typical body")
-        self.typical.clicked.connect(lambda: self._store_model(None))
+        self.typical = QPushButton("Typical body")
+        self.typical.clicked.connect(lambda: self._store(lambda _ref, _part: None))
         self.remember = QCheckBox("Remember my choice for all projects")
         self.remember.setToolTip(
-            "The same package gets the same shape in other projects. Use typical body forgets what was remembered."
+            "The same package gets the same shape in other projects. Typical body forgets what was remembered."
         )
         self.remember.setChecked(self.settings.value(REMEMBER_SETTING, True, type=bool))
         self.remember.toggled.connect(lambda on: self.settings.setValue(REMEMBER_SETTING, on))
@@ -163,6 +182,7 @@ class View3DWindow(QWidget):
         row.addWidget(self.choose)
         row.addWidget(self.typical)
         self._align_box()
+        row.addWidget(self.back)  # also for parts without a model that can be moved
         self.get = QPushButton()
         self.get.clicked.connect(self.get_models)
         self.get.setToolTip(f"The models are in KiCad's library on {HOST}. Only the names of the model files are sent.")
@@ -170,6 +190,16 @@ class View3DWindow(QWidget):
         layout.addWidget(self.get)
         for widget in (self.summary, self.table):
             layout.addWidget(widget, 1 if widget is self.table else 0)
+        which = QHBoxLayout()
+        label = QLabel("Change")
+        label.setBuddy(self.scope)
+        which.addWidget(label)
+        which.addWidget(self.scope, 1)
+        layout.addLayout(which)
+        alone = QHBoxLayout()
+        alone.addWidget(self.same)
+        alone.addWidget(self.spread)
+        layout.addLayout(alone)
         first = QHBoxLayout()
         first.addWidget(self.find, 1)
         first.addWidget(self.clear)
@@ -246,7 +276,7 @@ class View3DWindow(QWidget):
         self.back.setToolTip("Take back the last change of a 3D model")
         self.back.clicked.connect(self.undo_change)
         row_ = QHBoxLayout()
-        for button in (self.auto, self.rest, self.back):
+        for button in (self.auto, self.rest):
             row_.addWidget(button)
         numbers.addWidget(QLabel("Scale"), 2, 0)
         self._field(numbers, "scale", "", "Scale", 2, 1)
@@ -323,13 +353,19 @@ class View3DWindow(QWidget):
         self._fill_table()
 
     def _put_parts(self, scene: Scene, shapes: dict[str, Shape3D]) -> None:
-        scene.shapes = {name: s.mesh for name, s in shapes.items()}
-        scene.parts = [
-            (c, c.footprint.name, bool(shapes[c.footprint.name].problem))
-            for c in self.state.board.components
-            if c.footprint.name in shapes
-        ]
         self.shapes = shapes
+        self.own = own_shapes(self.store, self.state.board)
+        scene.shapes = {name: s.mesh for name, s in shapes.items()} | {key: s.mesh for key, s in self.own.items()}
+        scene.parts = [
+            (c, c.id if c.id in self.own else c.footprint.name, bool(self._shape(c).problem))
+            for c in self._shown_parts()
+        ]
+
+    def _shown_parts(self) -> list[Component]:
+        return [c for c in self.state.board.components if c.footprint.name in self.shapes]
+
+    def _shape(self, part: Component) -> Shape3D:
+        return self.own.get(part.id) or self.shapes[part.footprint.name]
 
     def _reshape(self) -> None:
         """Show another model on the same board, which is quicker than everything anew."""
@@ -341,8 +377,11 @@ class View3DWindow(QWidget):
     def _fill_table(self) -> None:
         chosen = self.current()
         names = sorted(self.shapes, key=natural_key)
-        unknown = [n for n in names if self.shapes[n].problem]
-        count = sum(len(users(self.state.board, n)) for n in unknown)
+        parts: dict[str, list[Component]] = {name: [] for name in names}
+        for part in self._shown_parts():
+            parts[part.footprint.name].append(part)
+        unknown = [c for c in self._shown_parts() if self._shape(c).problem]
+        count = len(unknown)
         self.summary.setText(f"{plural(count, 'part')} without a shape" if unknown else "Every part has a shape")
         wanted = self._wanted()
         if self._fetching:
@@ -355,10 +394,18 @@ class View3DWindow(QWidget):
         self.table.setRowCount(len(names))
         for row, name in enumerate(names):
             shape = self.shapes[name]
-            for column, text in enumerate((name, shape.source)):
+            own = [c.ref for c in parts[name] if c.id in self.own]
+            source = f"{shape.source} +{len(own)}" if len(own) < len(parts[name]) else "Each its own"
+            if len(parts[name]) == 1:
+                source = self._shape(parts[name][0]).source
+            problem = next((t for c in parts[name] if (t := self._shape(c).problem)), "")
+            hint = f"Used by {', '.join(c.ref for c in parts[name][:12])}"
+            if own:
+                hint += f". With a shape of their own: {', '.join(own[:12])}"
+            for column, text in enumerate((name, source if own else shape.source)):
                 item = QTableWidgetItem(text)
-                item.setToolTip(shape.problem or f"Used by {', '.join(users(self.state.board, name)[:12])}")
-                if shape.problem:
+                item.setToolTip(problem or hint)
+                if problem:
                     item.setForeground(QColor(self.colors.theme.warning))
                 self.table.setItem(row, column, item)
         row = names.index(chosen) if chosen in names else -1
@@ -446,19 +493,17 @@ class View3DWindow(QWidget):
         return parts[0] if parts and self.current() else None
 
     def _show_selection(self) -> None:
-        name, board = self.current(), self.state.board
+        name = self.current()
         chosen = self._selected_parts()
         self._chosen &= {c.id for c in chosen}
-        # The others with the same footprint get the same model, which the faint colour tells.
-        marks = {c.id: 0.2 for c in board.components if name and c.footprint.name == name}
-        self.view.mark(marks | {c.id: 0.6 for c in chosen})
+        self.view.mark({c.id: 0.6 for c in chosen})
         self.view.focus_on({c.id for c in chosen} if self.focus.isChecked() else set())
         part = self.shown_part()
         if part is None or name not in self.shapes:
             self.preview.hide()
             return
         who = part.ref if len(chosen) == 1 else f"{plural(len(chosen), 'part')}, such as {part.ref}"
-        shape = self.shapes[name]
+        shape = self._shape(part)
         self.preview.show_part(part, f"{who} · {name}", shape.mesh, bool(shape.problem), self.view)
 
     def _focus_changed(self, on: bool) -> None:
@@ -499,24 +544,26 @@ class View3DWindow(QWidget):
 
     def _show_model(self) -> None:
         self._show_selection()
-        name = self.current()
-        ref = self._ref(name)
-        chosen = bool(name) and self.state.board.output.model(name or "") is not None
-        self.choose.setEnabled(name is not None)
-        self.find.setEnabled(name is not None)
+        self._show_scope()
+        name, part = self.current(), self.shown_part()
+        shape = self._shape(part) if part and name in self.shapes else None
+        ref = part.shape_ref(self.state.board.output) if part else None
+        self.choose.setEnabled(part is not None)
+        self.find.setEnabled(part is not None)
         self.clear.setEnabled(bool(self._selected_parts()))
         self.back.setEnabled(self.state.doc.undo_label == CHANGE)
-        footprint = self._footprint(name)
-        known = bool(self.memory and footprint and self.memory.find(footprint))
-        self.typical.setEnabled(chosen or known)
+        known = bool(self.memory and part and self._all_chosen() and self.memory.find(part.footprint))
+        chosen = bool(name) and self.state.board.output.model(name or "") is not None
+        own = any(c.model is not None for c in self._selected_parts())
+        self.typical.setEnabled(part is not None and (known or own or (chosen if self._all_chosen() else bool(ref))))
         self.form_box.setEnabled(ref is not None)
         for key, edit in self.fields.items():
             edit.show_text(f"{self._value(ref, key):g}" if ref else "")
-        if name is None or name not in self.shapes:
+        if shape is None:
             self.note.setText("Click a part on the board or in the list to see and change its shape.")
-        elif self.shapes[name].problem:
-            self.note.setText(self.shapes[name].problem)
-        elif self.shapes[name].wanted:
+        elif shape.problem:
+            self.note.setText(shape.problem)
+        elif shape.wanted:
             self.note.setText("The box has the size of the part. Its 3D model is not on this computer yet.")
         elif ref and is_library_path(ref.path):
             self.note.setText(f"Model of the parts library: {self.store.locate(ref.path).name}")
@@ -526,6 +573,62 @@ class View3DWindow(QWidget):
             self.note.setText(
                 "A typical body of this kind of package. The real part may be larger or smaller. To align a shape, search for one or choose a file."
             )
+
+    # -- one part, or all with the same footprint -------------------------
+
+    def _alike(self) -> list[Component]:
+        """All parts with the footprint of the chosen row."""
+        name = self.current()
+        return [c for c in self.state.board.components if name and c.footprint.name == name]
+
+    def _all_chosen(self) -> bool:
+        return len(self._selected_parts()) == len(self._alike())
+
+    def _who(self) -> str:
+        """The parts that a change is for, in words."""
+        parts = self._selected_parts()
+        if len(parts) == 1:
+            return parts[0].ref or "one part"
+        return f"all {len(parts)} parts" if self._all_chosen() else f"the {len(parts)} selected parts"
+
+    def _show_scope(self) -> None:
+        alike = sorted(self._alike(), key=lambda c: natural_key(c.ref))
+        chosen = {c.id for c in self._selected_parts()} if alike else set()
+        self.scope.clear()
+        if len(alike) > 1:
+            self.scope.addItem(f"All {len(alike)} parts with this footprint", "")
+            if 1 < len(chosen) < len(alike):
+                self.scope.addItem(f"The {len(chosen)} selected parts", "some")
+        for part in alike:
+            self.scope.addItem(f"{part.ref or 'Part'}{', own shape' if part.id in self.own else ''}", part.id)
+        key = next(iter(chosen)) if len(chosen) == 1 else "" if len(chosen) == len(alike) else "some"
+        self.scope.setCurrentIndex(self.scope.findData(key) if alike else -1)
+        self.scope.setEnabled(len(alike) > 1)
+        own = any(c.id in self.own for c in alike if c.id in chosen)
+        self.same.setVisible(own and len(alike) > 1)
+        self.spread.setVisible(own and len(chosen) == 1 and len(alike) > 1)
+
+    def _scope_chosen(self, index: int) -> None:
+        key = self.scope.itemData(index)
+        if key == "":
+            self._row_chosen()
+        elif key != "some":
+            self._select_parts({key})
+            self._share()
+
+    def follow_others(self) -> None:
+        ids = {c.id for c in self._selected_parts()}
+        if self.state.run(CHANGE, lambda: follow_others(self.state.board, ids)):
+            self._reshape()
+
+    def use_for_all(self) -> None:
+        part = self.shown_part()
+        if part is None:
+            return
+        ref = part.shape_ref(self.state.board.output)
+        self._row_chosen()
+        self._put(lambda _ref, _part: ref)
+        self._reshape()
 
     @staticmethod
     def _value(ref: ModelRef, key: str) -> float:
@@ -541,7 +644,7 @@ class View3DWindow(QWidget):
     # -- models -----------------------------------------------------------
 
     def _wanted(self) -> list[str]:
-        return sorted({s.wanted for s in self.shapes.values() if s.wanted})
+        return sorted({s.wanted for c in self._shown_parts() if (s := self._shape(c)).wanted})
 
     def get_models(self) -> None:
         """Fetch the library models that are not on this computer yet."""
@@ -558,46 +661,56 @@ class View3DWindow(QWidget):
             self.state.message.emit(problem, True)
         self._changed()
 
-    def _ref(self, name: str | None) -> ModelRef | None:
-        """The model of a footprint: the one chosen for this board, else the one of its library."""
-        footprint = self._footprint(name)
-        if name is None:
-            return None
-        return self.state.board.output.model(name) or (footprint.model if footprint else None)
-
     def _footprint(self, name: str | None) -> FootprintDef | None:
         return next((c.footprint for c in self.state.board.components if c.footprint.name == name), None)
 
     def search(self) -> None:
-        name = self.current()
-        if (footprint := self._footprint(name)) and name in self.shapes:
-            self.searchWanted.emit(footprint, self.shapes[name].source)
+        part = self.shown_part()
+        if part and part.footprint.name in self.shapes:
+            self._search_for = (part.footprint.name, set() if self._all_chosen() else set(self._chosen))
+            who = self._who() if len(self._alike()) > 1 else ""
+            self.searchWanted.emit(part.footprint, self._shape(part).source, who)
 
     def use_library_shape(self, name: str, ref: ModelRef) -> None:
         """Take the shape that was found in the collection, and fetch its file unless it is here."""
         if self._footprint(name) is None:
             self.state.message.emit(f"The board has no part with the footprint {name} any more", True)
             return
-        if not self._put(name, ref):
+        # The selection may have changed while the window for the search was open.
+        ids = self._search_for[1] if self._search_for[0] == name else set()
+        ids &= set(users(self.state.board, name, lambda c: c.id))
+        if self._search_for[0] == name and self._search_for[1] and not ids:
+            self.state.message.emit("The part that the shape was for is not on the board any more", True)
+            return
+        asked = self._search_for[0] == name
+        self._search_for = ("", set())
+        if asked or self.current() != name:
+            self._select_parts(ids or set(users(self.state.board, name, lambda c: c.id)))
+        if not self._put(lambda _ref, _part: ref):
             return
         self.refresh()
-        rows = [r for r in range(self.table.rowCount()) if self.table.item(r, 0).text() == name]
-        self._select(rows[0])
+        self._share()
         if part_models.missing(ref.path):
             self._fetching.add(ref.path)
             self._fill_table()
             self.modelsWanted.emit([ref.path])
-        count = plural(len(users(self.state.board, name)), "part")
-        self.state.message.emit(f"{count} with the footprint {name} got the shape {Path(ref.path).stem}", False)
+        who = self._who()
+        self.state.message.emit(f"{who[0].upper()}{who[1:]} got the shape {Path(ref.path).stem}", False)
 
-    def _put(self, name: str, ref: ModelRef | None, merge_key: str | None = None) -> bool:
-        """Give a footprint its model, or take it away, and remember that for other projects."""
-        self._asked.add(name)
-        # What was remembered can be forgotten on a board that does not use it.
-        changed = ref != self.state.board.output.model(name)
-        if changed and not self.state.run(CHANGE, lambda: set_model(self.state.board, name, ref), merge_key):
+    def _put(self, change: Change, merge_key: str | None = None) -> bool:
+        """Change the models of the selected parts. What all with a footprint have is remembered for other projects."""
+        name, parts = self.current(), self._selected_parts()
+        if name is None or not parts:
             return False
-        self._keep(name, ref)
+        self._asked.add(name)
+        everyone, before = self._all_chosen(), self.state.board.output.model(name)
+        changes = change_models(self.state.board, parts, change)
+        if changes and not self.state.run(CHANGE, lambda: changes, merge_key):
+            return False
+        after = self.state.board.output.model(name)
+        # What was remembered can be forgotten on a board that does not use it.
+        if after != before or (everyone and not any(c.model for c in self._selected_parts())):
+            self._keep(name, after)
         return True
 
     def _keep(self, name: str, ref: ModelRef | None) -> None:
@@ -654,32 +767,30 @@ class View3DWindow(QWidget):
             self.use_file(Path(name))
 
     def use_file(self, path: Path) -> None:
-        name = self.current()
-        old = self._ref(name)
-        base = old or ModelRef("")
-        self._store_model(replace(base, path=self.store.stored_path(path)))
+        stored = self.store.stored_path(path)
+        self._store(lambda ref, _part: replace(ref or ModelRef(""), path=stored))
 
-    def _store_model(self, ref: ModelRef | None) -> None:
-        name = self.current()
-        if name is None:
+    def _store(self, change: Change) -> None:
+        """Change models after measuring what they become."""
+        if self.current() is None:
             return
-        if ref:
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            try:
-                ref = self.store.measured(ref)
-            except MeshError as exc:
-                self.note.setText(str(exc))
-                self.state.message.emit(str(exc), True)
-                return
-            finally:
-                QApplication.restoreOverrideCursor()
-        self._put(name, ref)
+        output = self.state.board.output
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            new = {c.id: change(c.shape_ref(output), c) for c in self._selected_parts()}
+            measured = {key: self.store.measured(ref) if ref else None for key, ref in new.items()}
+        except MeshError as exc:
+            self.note.setText(str(exc))
+            self.state.message.emit(str(exc), True)
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._put(lambda _ref, part: measured[part.id])
         self._reshape()
 
     def _edit(self, key: str, text: str) -> None:
-        name = self.current()
-        ref = self._ref(name)
-        if ref is None:
+        part = self.shown_part()
+        if part is None or part.shape_ref(self.state.board.output) is None:
             return
         try:
             value = float(text.replace(",", ".").rstrip("° m"))
@@ -689,12 +800,15 @@ class View3DWindow(QWidget):
             self.state.message.emit(f"“{text}” is not a usable number", True)
             self._show_model()
             return
-        if key == "scale":
-            self._store_model(replace(ref, scale=value))
-            return
-        values = list(getattr(ref, key[:-1]))
-        values[int(key[-1])] = value
-        self._store_model(replace(ref, **{key[:-1]: tuple(values)}))
+
+        def change(ref: ModelRef | None, _part: Component) -> ModelRef | None:
+            if ref is None or key == "scale":
+                return ref and replace(ref, scale=value)
+            values = list(getattr(ref, key[:-1]))
+            values[int(key[-1])] = value
+            return replace(ref, **{key[:-1]: tuple(values)})
+
+        self._store(change)
 
     # -- aligning ---------------------------------------------------------
 
@@ -707,53 +821,64 @@ class View3DWindow(QWidget):
 
     def nudge(self, what: str) -> None:
         """A small step: in the picture for the arrows, and straight up or down for the height."""
-        name, part = self.current(), self.shown_part()
-        ref = self._ref(name)
-        if name is None or part is None or ref is None:
+        if self.shown_part() is None:
             return
-        if what in ("turn_left", "turn_right", "tip"):
-            axis, degrees = (0, 90.0) if what == "tip" else (2, 90.0 if what == "turn_left" else -90.0)
-            if part.side is Layer.BOTTOM and axis == 2 and self.view.pitch > 0:
-                degrees = -degrees  # seen through the board
-            elif part.side is Layer.TOP and axis == 2 and self.view.pitch < 0:
-                degrees = -degrees
-            before = self._measured(ref)
-            after = self._measured(replace(ref, rotation=turned(ref.rotation, axis, degrees)))
-            if before and after:
-                self._place(name, kept_in_place(after, before))
-            return
-        right, up = self.view.directions(part)
-        ways = {"right": (right, 1), "left": (right, -1), "away": (up, 1), "near": (up, -1)}
-        way, sign = ways.get(what, ((0.0, 0.0, 1.0), 1 if what == "higher" else -1))
-        step = sign * self.step.value
-        now = time.monotonic()
-        if self._stepped[0] != f"{name} {what}" or now - self._stepped[1] > TOGETHER:
-            self._steps += 1
-        self._stepped = (f"{name} {what}", now)
-        self._place(name, pushed(ref, (way[0] * step, way[1] * step, way[2] * step)), f"nudge {self._steps}")
 
-    def _place(self, name: str, ref: ModelRef, merge_key: str | None = None) -> None:
-        if self._put(name, ref, merge_key):
+        def turn(ref: ModelRef | None, part: Component) -> ModelRef | None:
+            axis, degrees = (0, 90.0) if what == "tip" else (2, 90.0 if what == "turn_left" else -90.0)
+            if axis == 2 and (part.side is Layer.BOTTOM) == (self.view.pitch > 0):
+                degrees = -degrees  # seen through the board
+            before = ref and self._measured(ref)
+            after = ref and self._measured(replace(ref, rotation=turned(ref.rotation, axis, degrees)))
+            return kept_in_place(after, before) if before and after else ref
+
+        def push(ref: ModelRef | None, part: Component) -> ModelRef | None:
+            right, up = self.view.directions(part)
+            ways = {"right": (right, 1), "left": (right, -1), "away": (up, 1), "near": (up, -1)}
+            way, sign = ways.get(what, ((0.0, 0.0, 1.0), 1 if what == "higher" else -1))
+            step = sign * self.step.value
+            return ref and pushed(ref, (way[0] * step, way[1] * step, way[2] * step))
+
+        if what in ("turn_left", "turn_right", "tip"):
+            self._place(turn)
+            return
+        now = time.monotonic()
+        this = f"{sorted(c.id for c in self._selected_parts())} {what}"
+        if self._stepped[0] != this or now - self._stepped[1] > TOGETHER:
+            self._steps += 1
+        self._stepped = (this, now)
+        self._place(push, f"nudge {self._steps}")
+
+    def _place(self, change: Change, merge_key: str | None = None) -> None:
+        if self._put(change, merge_key):
             self._reshape()
 
     def align(self) -> None:
-        name, ref = self.current(), self._ref(self.current())
-        footprint = self._footprint(name)
-        if name is None or footprint is None or ref is None:
+        part = self.shown_part()
+        if part is None:
             return
+
+        def change(ref: ModelRef | None, part: Component) -> ModelRef | None:
+            if ref is None:
+                return None
+            known = is_library_path(ref.path) and ref.extent
+            return aligned(part.footprint, ref if known else self._measured(ref) or ref)
+
+        before = self.state.board.revision
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            new = aligned(footprint, ref if is_library_path(ref.path) and ref.extent else self._measured(ref) or ref)
+            self._place(change)
         finally:
             QApplication.restoreOverrideCursor()
-        if new == ref:
+        if self.state.board.revision == before:
             self.state.message.emit("The model is where its pads say it belongs already", False)
-        self._place(name, new)
 
     def rest_on_board(self) -> None:
-        name, ref = self.current(), self._ref(self.current())
-        if name and ref and (found := self._measured(ref)):
-            self._place(name, on_the_board(found))
+        def change(ref: ModelRef | None, _part: Component) -> ModelRef | None:
+            found = ref and self._measured(ref)
+            return on_the_board(found) if found else ref
+
+        self._place(change)
 
     def undo_change(self) -> None:
         if self.state.doc.undo_label != CHANGE:

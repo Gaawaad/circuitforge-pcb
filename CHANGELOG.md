@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.19.0
+
+Every part in the 3D view can be edited by itself.
+
+- **One part or all of them.** When several parts have the same footprint, a click on one in the 3D view changes only that one: its shape, its place and its angle. **Change** in the panel shows which part it is, and has all parts with this footprint to choose from, each by itself or all together. A click on a row of the list selects them all, as before
+- **Use for all** gives the shape of one part to the others with its footprint. **Same as the others** takes its own shape away again
+- **Saved and exported.** The project keeps these shapes, a copy of a part takes its shape along, and the checks for touching and too tall parts use it. KiCad projects keep them in both directions
+- **The 3D view is there from the start**, as a tab beside the schematic and the PCB. If you close the tab, it stays closed the next time too, until you open it with Ctrl+3
+
+Only shapes that all parts with a footprint share are remembered for other projects. CircuitForge 3.18 and older open such a project, but show the shared shape for every part.
+
 ## 3.18.0
 
 Circuits that the program reads are made of library parts, which are easy to edit.

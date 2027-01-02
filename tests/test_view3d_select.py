@@ -72,7 +72,7 @@ def test_a_click_selects_the_row_and_the_row_selects_the_parts(ui):  # noqa: F81
     one, other = twins(ui)[:2]
     click(window, spot(window, one))
     assert window.current() == one.footprint.name and window.shown_part() is not None
-    assert window.shown_part().id == one.id and window.view.marked[one.id] > window.view.marked[other.id] > 0
+    assert window.shown_part().id == one.id and window.view.marked.keys() == {one.id}
     assert not window.preview.isHidden() and window.preview.view.scene.parts[0][0].footprint == one.footprint
     assert one.ref in window.preview.title.toolTip()
     window.refresh()

@@ -249,7 +249,7 @@ class BoardReader:
         self.footprints = FootprintReader(target.library)
         #: board part -> path of its symbol in the schematic
         self.paths: dict[str, str] = {}
-        #: board part -> what its footprint says about 3D models
+        #: id of a board part -> what it says about 3D models
         self.models: dict[str, list[Node]] = {}
         self.nets: dict[str, Net] = {}
         self.numbered = {n.text(0): n.text(1) for n in root.all("net") if len(n.values) > 1}
@@ -359,7 +359,7 @@ class BoardReader:
         )
         if path := node.value("path"):
             self.paths[part.id] = path
-        self.models.setdefault(footprint.name, list(node.all("model")))
+        self.models[part.id] = list(node.all("model"))
         return [part]
 
     @staticmethod

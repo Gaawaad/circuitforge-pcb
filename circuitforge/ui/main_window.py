@@ -59,7 +59,7 @@ from .sheet_workspace import SheetWorkspace
 from .sim_panel import SimPanel
 from .state import AppState
 from .theme import Palette, apply_style, icon
-from .view3d_window import View3DWindow
+from .view3d_window import TAB_SETTING, View3DWindow
 from .widgets import Shrinkable, plural
 from .workspace import Workspace
 
@@ -126,6 +126,10 @@ class MainWindow(QMainWindow):
             index = self.tabs.addTab(workspace.area, workspace.title)
             for side in (QTabBar.ButtonPosition.LeftSide, QTabBar.ButtonPosition.RightSide):
                 self.tabs.tabBar().setTabButton(index, side, None)  # these two stay
+        # The 3D view itself is made when it is first looked at, so that the program starts as quickly as before.
+        self._view3d_tab = QWidget()
+        if settings.value(TAB_SETTING, True, type=bool):
+            self.tabs.addTab(self._view3d_tab, View3DWindow.title)
         self.tabs.setCurrentWidget(self.pcb.area)
         self.setCentralWidget(self.tabs)
 
@@ -231,7 +235,9 @@ class MainWindow(QMainWindow):
             if workspace.area is widget:
                 self.show_workspace(key)
                 return
-        if isinstance(widget, View3DWindow | FabPage):
+        if widget is self._view3d_tab:
+            self.show_3d()
+        elif isinstance(widget, View3DWindow | FabPage):
             self.show_page(widget)
 
     def show_page(self, page: Page) -> None:
@@ -255,6 +261,8 @@ class MainWindow(QMainWindow):
             last = self.tabs.count()
             self.tabs.insertTab(last if isinstance(page, FabPage) else len(self.workspaces), page, page.title)
         self.tabs.setCurrentWidget(page)
+        if page is self._view3d and (empty := self.tabs.indexOf(self._view3d_tab)) >= 0:
+            self.tabs.removeTab(empty)  # the real one took its place
         self._refresh()
         self.counts.clear()
         self._show_position(None, None)
@@ -277,6 +285,8 @@ class MainWindow(QMainWindow):
         if page is self.page:
             self.show_workspace(self.active.key)
         self.tabs.removeTab(self.tabs.indexOf(page))
+        if page is not self._fab:
+            self.settings.setValue(TAB_SETTING, False)  # closed is closed, also at the next start
 
     def _carry_selection(self, new: Workspace) -> None:
         pairs = [(c.symbol, c.id) for c in self.state.board.components if c.symbol]
@@ -329,12 +339,12 @@ class MainWindow(QMainWindow):
     def find_parts(self, text: str | None = None, footprints: bool = False) -> None:
         self.finder.open_with(text, footprints)
 
-    def find_shape(self, footprint: FootprintDef, now: str) -> None:
+    def find_shape(self, footprint: FootprintDef, now: str, who: str = "") -> None:
         """Look for the 3D shape of a footprint on the board."""
         if self._shape_finder is None:
             self._shape_finder = ShapeFinder(self)
             self._shape_finder.chosen.connect(lambda *a: self._view3d and self._view3d.use_library_shape(*a))
-        self._shape_finder.open_for(footprint, now)
+        self._shape_finder.open_for(footprint, now, who)
 
     def _model_arrived(self, path: str, mesh: object, problem: str) -> None:
         if self._view3d is not None:
@@ -1058,6 +1068,7 @@ class MainWindow(QMainWindow):
             self._view3d = View3DWindow(self.state, self.colors, self.settings)
             self._view3d.modelsWanted.connect(self.model_fetcher.want)
             self._view3d.searchWanted.connect(self.find_shape)
+        self.settings.setValue(TAB_SETTING, True)
         self.show_page(self._view3d)
 
     def show_fab(self) -> FabPage:

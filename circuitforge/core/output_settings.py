@@ -60,6 +60,10 @@ class ModelRef:
     extent: tuple[float, float, float, float, float, float] | None = None
 
 
+#: Given to a single part that shows the typical body although its footprint has a model.
+TYPICAL = ModelRef("")
+
+
 @dataclass(frozen=True, slots=True)
 class OutputSettings:
     export: ExportSettings = ExportSettings()

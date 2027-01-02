@@ -573,6 +573,18 @@ Acceptance: a BCD circuit from Proteus opens with library parts only and the sam
 | The assistant exchanges the parts of an open circuit | Done | `test_the_assistant_can_exchange_parts`, `test_rebuilding_with_the_library_needs_no_service` |
 | Downloading parts from websites without the browser | Open | |
 
+## Version 3.19: each part by itself in 3D
+
+Acceptance: on a board with several equal parts, a user gives one of them another shape, moves it, saves, and finds it again, while the others stay as they were.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| A change goes to one part, some, or all with a footprint | Done | `test_changes_go_to_the_footprint_or_to_the_part`, `test_one_of_several_is_edited_in_the_view` |
+| The search keeps the part it was opened for | Done | `test_the_search_is_for_the_part_it_was_opened_for` |
+| Saved with the project, and gone when the footprint changes | Done | `test_own_models_are_saved_and_leave_with_the_footprint` |
+| Kept in KiCad projects | Done | `test_kicad_keeps_them` |
+| The tab is there from the start | Done | `test_the_3d_tab_is_there_from_the_start` |
+
 ## Later versions
 
 | Version | Scope |
@@ -607,6 +619,9 @@ Acceptance: a BCD circuit from Proteus opens with library parts only and the sam
 | 3.17 | Done: problems sorted by priority, and forced repairs |
 | 3.18 | Done: circuits that are read use library parts, and missing parts are recommended |
 | 3.x (idea) | Limits and cost of JLCPCB, OSH Park and AISLER in the recommendations; real prices need up-to-date figures from each maker |
+| 3.19 | Done: each part can have a 3D shape of its own, and the 3D tab is open from the start |
+| 3.20 | In work: a realistic 3D view with materials, light, detailed models, board colours, smooth turning and axes |
+| 3.x (chosen by the user as next for the 3D view) | Solder joints; layers that can be hidden, pulled apart or cut through; high-quality pictures and a video of the turning board; export of the board with its parts as a STEP file; a right-click menu with all views, turning and flipping |
 | 3.x | Design variants, board panels, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |
 

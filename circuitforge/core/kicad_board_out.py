@@ -378,7 +378,9 @@ class BoardWriter:
     def run(self) -> BoardFile:
         board, move = self.board, self.move
         for name, fp in {c.footprint.name: c.footprint for c in board.components}.items():
-            self.result.footprints[self.names[name]] = library_footprint(fp, self.names[name], self._model(fp))
+            self.result.footprints[self.names[name]] = library_footprint(
+                fp, self.names[name], self._model(board.output.model(name) or fp.model)
+            )
         items: list[Expr] = [self._part(c) for c in board.components]
         items += self._edges()
         for text in board.texts:
@@ -482,8 +484,7 @@ class BoardWriter:
 
     # -- what is on it ------------------------------------------------------------------------
 
-    def _model(self, fp: FootprintDef) -> tuple[str, ModelRef] | None:
-        ref = self.board.output.model(fp.name) or fp.model
+    def _model(self, ref: ModelRef | None) -> tuple[str, ModelRef] | None:
         path = self.model_path(ref) if ref else ""
         return (path, ref) if ref and path else None
 
@@ -492,7 +493,7 @@ class BoardWriter:
         bottom = side is Layer.BOTTOM
         turn = normalize_angle(comp.rotation + 180 if bottom else comp.rotation)
         nets = dict(comp.pad_nets)
-        drawings, pads, models = _footprint(fp, turn, side, self._model(fp))
+        drawings, pads, models = _footprint(fp, turn, side, self._model(comp.shape_ref(board.output)))
         for pad, made in zip(fp.pads, pads, strict=True):
             if pad.kind is not PadKind.HOLE and (key := nets.get(pad.number)):
                 made.append(["net", str(self.codes[key]), Text(self.result.nets[key])])

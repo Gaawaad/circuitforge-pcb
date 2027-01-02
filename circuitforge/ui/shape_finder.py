@@ -234,9 +234,12 @@ class ShapeFinder(QDialog):
 
     # -- searching ------------------------------------------------------------------------
 
-    def open_for(self, footprint: FootprintDef, now: str) -> None:
+    def open_for(self, footprint: FootprintDef, now: str, who: str = "") -> None:
         self.footprint = footprint
-        self.context.setText(f"3D shapes for <b>{footprint.name}</b>. Now: {now[:1].lower()}{now[1:]}.")
+        whom = f" for {who}" if who else ""
+        self.context.setText(
+            f"3D shapes{whom} with the footprint <b>{footprint.name}</b>. Now: {now[:1].lower()}{now[1:]}."
+        )
         self.always.setChecked(self.fetching)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         text, problem = "", ""
