@@ -1,5 +1,92 @@
 # Changelog
 
+## 3.16.0
+
+Traces that you draw go around obstacles.
+
+- **Click a pad, move to the other pad, click.** The trace finds its way around pads, traces, vias, holes, cut-outs and the board edge while you move the mouse. It keeps exactly the distance that your design rules ask for and turns the way **Corners** says
+- Over copper of another net, the trace stops beside it instead of running across
+- **V** puts the via at the closest place where it fits
+- When there is no way on the layer, the trace is red and says so. Change the layer with **V**, or click a corner somewhere else
+- **Shift+X** or the new button beside **Corners** turns this off. Traces then run where you point, with a warning as before
+
+Other traces stay where they are; they are not pushed aside. Differential pairs do not go around obstacles yet.
+
+## 3.14.0
+
+Noise, fast signals and parts on both sides in the recommendations.
+
+- **Noise.** Switching supplies, their coils, motor drivers, motors and relays keep 10 mm away from sensitive parts such as crystals, microphones and amplifiers, where the board has room for it. Two parts that share a signal stay together
+- **Fast signals.** USB, Ethernet, memory and clock lines get short ways, and their traces are drawn before all others. The reasons say how much shorter they are than now, and which one is the longest
+- **Parts on both sides.** One more suggestion puts small surface-mount parts on the bottom and looks for the smallest board that works. It says how much smaller the board gets, and recommends it only when that is at least 20% (3% when your goal is the smallest board), because assembling both sides costs more
+- **Correct the guesses** on the new **Signals** tab: which parts make noise, which are sensitive, and which nets are fast
+- The goal **Best signals** counts noise and fast signals most
+
+Distances and lengths are rules of thumb, not a simulation. Connectors, lights, hot and noisy parts and everything you lock stay on the top. Results that 3.13 kept can still be opened.
+
+## 3.13.1
+
+- **Zoom to selected** in the 3D view works in the Windows download. In 3.13.0 it stopped with an error there, as in 3.12.1
+
+## 3.13.0
+
+Recommendations for the whole board: placement, size, shape and copper layers.
+
+- **Results are kept.** Open **Recommend placements** again and everything is still there, also after you restart the program. Nothing is worked out anew until you press **Suggest again**
+- **It works in the background.** Close the window and go on with your board. The bar at the bottom shows the progress and says when the results are ready
+- **Sizes and shapes.** Next to placements on your present board, it suggests a smaller or larger one of the same shape, and rectangular, square, long and round boards, or your board with empty corners cut away. It names the best, and also the best one if your board has to stay as it is
+- **Copper layers.** It tries 2, 4 and, when they help, 6 layers, recommends a number, and shows which groups of nets belong on each layer: ground, supplies, fast signals, sensitive inputs and the rest. You can choose the number yourself, and every suggestion follows it
+- **Your goal.** Choose the smallest board, the lowest cost, the easiest to solder or the best signals
+- **Heat and strong currents.** Hot parts keep away from parts that heat can harm, and surface-mount ones get a copper area. Type the current of a net, and its traces get the width it needs
+- **Keep what must stay.** Lock connectors, holes or any other part, or the size of the board. Everything else is arranged around them
+
+Heat is estimated with simple rules, not simulated, so check the datasheets of hot parts. A simple board takes about a minute, a dense one up to ten. When a finished board is too dense to be routed again by the program, it says so and advises you to keep it.
+
+## 3.12.2
+
+- **Zoom to selected** works in the Windows download too. In 3.12.1 it stopped with an error there
+
+## 3.12.1
+
+Select parts in the 3D view and bring their models into place.
+
+- **Click a part in the 3D view** and its package is highlighted in the list. Select a package in the list and its parts are highlighted on the board. Parts that are hidden behind something shine through
+- **The same selection everywhere.** What you select in 3D is also selected in the PCB and the schematic, and the other way round
+- **Clear selection** takes the highlight away. So does the **Esc** key, or a click beside the board
+- **A small picture at the bottom right** shows only the selected part on its pads. It turns together with the board
+- **Move a model with buttons.** Arrows move it in the direction you see, by the step you choose. Others turn it, lift it, lower it or tip it over. **Undo** takes back the last change
+- **Align to pads** puts a model back in the best place in one press. **On the board** lets it touch the board
+- **Zoom to selected** is a checkbox that brings the selected part close and makes the others see-through
+- **A warning when parts touch** or are too tall for the height you allow. It names the parts and marks them red on the board, and a click on a line shows the place
+
+The check for touching parts compares the boxes around the models, so parts with a round or slanted shape can be reported although a little air is left between them.
+
+## 3.12.0
+
+Find, compare and remember the 3D shapes of packages.
+
+- **Packages from other programs have their shape again.** Parts such as `C_0402 (KiCad)` or `D_SOD-123 (KiCad)` said "No shape" in the 3D view, because an import had changed their names. Projects you already have show them without any change. Small parts that another program draws upright get a body that lies on their pads
+- **Search 3D shapes** in the 3D view looks for the selected package among more than 7,000 models of KiCad's library. It starts with the name of the package. With an empty line it lists everything for the same pads, which helps when the name is unknown
+- **The shape goes where it belongs.** The program turns and moves it so that its pads lie on yours
+- **Compare up to four shapes** beside each other, on the pads of your own footprint, with their sizes and how well the pads match. The best match comes first
+- **Your choice is remembered.** The same package gets the same shape in your other projects when you open the 3D view there. This works for model files of your own too, and for how you moved or turned them. **Use typical body** forgets a choice, and a checkbox turns remembering off
+
+A package in the list of the 3D view also stays selected now while the Ctrl key is held.
+
+Models are still only fetched from gitlab.com when you ask for it or have allowed it.
+
+## 3.11.0
+
+Export to KiCad, and a clearer view of one layer at a time.
+
+- **File > Export to KiCad** writes the schematic and the PCB as a KiCad project, which KiCad 7 and newer open. Sheets, connections, symbols, footprints, traces, vias, filled copper areas, inner layers, cut-outs, texts, 3D models, net classes and limits come along
+- **Nothing is written over.** The project goes into a new folder, and your CircuitForge project stays as it is. A report says what is different in KiCad
+- **Names fit together.** Board and schematic belong to each other in KiCad too, and its check for differences between the two finds none
+- All 16 examples were read with KiCad 7, 9 and 10 and have the same connections there. The rule checks of KiCad 9 and 10 find no errors in them
+- **Dim the other layers** with the new button beside the layer, with **Ctrl+H**, or in the Layers panel. Only the layer you work on stays clear, and the others are faint behind it
+
+KiCad's lettering looks a little different on the silkscreen. Groups of equal length, accepted violations and settings of the simulation have no place in KiCad's files or are left out.
+
 ## 3.10.0
 
 Schematics with several sheets, so that a large design can be read one part at a time.

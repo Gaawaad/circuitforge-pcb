@@ -11,6 +11,7 @@ from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal, SignalInst
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QColorDialog,
     QFormLayout,
     QHBoxLayout,
@@ -473,12 +474,15 @@ class LayersPanel(QWidget):
         self._labels: dict[str, str] = {}
         change = QPushButton("Copper layers…", toolTip="How many copper layers the board has, and their names")
         change.clicked.connect(lambda: self.layersRequested.emit())
+        self.focus = QCheckBox("Dim the other layers", toolTip="Only the layer you work on is clear (Ctrl+H)")
+        self.focus.toggled.connect(state.set_focus_layer)
         note = QLabel(
             "Tick to show. Click a copper layer to work on it. Double-click to change a colour.", wordWrap=True
         )
         note.setProperty("role", "muted")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
+        layout.addWidget(self.focus)
         layout.addWidget(self.tree, 1)
         layout.addWidget(note)
         layout.addWidget(change)
@@ -512,6 +516,8 @@ class LayersPanel(QWidget):
             self.items[key] = item
 
     def sync(self) -> None:
+        with QSignalBlocker(self.focus):
+            self.focus.setChecked(self.state.focus_layer)
         with QSignalBlocker(self.tree):
             if self._labels != self._wanted():
                 self._fill()

@@ -19,11 +19,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from .geometry import Point
 from .meshes import placed_extent
 from .model import FootprintDef
 from .output_settings import ModelRef
 from .part_models import KICAD
-from .project import _footprint_in, _symbol_in
+from .project import _footprint_in, _model_in, _symbol_in
 from .schematic import SymbolDef
 
 FILE = Path(__file__).resolve().parents[1] / "resources" / "parts" / "kicad.zip"
@@ -92,6 +93,15 @@ def _plain(text: str) -> str:
     return re.sub(r"[-_/. ]", "", text.casefold())
 
 
+def pad_places(pads: Iterable[tuple[str, int, int]]) -> dict[str, Point]:
+    """Where each pad number is. Several pads with one number count as their middle."""
+    places: dict[str, list[Point]] = {}
+    for number, x, y in pads:
+        if number:
+            places.setdefault(number, []).append((x, y))
+    return {n: (sum(x for x, _ in at) // len(at), sum(y for _, y in at) // len(at)) for n, at in places.items()}
+
+
 class Collection:
     def __init__(self, path: Path = FILE) -> None:
         self.path = path
@@ -101,6 +111,7 @@ class Collection:
         self._models: dict[str, tuple[int, str, Any]] = {}
         self._texts: dict[int, tuple[str, str, str]] = {}
         self._by_name: dict[str, int] = {}
+        self._shaped: dict[int, tuple[ModelRef, dict[str, Point]]] | None = None
         self._lock = threading.RLock()
         self._ready = False
         self._chunks: OrderedDict[str, list[Any]] = OrderedDict()
@@ -214,6 +225,20 @@ class Collection:
         self.load()
         index = self._by_name.get(name)
         return None if index is None else self.footprint(self.footprints[index])
+
+    def shaped(self) -> dict[int, tuple[ModelRef, dict[str, Point]]]:
+        """Every footprint with a 3D model: the model, and the place of each pad. Takes a second, once."""
+        self.load()
+        with self._lock:
+            if self._shaped is None:
+                found = {}
+                for first in range(0, len(self.footprints), CHUNK):
+                    for index, raw in enumerate(self._read(f"footprints/{first // CHUNK}.json"), first):
+                        if model := raw.get("model"):
+                            pads = pad_places((p["number"], p["x"], p["y"]) for p in raw["pads"])
+                            found[index] = (_model_in(model), pads)
+                self._shaped = found
+            return self._shaped
 
     def symbol(self, part: Part, first: Print | None = None) -> SymbolDef:
         """The symbol of a part, with its footprints as suggestions. ``first`` is the one that was chosen."""
