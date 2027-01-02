@@ -114,7 +114,7 @@ def test_what_needs_a_decision_is_not_forced():
     board = small_board()
     issue = next(i for i in check_board(board).result.issues if i.code == "silk-edge")
     why: dict[str, str] = {}
-    assert not can_force(issue) and force(issue, board, why=why) is None and "decision" in why[issue.key]
+    assert not can_force(issue, board) and force(issue, board, why=why) is None and "decision" in why[issue.key]
 
 
 # -- priorities ----------------------------------------------------------------

@@ -609,7 +609,7 @@ class DrcPanel(IssuePanel):
         return ["The board has changed since it was last checked. Press F7 to check it again."]
 
     def can_force(self, issue: Issue) -> bool:
-        return can_force(issue)
+        return can_force(issue, self.state.board)
 
     def empty_text(self) -> str:
         return "The design rules check found nothing."

@@ -529,6 +529,22 @@ Acceptance: the recommendation takes noise and fast signals into account, and sa
 | The user can correct what is noisy, sensitive or fast | Done | `test_choices_are_used_and_remembered` |
 | Corrections from the user's own boards | Open | |
 
+## Version 3.16: traces that go around obstacles
+
+Asked for by the user on 2027-01-02: "when make a trace manual from pad to pad the created trace not avoid and other parts and overlaps [...] i want it such as Proteus and other professional PCB programs".
+
+Acceptance: a trace drawn with two clicks, from pad to pad, breaks no design rule wherever there is a way on its layer.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Around pads, traces, vias, holes, cut-outs and the board edge while the mouse moves | Done | `test_from_pad_to_pad_past_a_resistor`, `test_around_a_cutout_and_within_the_board`, `test_ways_on_a_real_board_keep_the_rules` |
+| At the distance of the rules, with the chosen corners | Done | `test_around_a_wall_at_the_distance_of_the_rules` |
+| Vias where they fit | Done | `test_a_via_moves_to_where_it_fits` |
+| The window stays responsive on full boards | Done | `test_a_search_goes_on_where_it_stopped`, `test_a_long_search_goes_on_while_the_mouse_rests` |
+| It says when there is no way, and can be turned off | Done | `test_no_way_is_said_and_drawn`, `test_it_can_be_switched_off_and_is_remembered` |
+| Pushing other traces aside | Open | |
+| Differential pairs around obstacles | Open | |
+
 ## Version 3.17: priorities and forced repairs
 
 Asked for by the user on 2027-01-02.
@@ -572,6 +588,7 @@ Acceptance: important errors such as overlapping parts can be solved by the prog
 | 3.12 | Done: search, comparison and memory for the 3D shapes of packages |
 | 3.13 | Done: recommended board size, shape and copper layers, goals, heat, strong currents and locked parts, worked out in the background |
 | 3.14 | Done: noise and fast signals, and parts on both sides, in the recommendations |
+| 3.16 | Done: traces drawn by hand go around obstacles |
 | 3.17 | Done: problems sorted by priority, and forced repairs |
 | 3.x (idea) | Limits and cost of JLCPCB, OSH Park and AISLER in the recommendations; real prices need up-to-date figures from each maker |
 | 3.x | Design variants, board panels, long holes, keep-out areas |

@@ -32,6 +32,7 @@ circuitforge/
     ops.py            every design operation, as a function from board to changes
     connectivity.py   joined copper, missing connections, short circuits
     routing.py        corner geometry, obstacle lookup
+    avoiding.py       ways around obstacles for a trace drawn by hand
     rules.py          limits, net classes, accepted violations
     presets.py        limits published by manufacturers, with sources
     checks.py         issues, severities and exceptions, shared by both checks
@@ -242,6 +243,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **Edits.** Design objects are immutable and have permanent ids. An operation returns `{id: new object or None}`. `Document.execute` applies it and remembers the reverse, so every operation can be undone without code of its own. `apply` rejects changes that would leave references to missing nets or duplicate net names, and restores the previous state.
 
 **Tools never change the board while the user is deciding.** They show a preview and submit one edit at the end.
+
+**A trace drawn by hand bends at hulls, not on a grid.** `avoiding.py` gives every obstacle an eight-sided hull at the distance of the rules and searches over the corners of hulls. It learns of an obstacle only when a line runs into it, so an open board costs nothing. The search is a generator: `RouteTool` gives it 30 ms per movement of the mouse, and lets it go on in short parts while the mouse rests. The result is measured again by `ObstacleMap`, which shares no code with the search.
 
 **Connectivity follows copper.** Items are joined when they share a layer and their outlines touch. Drawing a line near a pad connects nothing.
 

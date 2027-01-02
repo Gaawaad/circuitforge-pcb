@@ -239,6 +239,17 @@ class BoardWorkspace(Workspace):
         board.addAction(
             add("copper_layers", "Copper &layers…", self.edit_layers, tip="Add, name or remove inner layers")
         )
+        board.addAction(
+            add(
+                "go_around",
+                "Traces go &around obstacles",
+                self.set_go_around,
+                "Shift+X",
+                "go_around",
+                "A trace that you draw finds its way around pads, traces, vias and holes, at the distance that the rules ask for",
+                checkable=True,
+            )
+        )
         board.addAction(add("next_width", "Next trace width", lambda: self.step_width(1), "W"))
         board.addAction(add("prev_width", "Previous trace width", lambda: self.step_width(-1), "Shift+W"))
         board.addSeparator()
@@ -495,6 +506,7 @@ class BoardWorkspace(Workspace):
         self.corner_combo.picked.connect(lambda mode: state.set_option(corner_mode=mode))
         label("Corners")
         bar.addWidget(self.corner_combo)
+        bar.addAction(self.window.actions_["go_around"])
 
         self.grid_combo = value_combo(
             GRIDS_MM, state.fmt, self._parse_grid, lambda g: state.set_option(grid=g), "Grid spacing (G)", 96
@@ -534,6 +546,7 @@ class BoardWorkspace(Workspace):
         self.window.actions_["focus_layer"].setChecked(state.focus_layer)
         self._offer_inner(layers)
         self.corner_combo.show_value(state.corner_mode)
+        self.window.actions_["go_around"].setChecked(state.go_around)
         self.filter_combo.show_value(state.filter)
         self.filter_combo.setPlaceholderText("Nothing" if state.filter.name == "Nothing" else "Custom")
         self.filter_layer.show_value(state.filter.layer)
@@ -783,6 +796,12 @@ class BoardWorkspace(Workspace):
             self.refresh()
         else:
             self.state.set_option(active_layer=layer)
+
+    def set_go_around(self, on: bool) -> None:
+        self.state.set_go_around(on)
+        if isinstance(self.canvas.tool, RouteTool):
+            self.canvas.tool.retarget()
+            self.canvas.update()
 
     def step_layer(self, down: int) -> None:
         """Work on the next copper layer below or above this one."""

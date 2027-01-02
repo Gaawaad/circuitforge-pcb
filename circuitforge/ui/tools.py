@@ -11,10 +11,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 
 from ..core import ops
+from ..core.avoiding import Avoider, Search, Surroundings
 from ..core.edge import circle, fitted, slot
 from ..core.geometry import Point, Shape, bbox_of, dist, normalize_angle, point_segment_distance
 from ..core.model import (
@@ -40,6 +41,8 @@ if TYPE_CHECKING:
     from .state import AppState
 
 CLOSE_PIXELS = 10
+#: Seconds that the search for a way may take while the mouse moves, in each part after that, and altogether.
+SEARCH_MOVE, SEARCH_PART, SEARCH_MOST = 0.03, 0.02, 2.0
 
 
 class Tool:
@@ -401,6 +404,8 @@ class RouteTool(Tool):
 
     def __init__(self, canvas: BoardCanvas) -> None:
         super().__init__(canvas)
+        self._timer = QTimer(canvas, singleShot=True, interval=0)
+        self._timer.timeout.connect(self._search_on)
         self._pads_of: tuple[object, list[tuple[Point, int]]] = (None, [])
         self._reset()
 
@@ -417,6 +422,12 @@ class RouteTool(Tool):
         self.crowded: Crowding | None = None
         self.swap = False
         self.obstacles: ObstacleMap | None = None
+        self.search: Search | None = None  # for a way around obstacles, while it takes longer
+        self.searched = 0.0  # seconds
+        self.lost = False  # whether there is no way around
+        self.around: tuple[str | None, Surroundings] | None = None
+        self.room: tuple[object, Avoider] | None = None
+        self._timer.stop()
 
     @property
     def busy(self) -> bool:
@@ -451,8 +462,61 @@ class RouteTool(Tool):
         self.target = e.point
         if self.last is None:
             return
-        self.pending = corner_path(self.last, e.point, self.state.corner_mode, self.swap)
+        self._aim(e.point)
+
+    def _aim(self, at: Point) -> None:
+        """Work out the trace from the last corner to a point, around obstacles if that is wanted."""
+        assert self.last is not None
+        self.search, self.lost = None, False
+        self._timer.stop()
+        self.pending = corner_path(self.last, at, self.state.corner_mode, self.swap)
+        if not self.state.go_around:
+            self._look()
+            return
+        on_copper = self._may_end(at)
+        room = self._room(self.width, (self.layer,), (self.last, at) if on_copper else (self.last,))
+        goal = at if on_copper else room.spot(at)
+        if goal is None:
+            self.lost = True
+            self._look()
+            return
+        self.search, self.searched = Search(room, self.last, goal, self.state.corner_mode, self.swap), 0.0
+        self._go_on(SEARCH_MOVE)
+
+    def _room(self, width: int, layers: tuple[Layer, ...], ends: tuple[Point, ...] = ()) -> Avoider:
+        """Where the trace or a via can be. Kept, because it remembers what it has looked at."""
+        if self.around is None or self.around[0] != self.net:
+            self.around, self.room = (self.net, Surroundings(self.state.board, self.net)), None
+        key = (width, layers, ends)
+        if self.room is None or self.room[0] != key:
+            self.room = key, Avoider(self.around[1], width, layers, ends)
+        return self.room[1]
+
+    def _may_end(self, at: Point) -> bool:
+        """Whether there is copper at a point that the trace can join."""
+        found = self.canvas.copper_at(at, self.layer)
+        return bool(found) and (found[0] == self.net or found[0] is None or self.net is None)
+
+    def _go_on(self, seconds: float) -> None:
+        """Search for a way for a while, and go on later if that was not enough."""
+        assert self.search
+        over = self.search.go_on(seconds)
+        self.searched += seconds
+        if not over and self.searched < SEARCH_MOST:
+            self.blocked = self.crowded = None
+            self._timer.start()
+            return
+        if self.search.found:
+            self.pending = self.search.found
+        else:
+            self.lost = True
+        self.search = None
         self._look()
+
+    def _search_on(self) -> None:
+        if self.search:
+            self._go_on(SEARCH_PART)
+            self.canvas.update()
 
     def _obstacle(self, shapes: list[Shape], layers: set[Layer]) -> str | None:
         assert self.obstacles
@@ -467,6 +531,11 @@ class RouteTool(Tool):
             self._begin(e)
             return
         self.move(e)
+        if self.search:
+            self._go_on(SEARCH_MOST)
+        if self.state.go_around and (hit := self._obstacle([Shape((e.point,))], {self.layer})):
+            self._say(f"That trace would touch {hit}")
+            return
         if len(self.pending) < 2:
             return
         end = self.canvas.copper_at(e.point, self.layer)
@@ -475,7 +544,8 @@ class RouteTool(Tool):
         if end and self.net is None and end[0] is not None and not self._adopt(end[0]):
             return
         if self.blocked:
-            self._say(f"That trace would touch {self.blocked}")
+            way = f". There is no way around it on {self._name(self.layer)}" if self.lost else ""
+            self._say(f"That trace would touch {self.blocked}{way}")
             return
         crowded = self.crowded
         self._commit_pending()
@@ -517,7 +587,9 @@ class RouteTool(Tool):
                 self._say(f"This route cannot join {self.state.board.net_name(net)}: it touches {hit}")
                 return False
         self.steps = [[_with_net(o, net) for o in step] for step in self.steps]
-        self._look()
+        self.retarget()
+        if self.search:
+            self._go_on(SEARCH_MOST)
         return True
 
     def _begin(self, e: ToolEvent) -> None:
@@ -564,7 +636,15 @@ class RouteTool(Tool):
             return False
         at = self.target
         diameter, drill = self.via_size
-        self.pending = corner_path(self.last, at, self.state.corner_mode, self.swap)
+        if self.state.go_around and not self._may_end(at):
+            spot = self._room(diameter, self.state.board.layers).spot(at, drill=drill)
+            if spot is None:
+                self._say("There is no room for a via here")
+                return True
+            at = spot
+        self._aim(at)
+        if self.search:
+            self._go_on(SEARCH_MOST)
         hit = self._obstacle(path_shapes(self.pending, self.width), {self.layer}) or self._obstacle(
             [Shape((at,), diameter // 2)], set(self.state.board.layers)
         )
@@ -590,12 +670,11 @@ class RouteTool(Tool):
         self.last, layer = self.origins.pop()
         if layer is not self.layer:
             self.state.set_option(active_layer=layer)
-        self._retarget()
+        self.retarget()
 
-    def _retarget(self) -> None:
+    def retarget(self) -> None:
         if self.last is not None and self.target is not None:
-            self.pending = corner_path(self.last, self.target, self.state.corner_mode, self.swap)
-            self._look()
+            self._aim(self.target)
 
     def finish(self) -> None:
         copper = _merge_straight([o for step in self.steps for o in step])
@@ -618,7 +697,7 @@ class RouteTool(Tool):
             self._step_back()
         elif key == Qt.Key.Key_Slash:
             self.swap = not self.swap
-            self._retarget()
+            self.retarget()
         else:
             return False
         return True
@@ -666,7 +745,10 @@ class RouteTool(Tool):
                     )
         if len(self.pending) > 1:
             color = self._color("error") if self.blocked else self.canvas.renderer.palette.layer(self.layer.value)
-            self._path(p, self.pending, color, max(1.5, view.pixels(self.width)))
+            if self.search:  # only the direction, until the way is known
+                self._path(p, self.pending, color, 1.5, style=Qt.PenStyle.DashLine)
+            else:
+                self._path(p, self.pending, color, max(1.5, view.pixels(self.width)))
         for step in self.steps:
             for obj in step:
                 if isinstance(obj, Via):
@@ -684,8 +766,10 @@ class RouteTool(Tool):
             length = sum(dist(o.start, o.end) for s in self.steps for o in s if isinstance(o, Trace))
             length += sum(dist(a, b) for a, b in zip(self.pending, self.pending[1:], strict=False))
             text = f"{state.board.net_name(self.net)}   {state.fmt(length)}"
-            if self.blocked:
-                text += f"\nTouches {self.blocked}"
+            if self.search:
+                text += "\nLooking for a way…"
+            elif self.blocked:
+                text += f"\nTouches {self.blocked}" + ("\nNo way around on this layer" if self.lost else "")
             elif self.crowded:
                 text += f"\nToo close to {self.crowded.label}: {state.fmt(self.crowded.gap)}"
             tint = "error" if self.blocked else "warning"

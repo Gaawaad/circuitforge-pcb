@@ -77,7 +77,7 @@ class Outcome:
     declined: list[str] = field(default_factory=list)  # possible changes that the user did not want
     solved: int = 0  # how many of the reported problems are gone
     trial: Trial | None = None  # what the user saw and chose, once there was a preview
-    forced: bool = False  # everything that can move was moved already
+    forceable: bool = False  # more can be solved when other things may move
 
 
 Finish = Callable[[Outcome], None]
@@ -220,7 +220,7 @@ class Fixer:
         self._news.stop()
         for panel in self._panels():
             panel.set_repairing(False)
-        outcome.forced = task.intro == FORCED
+        outcome.forceable = task.intro != FORCED and any(can_force(i, self.state.board) for i in outcome.left)
         self._show_end(task, outcome)
         task.finish(outcome)
 
@@ -536,7 +536,7 @@ class Fixer:
             text += f" {rest} not repaired. Click one in the list to see why."
         self._ended = True
         buttons = [("Close", self._close_end)]
-        if task.intro != FORCED and (more := [i for i in found.left if can_force(i)]):
+        if task.intro != FORCED and (more := [i for i in found.left if can_force(i, self.state.board)]):
             buttons.insert(0, ("Force repair…", lambda: self.force(more)))
         self.bar.say(text, *buttons)
 
@@ -616,7 +616,7 @@ def describe(outcome: Outcome) -> tuple[str, bool]:
         sides = {i.code in BOARD_RULES for i in outcome.left}
         verb = "needs" if len(outcome.left) == 1 else "need"
         need = f"{verb} a decision from you{'' if len(sides) == 1 else ', on both tabs'}"
-        if not outcome.forced and any(can_force(i) for i in outcome.left):
+        if outcome.forceable:
             need = f"{'is' if len(outcome.left) == 1 else 'are'} left. Force repair in the Messages panel can do more"
         left = f"{' and '.join(kinds)} {need}."
     if outcome.applied is None:

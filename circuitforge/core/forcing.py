@@ -62,8 +62,13 @@ Copper = Trace | Via
 Make = Callable[[], Changes]
 
 
-def can_force(issue: Issue) -> bool:
-    return issue.code in FORCEABLE and issue.severity is not Severity.INFO
+def can_force(issue: Issue, board: Board) -> bool:
+    """Whether the problem goes away when something moves. One inside a footprint does not."""
+    if issue.code not in FORCEABLE or issue.severity is Severity.INFO:
+        return False
+    things = [board.objects.get(k) for k in issue.objects]
+    alone = len(things) == 1 and isinstance(things[0], Component)
+    return not alone or issue.code in ("outside-board", "edge-clearance")
 
 
 @dataclass(slots=True)
@@ -334,7 +339,7 @@ def force(
     issue: Issue, board: Board, seconds: float = SECONDS, now: Checked | None = None, why: dict[str, str] | None = None
 ) -> Repair | None:
     """A repair of one problem of the board that may change more than the problem itself, or None."""
-    if not can_force(issue):
+    if not can_force(issue, board):
         reason = DECIDE
     else:
         stop = time.monotonic() + seconds
@@ -366,7 +371,7 @@ class _ForcedRun(Run):
             known = {i.key for i in self.on_board}
             seconds = min(SECONDS, self.stop - time.monotonic())
             found = self.careful(issue, min(10.0, seconds))
-            if found is None and can_force(issue):
+            if found is None and can_force(issue, self.board):
                 found = force(issue, self.board, seconds, self.now, self.why)
             if found is None:
                 continue

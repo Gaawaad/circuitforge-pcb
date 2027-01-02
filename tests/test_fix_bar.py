@@ -161,9 +161,10 @@ def test_the_reason_is_shown_for_what_is_not_repaired(desk):
     wait(lambda: not desk.w.fixer.busy)
     panel = desk.w.pcb.messages
     assert Mark.LEFT.value in marks(desk).values() and "not repaired" in desk.w.fixer.bar.text
-    row = next(n for n, r in enumerate(panel._rows) if r and r.issue and r.issue.code == "drill")
-    panel.tree.setCurrentItem(panel.tree.topLevelItem(row))
+    rows = zip(panel.items(), panel._rows, strict=True)
+    panel.tree.setCurrentItem(next(item for item, r in rows if r and r.issue and r.issue.code == "drill"))
     assert "needs a decision from you" in panel.advice.text()
+    assert not panel.force_button.isEnabled()  # nothing that moves makes the holes of a footprint larger
 
 
 def test_another_project_ends_the_search(desk, monkeypatch):
