@@ -309,6 +309,7 @@ class ShapeFinder(QDialog):
             card.show()
             if self.footprint:
                 card.show_match(match, self.footprint, len(self.found) > 1 and match is self.found[0])
+        self.grid.arrange(self.cards[: len(shown)])  # again, as new cards only have their texts now
         if before != shown:
             QTimer.singleShot(0, self, self._fit_cards)  # when the cards have their new sizes
         chosen, most = len(self._rows()), self.most.value()
