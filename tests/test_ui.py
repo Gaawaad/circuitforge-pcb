@@ -255,6 +255,7 @@ def test_routing_refuses_shorts(ui):
     ui.click(*ui.pad("R2.2"))
     ui.click(*ui.pad("R1.2"))
     ui.click(*ui.pad("R2.1"))
+    ui.w.actions_["go_around"].trigger()  # off
     ui.key(Qt.Key.Key_X)
     ui.click(*ui.pad("R1.1"))
     ui.click(*ui.pad("R2.2"))  # straight through R1.2 and R2.1

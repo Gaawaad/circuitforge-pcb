@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.16.0
+
+Traces that you draw go around obstacles.
+
+- **Click a pad, move to the other pad, click.** The trace finds its way around pads, traces, vias, holes, cut-outs and the board edge while you move the mouse. It keeps exactly the distance that your design rules ask for and turns the way **Corners** says
+- Over copper of another net, the trace stops beside it instead of running across
+- **V** puts the via at the closest place where it fits
+- When there is no way on the layer, the trace is red and says so. Change the layer with **V**, or click a corner somewhere else
+- **Shift+X** or the new button beside **Corners** turns this off. Traces then run where you point, with a warning as before
+
+Other traces stay where they are; they are not pushed aside. Differential pairs do not go around obstacles yet.
+
 ## 3.14.0
 
 Noise, fast signals and parts on both sides in the recommendations.

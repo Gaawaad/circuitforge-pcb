@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection; only 3D models of library parts are fetched when you want them. An optional AI assistant can use a service of your choice.
 
-Version 3.14 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, projects can be exported to KiCad, and Gerber and drill files of any program can be viewed.
+Version 3.16 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, projects can be exported to KiCad, and Gerber and drill files of any program can be viewed.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -145,7 +145,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.14
+## What works in 3.16
 
 | Area | Features |
 | --- | --- |
@@ -167,7 +167,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Board | 2 to 32 copper layers with names, distances and dielectric constants of your own; rectangular, round and free outlines with rounded corners; cut-outs as rectangles, circles, slots or any shape; sides, corners and radii that can be dragged or typed; an edge that follows the parts and leaves out empty areas |
 | Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
-| Routing | 45°, 90° and free corners, on every copper layer, vias while routing, width selection, prevention of short circuits, automatic routes with 45° corners and a width that suits the net, a warning where a trace comes too close |
+| Routing | Traces drawn by hand go around pads, traces, vias, holes and cut-outs at the distance of the rules; 45°, 90° and free corners, on every copper layer, vias while routing, width selection, prevention of short circuits, automatic routes with 45° corners and a width that suits the net, a warning where a trace comes too close |
 | Equal lengths | Groups of nets, such as a data bus, whose traces get the same length: the length of every net in view, waves with 45° corners for the shorter ones, a tolerance or a fixed length for each group |
 | Differential pairs | Pairs found by the names of their nets, a trace width worked out for an impedance from the layers of the board, both traces routed together around corners and through vias, equal lengths, and rules for length, distance and impedance |
 | Silkscreen text | Free text on the top and the bottom in six fonts, with any height, line width and rotation, one or more lines; edited on the board, in the panel or several at once; included in production files, 3D view and rule checks |
@@ -235,7 +235,7 @@ Press **F2** in the application for all shortcuts.
 - The design rules check covers geometry only. Apart from the impedance of differential pairs, it knows nothing about signals: not how much current a trace carries, how hot it gets, or whether a signal arrives cleanly.
 - The checks do not cover the width of slots, solder mask openings or castellated edges.
 - Presets repeat figures that were read from the manufacturers' pages on 2026-12-29. They are the least a process accepts and can change, so check the page before ordering.
-- Routing refuses traces and vias that would touch another net. It only warns about ones that come too close.
+- Traces that you draw go around other copper but do not push it aside. Where a full board has no short way, the search can take up to two seconds, and a very winding way may not be found; click a corner on the way then. With **Traces go around obstacles** turned off, routing refuses traces and vias that would touch another net and only warns about ones that come too close.
 - The sheets of a schematic lie side by side. There are no sheets inside other sheets, no sheets that are used several times, no buses, and no parts split into several symbols (an LM358 is one symbol with both amplifiers).
 - The electrical rules look at pin types and drawing mistakes. They cannot tell whether a circuit works or whether ratings are sufficient.
 - The names of your own parts go to the assistant along with those of the built-in ones, so that it can use them.

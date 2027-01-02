@@ -102,18 +102,18 @@ To see every change before it is made, turn off **Schematic > Keep the PCB and s
 Pick a trace width in the toolbar and press **X**.
 
 1. Click a pad to start. Pads on the same net are circled.
-2. Click to add corners.
-3. Click the destination pad to finish.
+2. Move to the destination pad. The trace finds its way around pads, traces, vias and holes, as close as the design rules allow.
+3. Click that pad to finish. To lead the trace another way, click corners in between.
 
 While routing:
 
 - **/** swaps the corner to the other side.
-- **V** drops a via and continues on the layer you worked on before. Choosing another layer in the toolbar does the same with that layer.
+- **V** drops a via, at the closest place where it fits, and continues on the layer you worked on before. Choosing another layer in the toolbar does the same with that layer.
 - **W** changes the trace width.
 - **Backspace** goes back one step.
 - **Enter** ends the trace where it is, and **Esc** cancels it.
 
-A trace turns red where it would touch copper of another net, and it cannot be placed there. It shows a warning where it comes closer than the rules allow.
+A trace turns red when there is no way around on its layer, and it cannot be placed there. Go on with another layer then. **Shift+X** turns going around off, for a trace that should run exactly where you point. It then shows a warning where it comes closer than the rules allow.
 
 **Board > Route missing connections** finds traces for what is left, and **Board > Tidy traces** looks for shorter ways and replaces odd angles and sharp corners.
 
