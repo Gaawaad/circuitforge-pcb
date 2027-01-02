@@ -106,8 +106,8 @@ def test_the_number_of_compared_shapes_is_chosen(window):  # noqa: F811
     finder.most.setValue(9)
     assert visible() == finder.found[:9] and finder.grid.columns == 3
     assert "up to 9" in finder.count.text()
-    finder.resize(700, 600)
-    wait_for(lambda: finder.grid.columns < 3)  # they stay readable in a small window
+    finder.grid.setFixedWidth(460)  # the smallest window depends on the font, and so does its room for cards
+    wait_for(lambda: finder.grid.columns == 2)  # they stay readable in a small window
     for most in (16, 9):
         finder.most.setValue(most)
         QTest.qWait(50)
