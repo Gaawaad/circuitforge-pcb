@@ -486,7 +486,7 @@ Acceptance: a user finds a 3D shape for a package from the 3D view, compares sev
 | Packages that an import renamed or turned keep their typical body | Done | `test_a_package_keeps_its_body_under_the_name_of_an_import`, `test_a_body_lies_on_its_pads_when_they_are_turned`, `test_a_board_that_comes_back_from_kicad_has_all_its_shapes` |
 | Search by name and by pads | Done | `test_models_are_found_by_name_and_by_pads` |
 | The shape is turned and moved to the pads | Done | `test_a_model_is_turned_and_moved_to_the_pads` |
-| Compare up to four beside each other | Done | `test_a_shape_is_found_compared_and_placed`, `test_the_selection_says_what_is_compared` |
+| Compare several beside each other, up to 16 as the user chooses (3.14.1) | Done | `test_the_number_of_compared_shapes_is_chosen`, `test_a_shape_is_found_compared_and_placed`, `test_the_selection_says_what_is_compared` |
 | Remembered for other projects, own files included | Done | `test_choices_are_remembered_for_the_same_package`, `test_using_a_shape_fetches_it_and_other_projects_get_it`, `test_an_own_model_file_is_copied_for_other_projects` |
 | Move, turn and tip a model with buttons, as it is seen (3.12.1) | Done | `test_arrows_move_the_model_as_it_is_seen`, `test_turning_tipping_and_resting` |
 | Put a model back on its pads in one press (3.12.1) | Done | `test_a_model_of_the_collection_goes_back_to_its_pads`, `test_align_and_undo` |
