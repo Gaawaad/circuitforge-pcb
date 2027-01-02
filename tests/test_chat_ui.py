@@ -40,6 +40,14 @@ def cut_off(bench):  # noqa: F811
     return [w.toPlainText() for w in texts if w.height() < w.document().size().height() - 1]
 
 
+def still_cut_off(bench, most: int = 5000):  # noqa: F811
+    """The same when the layout is done, which takes a slow computer longer."""
+    while (found := cut_off(bench)) and most > 0:
+        QTest.qWait(50)
+        most -= 50
+    return found
+
+
 # -- what a conversation looks like ---------------------------------------------
 
 
@@ -148,10 +156,10 @@ def test_a_whole_task_is_shown_without_cutting_anything(bench, monkeypatch):  # 
     bench.panel.work_typed()
     bench.wait()
     QTest.qWait(80)
-    assert not cut_off(bench)
+    assert not still_cut_off(bench)
     bench.w.chat.pin(True)
     QTest.qWait(80)
-    assert not cut_off(bench)
+    assert not still_cut_off(bench)
 
 
 def test_an_example_goes_into_the_message(bench):  # noqa: F811
