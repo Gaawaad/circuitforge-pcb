@@ -304,3 +304,45 @@ def rim_of(outer: tuple[Point, ...], cutouts: tuple[tuple[Point, ...], ...]) -> 
     if problem_of(outer):
         return None
     return Rim(outer, [c for c in cutouts if not problem_of(c)])
+
+
+#: The corners of a side, or the start, a point on the way and the end of a curve.
+Stretch = tuple[Point, Point] | tuple[Point, Point, Point]
+
+
+def stretches(corners: Sequence[Point], radii: Radii) -> list[Stretch]:
+    """The closed line through the corners as straight sides and true curves, each beginning where the last one ends."""
+    n = len(corners)
+    curves: list[Stretch | None] = []
+    for i, radius in enumerate(fitted(corners, radii or (0,) * n)):
+        at = corners[i]
+        found = _corner(corners[i - 1], at, corners[(i + 1) % n]) if radius >= 1 else None
+        if found is None:
+            curves.append(None)
+            continue
+        u, v, angle = found
+        reach, size = radius / math.tan(angle / 2), math.hypot(u[0] + v[0], u[1] + v[1])
+        depth = radius / math.sin(angle / 2) - radius
+        curves.append(
+            (
+                (round(at[0] + u[0] * reach), round(at[1] + u[1] * reach)),
+                (round(at[0] + (u[0] + v[0]) / size * depth), round(at[1] + (u[1] + v[1]) / size * depth)),
+                (round(at[0] + v[0] * reach), round(at[1] + v[1] * reach)),
+            )
+        )
+    for i in range(n):  # two curves that meet share a point, whatever rounding did
+        k = (i + 1) % n
+        this, after = curves[i], curves[k]
+        if this and math.dist(this[-1], after[0] if after else corners[k]) <= 2:
+            curves[i] = (*this[:-1], after[0] if after else corners[k])  # type: ignore[assignment]
+        elif after and not this and math.dist(corners[i], after[0]) <= 2:
+            curves[k] = (corners[i], *after[1:])  # type: ignore[assignment]
+    result: list[Stretch] = []
+    for i, curve in enumerate(curves):
+        after = curves[(i + 1) % n]
+        if curve:
+            result.append(curve)
+        a, b = curve[-1] if curve else corners[i], after[0] if after else corners[(i + 1) % n]
+        if a != b:
+            result.append((a, b))
+    return result

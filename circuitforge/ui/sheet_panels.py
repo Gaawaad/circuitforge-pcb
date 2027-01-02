@@ -481,6 +481,7 @@ class ErcPanel(IssuePanel):
     def __init__(self, state: AppState, palette: Palette) -> None:
         self.sheet = state.sheet
         super().__init__(palette, RULES)
+        self.force_button.hide()  # nothing has to make room in a schematic
         self.sheet.checked.connect(self.rebuild)
         self.rebuild()
 

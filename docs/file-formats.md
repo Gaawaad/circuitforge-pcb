@@ -1,6 +1,6 @@
 # Files of other programs
 
-**CircuitForge 2.5 opens Proteus 8, KiCad and Altium projects, and shows Gerber and drill files of any program.** It recognises the files of about 40 others by their content and says which way there is to open them. It also writes Gerber, Excellon, CSV and PDF files, and reads STEP and STL models.
+**CircuitForge opens Proteus 8, KiCad and Altium projects, and shows Gerber and drill files of any program.** It recognises the files of about 40 others by their content and says which way there is to open them. It also writes KiCad projects, Gerber, Excellon, CSV and PDF files, and reads STEP and STL models.
 
 The tables under "The full list" were supplied by the user on 2026-12-30. They are kept as given. An extension must be checked against real files before the program relies on it.
 
@@ -11,6 +11,7 @@ The tables under "The full list" were supplied by the user on 2026-12-30. They a
 | Format | Goal | Why | Version |
 | --- | --- | --- | --- |
 | KiCad (`.kicad_pro`, `.kicad_pcb`, `.kicad_sch`, `.kicad_sym`, `.kicad_mod`) | Import of projects, schematics and boards | **Done** for KiCad 6 to 10. Text in a [published format](https://dev-docs.kicad.org/en/file-formats/). Inner copper layers are kept since 3.1. Not taken over: keep-out areas, texts and pictures on the board. Long holes become round, and unusual pads become rectangles. Symbol and footprint libraries alone (`.kicad_sym`, `.kicad_mod`) wait for the library editors | 2.4 |
+| KiCad (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`, `.kicad_sym`, `.kicad_mod`) | Export of projects | **Done.** Written in the form of KiCad 7, which 7 and newer open; checked with 7, 9 and 10. Left out: groups of equal length, accepted violations and settings of the simulation. Silkscreen texts use the lettering of KiCad | 3.11 |
 | Gerber, Excellon | Full reading of layers as shapes | **Done**, with comparison against the open board. Published format. Drill files whose sizes are in a separate file show holes without their size | 2.4 |
 | Altium (`.PrjPcb`, `.PcbDoc`, `.SchDoc`, libraries), also CircuitMaker, CircuitStudio and SOLIDWORKS PCB where the files are the same | Import of projects, schematics and boards | **Done** for Altium Designer. Binary and not published by the maker ([notes](altium-format.md)). Inner copper layers and planes are kept since 3.1. Not taken over: keep-out areas, cut-outs in copper areas, 3D models. Long and square holes become round. Schematics of the related programs are the same; their boards are untested. Libraries alone wait for the library editors | 2.5 |
 | Proteus 8 (`.pdsprj`) | Partial import | **Done.** Closed format, worked out from files of versions 8.6 and 8.13 ([notes](proteus-format.md)). Not taken over: simulation models, pictures, dimension lines, and pads that are neither rectangles, circles nor ovals, which become rectangles. Other versions are untested | 2.1 |

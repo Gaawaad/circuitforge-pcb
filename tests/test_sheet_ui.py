@@ -377,7 +377,7 @@ def test_clicking_a_violation_highlights_it_and_it_can_be_accepted(sh):
     sh.place("Resistor", 40, 40)
     sh.sheet.select(())
     panel = sh.ws.messages
-    item = panel.tree.topLevelItem(0)
+    item = next(panel.items())
     panel.tree.setCurrentItem(item)
     panel.tree.itemClicked.emit(item, 0)
     assert sh.sheet.selection == {sh.part("R1").id} and sh.canvas.marked is not None
@@ -386,8 +386,7 @@ def test_clicking_a_violation_highlights_it_and_it_can_be_accepted(sh):
     panel.accept_button.click()
     sh.settle()
     assert len(sh.codes()) == 1 and len(sh.sheet.erc.excluded) == 1
-    rows = [panel.tree.topLevelItem(i) for i in range(panel.tree.topLevelItemCount())]
-    accepted = next(r for r in rows if r.text(0) == "Accepted")
+    accepted = next(r for r in panel.items() if r.text(0) == "Accepted")
     assert "Test point" in accepted.text(1)
     panel.tree.setCurrentItem(accepted)
     panel.restore_button.click()
@@ -533,6 +532,7 @@ def test_every_schematic_action_runs(sh, monkeypatch):
     monkeypatch.setattr(RulesDialog, "exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.main_window.ExportDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.main_window.QFileDialog.getSaveFileName", lambda *_a: ("", ""))
+    monkeypatch.setattr("circuitforge.ui.main_window.QFileDialog.getExistingDirectory", lambda *_a: "")
     monkeypatch.setattr("circuitforge.ui.fab_view.QFileDialog.getOpenFileNames", lambda *_a: ([], ""))
     monkeypatch.setattr("circuitforge.ui.fixing.ProposalDialog.exec", lambda _d: QDialog.DialogCode.Rejected)
     monkeypatch.setattr("circuitforge.ui.assistant.AISettingsDialog.exec", lambda _d: QDialog.DialogCode.Rejected)

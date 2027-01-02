@@ -16,12 +16,31 @@ class Severity(StrEnum):
     INFO = "Info"
 
 
+class Priority(StrEnum):
+    """What to look at first, from the most important to the least."""
+
+    CRITICAL = "Critical"
+    HIGH = "High"
+    MEDIUM = "Medium"
+    LOW = "Low"
+
+
+PRIORITY_MEANS = {
+    Priority.CRITICAL: "The board will not work, or cannot be made or assembled, until this is solved.",
+    Priority.HIGH: "The board may fail, or be hard to make or assemble.",
+    Priority.MEDIUM: "The board probably works, but this is worth correcting.",
+    Priority.LOW: "Looks and remarks. The board works without changing this.",
+}
+_USUAL = {Severity.ERROR: Priority.HIGH, Severity.WARNING: Priority.MEDIUM, Severity.INFO: Priority.LOW}
+
+
 @dataclass(frozen=True, slots=True)
 class Rule:
     id: str
     title: str
     severity: Severity
     explanation: str = ""  # why it matters and what to do about it
+    priority: Priority | None = None  # where it differs from what the severity says
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +84,16 @@ def severity_of(rule: Rule, severities: Mapping[str, str]) -> Severity | None:
     if chosen == OFF:
         return None
     return Severity(chosen) if chosen else rule.severity
+
+
+def priority_of(rule: Rule, severity: Severity) -> Priority:
+    """How important a violation is. A severity that the user chose for the rule decides instead of the rule."""
+    return rule.priority if rule.priority and severity is rule.severity else _USUAL[severity]
+
+
+def priority_of_issue(issue: Issue, rules: Mapping[str, Rule]) -> int:
+    """For sorting, the most important first."""
+    return list(Priority).index(priority_of(rules[issue.code], issue.severity))
 
 
 def judge(

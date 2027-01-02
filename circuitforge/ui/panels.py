@@ -11,6 +11,7 @@ from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal, SignalInst
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QColorDialog,
     QFormLayout,
     QHBoxLayout,
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (
 from ..core import ops
 from ..core.checks import CheckResult, Issue, Severity
 from ..core.drc_rules import RULES
+from ..core.forcing import can_force
 from ..core.geometry import bbox_of, dist
 from ..core.library import footprint_library, own_footprints, search
 from ..core.model import (
@@ -473,12 +475,15 @@ class LayersPanel(QWidget):
         self._labels: dict[str, str] = {}
         change = QPushButton("Copper layers…", toolTip="How many copper layers the board has, and their names")
         change.clicked.connect(lambda: self.layersRequested.emit())
+        self.focus = QCheckBox("Dim the other layers", toolTip="Only the layer you work on is clear (Ctrl+H)")
+        self.focus.toggled.connect(state.set_focus_layer)
         note = QLabel(
             "Tick to show. Click a copper layer to work on it. Double-click to change a colour.", wordWrap=True
         )
         note.setProperty("role", "muted")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
+        layout.addWidget(self.focus)
         layout.addWidget(self.tree, 1)
         layout.addWidget(note)
         layout.addWidget(change)
@@ -512,6 +517,8 @@ class LayersPanel(QWidget):
             self.items[key] = item
 
     def sync(self) -> None:
+        with QSignalBlocker(self.focus):
+            self.focus.setChecked(self.state.focus_layer)
         with QSignalBlocker(self.tree):
             if self._labels != self._wanted():
                 self._fill()
@@ -575,7 +582,7 @@ class DrcPanel(IssuePanel):
         self.report_button = QPushButton("Report…")
         self.report_button.setToolTip("Save the results as a web page or a table")
         self.column.insertWidget(0, self.check_button)
-        self.column.insertWidget(4, self.report_button)
+        self.column.insertWidget(5, self.report_button)
         self.check_button.clicked.connect(self.checkRequested)
         self.report_button.clicked.connect(self.reportRequested)
         state.analysisChanged.connect(self.rebuild)
@@ -600,6 +607,9 @@ class DrcPanel(IssuePanel):
         if self.state.analysing and self.state.live_check:
             return ["The board is being checked."]
         return ["The board has changed since it was last checked. Press F7 to check it again."]
+
+    def can_force(self, issue: Issue) -> bool:
+        return can_force(issue, self.state.board)
 
     def empty_text(self) -> str:
         return "The design rules check found nothing."

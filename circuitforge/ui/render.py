@@ -46,6 +46,8 @@ from .theme import Palette
 
 #: Zones with more holes than this in sight are painted hole by hole.
 MANY_HOLES = 300
+#: How much is left of the other layers while one is in focus.
+DIMMED = 0.22
 NM = 1e-6  # nanometres to the millimetres used while painting
 
 
@@ -412,9 +414,11 @@ class Renderer:
         fills: dict[str, ZoneFill] | None = None,
         text_clip: BBox | None = None,
         layers: Sequence[Layer] = SIDES,
+        focus: bool = False,
     ) -> None:
         """Draw objects in layer order: other copper from the bottom up, active copper, holes, silkscreen, outline.
 
+        With ``focus``, all but the active layer and the holes is faint.
         Values reach far out of their parts. Those of parts in ``text_clip`` are drawn as well.
         """
         valued = []
@@ -457,8 +461,13 @@ class Renderer:
             result = QColor(color)
             if net == highlight:
                 return result.lighter(135)
-            result.setAlphaF(0.25)
+            result.setAlphaF(min(0.25, color.alphaF()))
             return result
+
+        def faint(color: QColor, layer: Layer) -> QColor:
+            if focus and layer is not active:
+                color.setAlphaF(color.alphaF() * DIMMED)
+            return color
 
         p.save()
         p.setTransform(view.transform(), True)
@@ -467,10 +476,12 @@ class Renderer:
                 continue
             base = self.palette.layer(layer.value)
             base.setAlphaF(0.92 if layer is active else 0.7)
+            faint(base, layer)
             for zone in zones:
                 if zone.layer is layer and fills and zone.id in fills:
                     copper = QColor(base)
                     copper.setAlphaF(0.42 if layer is active else 0.3)
+                    faint(copper, layer)
                     self._draw_fill(p, fills[zone.id], clip, tint(copper, zone.net))
             groups: dict[tuple[int, bool], list[QLineF]] = {}
             for t in traces:
@@ -527,7 +538,7 @@ class Renderer:
                 p.drawPolygon(g.courtyard)
         for side, key in ((Layer.BOTTOM, "silk_bottom"), (Layer.TOP, "silk_top")):
             if visible[key]:
-                pen = QPen(tint(self.palette.layer(key), None), SILK_WIDTH * NM)
+                pen = QPen(faint(tint(self.palette.layer(key), None), side), SILK_WIDTH * NM)
                 pen.setCapStyle(Qt.PenCapStyle.RoundCap)
                 pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
                 p.setPen(pen)
@@ -541,7 +552,7 @@ class Renderer:
                         p.drawPath(self._text(text))
         for zone in zones:
             if visible[zone.layer.value]:
-                line = tint(self.palette.layer("zones"), zone.net)
+                line = faint(tint(self.palette.layer("zones"), zone.net), zone.layer)
                 p.setPen(self._cosmetic(line, 1.4, Qt.PenStyle.DashLine))
                 p.drawPolygon(polygon(zone.points))
         if visible["outline"]:
@@ -551,9 +562,10 @@ class Renderer:
         p.restore()
 
         if visible["text"]:
-            self._draw_values(p, view, valued)
+            self._draw_values(p, view, valued, active if focus else None)
         if net_names is not None:
-            self._draw_pad_labels(p, view, parts, net_names, visible, holes_show)
+            sides = {side: visible[side.value] and not (focus and side is not active) for side in SIDES}
+            self._draw_pad_labels(p, view, parts, net_names, sides, holes_show)
 
     @staticmethod
     def _draw_discs(p: QPainter, centers: list[QPointF], diameter: int, color: QColor) -> None:
@@ -569,7 +581,7 @@ class Renderer:
         pen.setCosmetic(True)
         return pen
 
-    def _draw_values(self, p: QPainter, view: View, parts: list[_PartGraphics]) -> None:
+    def _draw_values(self, p: QPainter, view: View, parts: list[_PartGraphics], focus: Layer | None) -> None:
         size = min(view.pixels(1_100_000), 40)
         if size < 6:
             return
@@ -580,11 +592,13 @@ class Renderer:
         color = self.palette.layer("text")
         faded = QColor(color)
         faded.setAlphaF(0.6)
-        p.setPen(faded)
+        behind = QColor(color)
+        behind.setAlphaF(0.6 * DIMMED)
         for g in parts:
             if not g.source.value or not any(pad.kind is not PadKind.HOLE for pad, _ in g.pads):
                 continue
             x0, y0, x1, y1 = g.box
+            p.setPen(faded if focus in (None, g.source.side) else behind)
             # On the side where the reference is not.
             above = g.source.label is LabelPlace.BELOW
             at = view.to_screen(((x0 + x1) / 2, y1 if above else y0))
@@ -599,7 +613,7 @@ class Renderer:
         view: View,
         parts: list[_PartGraphics],
         names: dict[str, str],
-        visible: dict[str, bool],
+        sides: dict[Layer, bool],
         holes_show: bool,
     ) -> None:
         p.save()
@@ -608,7 +622,7 @@ class Renderer:
             if view.pixels(g.widest) < 7:
                 continue
             for pad, _ in g.pads:
-                shown = visible[g.source.side.value] if pad.kind is PadKind.SMD else holes_show
+                shown = sides[g.source.side] if pad.kind is PadKind.SMD else holes_show
                 if pad.kind is PadKind.HOLE or not shown:
                     continue
                 x0, y0, x1, y1 = pad.shape.bbox

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.checks import CheckResult, Issue, Rule, Severity
+from ..core.checks import PRIORITY_MEANS, CheckResult, Issue, Priority, Rule, Severity, priority_of
 from .theme import Palette
 from .widgets import Shrinkable
 
@@ -31,6 +31,12 @@ class _Row:
     key: str
     issue: Issue | None  # None for an accepted violation that no longer occurs
     accepted: bool
+
+
+#: Where an item of the list has the number of its row. The headings of the groups have none.
+_ROW = Qt.ItemDataRole.UserRole + 1
+_GROUP = _ROW + 1
+CORRECTED, ACCEPTED = "Corrected", "Accepted"
 
 
 class Mark(Enum):
@@ -63,6 +69,7 @@ class IssuePanel(QWidget):
     explainRequested = Signal(object)  # Issue
     fixRequested = Signal(object)  # Issue
     fixAllRequested = Signal()
+    forceRequested = Signal(object)  # Issue
 
     #: Headers after Type, Message and Rule.
     extra_columns: tuple[str, ...] = ()
@@ -73,12 +80,13 @@ class IssuePanel(QWidget):
         self.rules = rules
         self.events: list[str] = []  # recent application errors
         self._rows: list[_Row | None] = []
+        self._items: list[QTreeWidgetItem] = []  # one for each row
+        self._folded: set[str] = set()  # groups that the user closed
         self.marks: Marks | None = None
         self.repairing = False  # one search at a time
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Type", "Message", "Rule", *self.extra_columns, "Repair"])
         self._mark_column = self.tree.columnCount() - 1
-        self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         header = self.tree.header()
         header.setStretchLastSection(False)
@@ -109,6 +117,12 @@ class IssuePanel(QWidget):
         self.fix_button = QPushButton("Fix…")
         self.fix_button.setToolTip("Look for a repair of this problem and show it before anything changes")
         self.fix_button.clicked.connect(self._fix)
+        self.force_button = QPushButton("Force fix…")
+        self.force_button.setToolTip(
+            "Solve this problem even if other parts have to move, their traces are drawn again or the board gets "
+            "larger. It is shown before anything changes"
+        )
+        self.force_button.clicked.connect(self._force)
         self.fix_all_button = QPushButton("Fix all…")
         self.fix_all_button.setToolTip(
             "Look for repairs of all errors and warnings and show them before anything changes"
@@ -119,6 +133,7 @@ class IssuePanel(QWidget):
         self.column.setContentsMargins(0, 0, 0, 0)
         for button in (
             self.fix_button,
+            self.force_button,
             self.fix_all_button,
             self.explain_button,
             self.accept_button,
@@ -137,6 +152,8 @@ class IssuePanel(QWidget):
         layout.addWidget(Shrinkable(buttons, 64))
         self.tree.itemClicked.connect(self._activated)
         self.tree.itemActivated.connect(self._activated)
+        self.tree.itemCollapsed.connect(lambda item: self._folded.add(item.data(0, _GROUP)))
+        self.tree.itemExpanded.connect(lambda item: self._folded.discard(item.data(0, _GROUP)))
         self.tree.currentItemChanged.connect(lambda *_: self._sync())
         self.tree.customContextMenuRequested.connect(self._menu)
         self.accept_button.clicked.connect(self._accept)
@@ -161,6 +178,10 @@ class IssuePanel(QWidget):
     def extra(self, _issue: Issue) -> tuple[str, ...]:
         return ()
 
+    def can_force(self, _issue: Issue) -> bool:
+        """Whether moving other things could solve it."""
+        return False
+
     # -- the search for repairs -------------------------------------------
 
     def set_marks(self, marks: Marks | None) -> None:
@@ -182,7 +203,8 @@ class IssuePanel(QWidget):
         with QSignalBlocker(self.tree.model()):
             first = self._mark_rows(old)
         self.tree.viewport().update()
-        if first and not self.tree.underMouse():  # do not pull the list away from under the pointer
+        # Do not pull the list away from under the pointer, nor open a group that the user closed.
+        if first and not self.tree.underMouse() and not ((group := first.parent()) and not group.isExpanded()):
             self.tree.scrollToItem(first)
         self._advise()
 
@@ -191,8 +213,8 @@ class IssuePanel(QWidget):
         first: QTreeWidgetItem | None = None
         for index, row in enumerate(self._rows):
             mark = self.marks.of.get(row.key) if row and self.marks else None
-            item = self.tree.topLevelItem(index)
-            if row is None or item is None:
+            item = self._items[index]
+            if row is None:
                 continue
             if mark is Mark.WORKING and first is None:
                 first = item
@@ -228,18 +250,22 @@ class IssuePanel(QWidget):
         colors = {Severity.ERROR: theme.error, Severity.WARNING: theme.warning, Severity.INFO: theme.muted}
         current = self.current()
         self._rows = []
-        items: list[QTreeWidgetItem] = []
+        self._items = []
+        groups: dict[str, list[QTreeWidgetItem]] = {}
+        alone: list[QTreeWidgetItem] = []  # remarks, above the groups
         chosen: QTreeWidgetItem | None = None
         muted = QBrush(QColor(theme.muted))
 
-        def add(texts: list[str], color: str, row: _Row | None) -> None:
+        def add(texts: list[str], color: str, row: _Row | None, group: str = "") -> None:
             nonlocal chosen
             item = QTreeWidgetItem(texts)
             item.setForeground(0, QBrush(QColor(color)))
             item.setForeground(2, muted)
             item.setToolTip(1, texts[1])
+            item.setData(0, _ROW, len(self._rows))
             self._rows.append(row)
-            items.append(item)
+            self._items.append(item)
+            (groups.setdefault(group, []) if group else alone).append(item)
             if row and current and row.key == current.key:
                 chosen = item
 
@@ -248,35 +274,60 @@ class IssuePanel(QWidget):
         for text in self.notes():
             add(["Note", text, ""], theme.warning, None)
         for issue in result.issues:
+            group = priority_of(self.rules[issue.code], issue.severity).value
             texts = [issue.severity.value, issue.text, self.rules[issue.code].title, *self.extra(issue)]
-            add(texts, colors[issue.severity], _Row(issue.key, issue, issue.key in self.accepted_keys()))
+            add(texts, colors[issue.severity], _Row(issue.key, issue, issue.key in self.accepted_keys()), group)
         reported = {i.key for i in result.issues}
         for issue in self.marks.corrected if self.marks else []:
             if issue.code in self.rules and issue.key not in reported:
-                add(["", issue.text, self.rules[issue.code].title], theme.muted, _Row(issue.key, None, False))
-                items[-1].setForeground(1, muted)
+                texts = ["", issue.text, self.rules[issue.code].title]
+                add(texts, theme.muted, _Row(issue.key, None, False), CORRECTED)
+                self._items[-1].setForeground(1, muted)
         for issue, entry in result.excluded:
             texts = ["Accepted", f"{issue.text}. Reason: {entry.reason}", self.rules[issue.code].title]
-            add([*texts, *self.extra(issue)], theme.muted, _Row(issue.key, issue, True))
+            add([*texts, *self.extra(issue)], theme.muted, _Row(issue.key, issue, True), ACCEPTED)
         for entry in result.unused:
             text = f"No longer occurs: {entry.text}. Reason given: {entry.reason}"
-            add(["Accepted", text, ""], theme.muted, _Row(entry.key, None, True))
-        if not items:
+            add(["Accepted", text, ""], theme.muted, _Row(entry.key, None, True), ACCEPTED)
+        if not self._items:
             add(["", self.empty_text(), ""], theme.muted, None)
         with QSignalBlocker(self.tree):
             self.tree.clear()
-            self.tree.addTopLevelItems(items)
+            self.tree.addTopLevelItems(alone)
+            for name in (*(p.value for p in Priority), CORRECTED, ACCEPTED):
+                if name in groups:
+                    self._add_group(name, groups[name])
             if chosen:
                 self.tree.setCurrentItem(chosen)
         self._show_marks()
         self._sync()
 
+    def _add_group(self, name: str, items: list[QTreeWidgetItem]) -> None:
+        theme = self.palette_.theme
+        colors = {Priority.CRITICAL: theme.error, Priority.HIGH: theme.error, Priority.MEDIUM: theme.warning}
+        head = QTreeWidgetItem([f"{name} ({len(items)})"])
+        head.setData(0, _GROUP, name)
+        head.setForeground(0, QBrush(QColor(colors.get(name, theme.muted))))  # type: ignore[call-overload]
+        font = QFont(self.tree.font())
+        font.setBold(True)
+        head.setFont(0, font)
+        if name in PRIORITY_MEANS:
+            head.setToolTip(0, PRIORITY_MEANS[Priority(name)])
+        head.addChildren(items)
+        self.tree.addTopLevelItem(head)
+        head.setFirstColumnSpanned(True)
+        head.setExpanded(name not in self._folded)
+
+    def items(self) -> Iterator[QTreeWidgetItem]:
+        """Everything listed, without the headings of the groups."""
+        yield from self._items
+
     def current(self) -> _Row | None:
         return self._row(self.tree.currentItem())
 
     def _row(self, item: QTreeWidgetItem | None) -> _Row | None:
-        index = self.tree.indexOfTopLevelItem(item) if item else -1
-        return self._rows[index] if 0 <= index < len(self._rows) else None
+        index = item.data(0, _ROW) if item else None
+        return None if index is None else self._rows[index]
 
     def _sync(self) -> None:
         now = self.current()
@@ -286,6 +337,9 @@ class IssuePanel(QWidget):
         self.explain_button.setEnabled(bool(now and now.issue))
         free = not self.repairing
         self.fix_button.setEnabled(bool(free and now and now.issue and self._reported(now)))
+        self.force_button.setEnabled(
+            self.fix_button.isEnabled() and bool(now and now.issue and self.can_force(now.issue))
+        )
         self.fix_all_button.setEnabled(free and any(i.severity is not Severity.INFO for i in self.result().issues))
         self._advise()
 
@@ -318,13 +372,23 @@ class IssuePanel(QWidget):
         if (now := self.current()) and now.issue:
             self.fixRequested.emit(now.issue)
 
+    def _force(self) -> None:
+        if (now := self.current()) and now.issue:
+            self.forceRequested.emit(now.issue)
+
     def _restore(self) -> None:
         if now := self.current():
             self.restoreRequested.emit(now.key)
 
     def _menu(self, at) -> None:
         menu = QMenu(self)
-        for button in (self.fix_button, self.explain_button, self.accept_button, self.restore_button):
+        for button in (
+            self.fix_button,
+            self.force_button,
+            self.explain_button,
+            self.accept_button,
+            self.restore_button,
+        ):
             if button.isEnabled():
                 menu.addAction(button.text(), button.click)
         menu.addAction("Rules…", self.rulesRequested)
@@ -336,6 +400,9 @@ class IssuePanel(QWidget):
         menu.deleteLater()
 
     def _copy(self) -> None:
-        rows = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
         columns = [c for c in range(self.tree.columnCount()) if not self.tree.isColumnHidden(c)]
-        QApplication.clipboard().setText("\n".join("\t".join(r.text(c) for c in columns) for r in rows if r))
+        rows = []
+        for item in self._items:
+            group = item.parent()
+            rows.append([group.data(0, _GROUP) if group else "", *(item.text(c) for c in columns)])
+        QApplication.clipboard().setText("\n".join("\t".join(r) for r in rows))

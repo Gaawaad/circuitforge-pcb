@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .model import FootprintDef, PadKind
 
@@ -109,8 +109,49 @@ def _span(fp: FootprintDef) -> tuple[float, float, float, float]:
     return x0 + 0.35, y0 + 0.35, x1 - 0.35, y1 - 0.35
 
 
+def plain_name(name: str) -> str:
+    """The name of a package without what an import adds to it: "C_0402 (KiCad) (2)" is a C_0402."""
+    return re.sub(r"(?: \((?:(?:KiCad|Altium|Proteus)(?: \d+)?|\d+)\))+$", "", name)
+
+
+#: Packages with two pads whose body is made of blocks, so that it can follow the pads.
+_TWO_PADS = re.compile(r"(?:R|C|L|LED)_(?:0402|0603|0805|1206)|D_SOD-123|D_SMA")
+
+
+def _turned(fp: FootprintDef) -> tuple[int, int, int]:
+    """Quarter turns and middle of a part with two pads. Other programs may draw it upright or off the centre."""
+    a, b = fp.pads
+    x, y = b.x - a.x, b.y - a.y
+    quarter = (0 if x >= 0 else 2) if abs(x) >= abs(y) else (1 if y > 0 else 3)
+    return quarter, (a.x + b.x) // 2, (a.y + b.y) // 2
+
+
+def _quarter(x: float, y: float, turns: int) -> tuple[float, float]:
+    for _ in range(turns % 4):
+        x, y = -y, x
+    return x, y
+
+
+def _along_the_pads(fp: FootprintDef, turns: int, x: int, y: int) -> list[Solid] | None:
+    """The body of the package lying flat, brought to where the pads are."""
+    pads = []
+    for p in fp.pads:
+        px, py = _quarter(p.x - x, p.y - y, -turns)
+        pads.append(replace(p, x=round(px), y=round(py), rotation=(p.rotation - 90 * turns) % 360))
+    made = _make(replace(fp, pads=tuple(pads)))
+    result: list[Solid] = []
+    for s in made or ():
+        assert isinstance(s, Block)
+        a, b = _quarter(s.x0, s.y0, turns), _quarter(s.x1, s.y1, turns)
+        (x0, x1), (y0, y1) = sorted((a[0], b[0])), sorted((a[1], b[1]))
+        result.append(Block(x0 + x / 1e6, y0 + y / 1e6, s.z0, x1 + x / 1e6, y1 + y / 1e6, s.z1, s.color))
+    return result if made is not None else None
+
+
 def _make(fp: FootprintDef) -> list[Solid] | None:
-    name = fp.name
+    name = plain_name(fp.name)
+    if len(fp.pads) == 2 and _TWO_PADS.fullmatch(name) and (place := _turned(fp)) != (0, 0, 0):
+        return _along_the_pads(fp, *place)
     x0, y0, x1, y1 = _span(fp)
     if m := re.fullmatch(r"(R|C|L|LED)_(0402|0603|0805|1206)", name):
         length, width = _CHIPS[m[2]]

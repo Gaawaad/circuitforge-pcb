@@ -34,7 +34,7 @@ from ..ai.prompts import NOTHING_DONE, Exchange, Task, messages
 from ..ai.proposals import Cache, Step, plan, shortcomings
 from ..ai.providers import PROVIDERS, AIError, Connection, Message, Trouble
 from ..ai.router import GRADES, KIND_OF, KINDS, Candidate, Kind, Measured, Routed, Router, line_up
-from ..core.checks import Issue, Severity
+from ..core.checks import Issue, Severity, priority_of
 from ..core.drc_rules import RULES as BOARD_RULES
 from ..core.erc import RULES as SHEET_RULES
 from ..core.model import Component
@@ -1057,7 +1057,8 @@ class AssistantPanel(QWidget):
         """What the rule check knows for certain, which needs no AI."""
         rule = (BOARD_RULES if issue.code in BOARD_RULES else SHEET_RULES)[issue.code]
         measured, required = values(issue, self.state.fmt)
-        rows = [("Rule", rule.title), ("Severity", issue.severity.value)]
+        rows = [("Rule", rule.title), ("Priority", priority_of(rule, issue.severity).value)]
+        rows.append(("Severity", issue.severity.value))
         if issue.location and issue.code in BOARD_RULES:
             rows.append(("Where", f"{self.state.fmt(issue.location[0])}, {self.state.fmt(issue.location[1])}"))
         rows += [(name, value) for name, value in (("Measured", measured), ("Required", required)) if value]

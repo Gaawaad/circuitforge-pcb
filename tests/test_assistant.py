@@ -297,10 +297,7 @@ def test_the_messages_panel_repairs_one_or_all(bench, monkeypatch):
     unroute(bench, "OUT")
     messages, state = bench.w.pcb.messages, bench.w.state
     monkeypatch.setattr(fixing.ProposalDialog, "exec", lambda _d: YES)
-    item = next(
-        i for i in range(messages.tree.topLevelItemCount()) if "TIMING" in messages.tree.topLevelItem(i).text(1)
-    )
-    messages.tree.setCurrentItem(messages.tree.topLevelItem(item))
+    messages.tree.setCurrentItem(next(i for i in messages.items() if "TIMING" in i.text(1)))
     QTest.mouseClick(messages.fix_button, Qt.MouseButton.LeftButton)
     bench.wait()
     left = {state.board.net_name(r.net) for r in state.conn.rats}

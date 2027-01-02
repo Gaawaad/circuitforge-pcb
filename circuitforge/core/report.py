@@ -9,7 +9,7 @@ from datetime import datetime
 from html import escape
 
 from .. import __version__
-from .checks import CheckResult, Issue, Severity
+from .checks import CheckResult, Issue, Severity, priority_of, priority_of_issue
 from .drc_rules import RULES
 from .model import Board, Component
 from .presets import PRESETS
@@ -46,7 +46,7 @@ def _rows(board: Board, result: CheckResult, unit: Unit) -> list[list[str]]:
         return format_length(nm, unit)
 
     rows = []
-    entries = [(i, i.severity.value, "") for i in result.issues]
+    entries = [(i, i.severity.value, "") for i in sorted(result.issues, key=lambda i: priority_of_issue(i, RULES))]
     entries += [(i, "Accepted", a.reason) for i, a in result.excluded]
     for issue, state, reason in entries:
         place = f"{fmt(issue.location[0])}, {fmt(issue.location[1])}" if issue.location else ""
@@ -63,12 +63,24 @@ def _rows(board: Board, result: CheckResult, unit: Unit) -> list[list[str]]:
                 required,
                 rule.explanation,
                 reason,
+                priority_of(rule, issue.severity).value,
             ]
         )
     return rows
 
 
-HEADERS = ["Severity", "Rule", "Problem", "Objects", "Location (x, y)", "Measured", "Required", "Explanation", "Reason"]
+HEADERS = [
+    "Severity",
+    "Rule",
+    "Problem",
+    "Objects",
+    "Location (x, y)",
+    "Measured",
+    "Required",
+    "Explanation",
+    "Reason",
+    "Priority",
+]
 
 
 def to_csv(board: Board, result: CheckResult, unit: Unit) -> str:
@@ -112,12 +124,12 @@ def to_html(board: Board, result: CheckResult, unit: Unit, name: str, now: datet
     rows = _rows(board, result, unit)
     if rows:
         parts += ["<h2>Problems</h2>", "<table>", row(["Severity", *HEADERS[2:7]], "th")]
-        for state, rule, text, objects, place, measured, required, explanation, reason in rows:
+        for state, rule, text, objects, place, measured, required, explanation, reason, priority in rows:
             note = f"Accepted: {reason}" if reason else explanation
             parts.append(
                 row(
                     [
-                        f'<span class="{state}">{state}</span>',
+                        f'<span class="{state}">{state}</span><br><small>{priority}</small>',
                         f"{escape(text)}<br><small>{escape(note)} [{rule}]</small>",
                         f"<small>{escape(objects)}</small>",
                         place,

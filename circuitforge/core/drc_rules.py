@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from .checks import Rule, Severity
+from .checks import Priority, Rule, Severity
 
 E, W, INFO = Severity.ERROR, Severity.WARNING, Severity.INFO
+CRITICAL, LOW = Priority.CRITICAL, Priority.LOW
 
 RULES = {
     r.id: r
@@ -22,12 +23,14 @@ RULES = {
             E,
             "Copper of different nets touches, so the nets are joined on the finished board. Reroute one of them, or "
             "put both on the same net if that is what you want.",
+            priority=CRITICAL,
         ),
         Rule(
             "unrouted",
             "Connection is not routed",
             E,
             "Both ends belong to the same net but no copper joins them. Route a trace between them.",
+            priority=CRITICAL,
         ),
         Rule(
             "pad-without-net",
@@ -128,6 +131,7 @@ RULES = {
             "Object crosses the board edge",
             E,
             "Anything beyond the outline or over a cut-out is cut off. Move it, or change the edge.",
+            priority=CRITICAL,
         ),
         Rule(
             "body-overlap",
@@ -135,6 +139,7 @@ RULES = {
             E,
             "The bodies of two parts run into each other, so they cannot both be mounted. Move one of them. Sizes come "
             "from the 3D model, or from a typical body of the package.",
+            priority=CRITICAL,
         ),
         Rule(
             "body-pins",
@@ -192,6 +197,7 @@ RULES = {
             "Board outline is not usable",
             E,
             "It must be a single closed shape whose sides do not cross.",
+            priority=CRITICAL,
         ),
         Rule(
             "cutout-invalid",
@@ -199,6 +205,7 @@ RULES = {
             E,
             "A cut-out is a closed shape inside the board that touches neither the board edge nor another cut-out. "
             "Move it, change its shape, or delete it.",
+            priority=CRITICAL,
         ),
         Rule(
             "courtyard-overlap",
@@ -217,12 +224,14 @@ RULES = {
             "Silkscreen too close to a pad or hole",
             W,
             "Ink on a pad disturbs soldering, so manufacturers cut it away. Move the parts apart, or the text away, if the marking matters.",
+            priority=LOW,
         ),
         Rule(
             "silk-overlap",
             "Silkscreens overlap",
             W,
             "The markings will be hard to read. Move the parts or the text apart.",
+            priority=LOW,
         ),
         Rule(
             "silk-edge",

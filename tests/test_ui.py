@@ -255,6 +255,7 @@ def test_routing_refuses_shorts(ui):
     ui.click(*ui.pad("R2.2"))
     ui.click(*ui.pad("R1.2"))
     ui.click(*ui.pad("R2.1"))
+    ui.w.actions_["go_around"].trigger()  # off
     ui.key(Qt.Key.Key_X)
     ui.click(*ui.pad("R1.1"))
     ui.click(*ui.pad("R2.2"))  # straight through R1.2 and R2.1
@@ -575,6 +576,7 @@ def test_every_tool_and_menu_action_runs(ui, monkeypatch):
     monkeypatch.setattr("circuitforge.ui.main_window.QFileDialog.getSaveFileName", lambda *_a: ("", ""))
     monkeypatch.setattr(ui.w.sheet.canvas, "ask_text", lambda *_a: None)
     monkeypatch.setattr(ui.w.sheet.canvas, "ask", lambda *_a: False)
+    monkeypatch.setattr("circuitforge.ui.main_window.QFileDialog.getExistingDirectory", lambda *_a: "")
     monkeypatch.setattr("circuitforge.ui.fab_view.QFileDialog.getOpenFileNames", lambda *_a: ([], ""))
     monkeypatch.setattr("circuitforge.ui.fixing.ProposalDialog.exec", lambda _d: 0)
     monkeypatch.setattr("circuitforge.ui.assistant.AISettingsDialog.exec", lambda _d: 0)
