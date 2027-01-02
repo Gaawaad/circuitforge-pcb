@@ -127,7 +127,9 @@ class CardGrid(QScrollArea):
 
     def arrange(self, cards: list[ShapeCard]) -> None:
         bar = self.verticalScrollBar().sizeHint().width()
-        room = max(1, (self.maximumViewportSize().width() - bar) // CARD_WIDTH)
+        # With a wide font, the texts and the button of a card need more than usual.
+        width = max([CARD_WIDTH, *(c.minimumSizeHint().width() + self._grid.horizontalSpacing() for c in cards)])
+        room = max(1, (self.maximumViewportSize().width() - bar) // width)
         columns = min(room, math.ceil(math.sqrt(len(cards)))) or 1
         if cards == self._cards and columns == self.columns:
             return
