@@ -736,6 +736,7 @@ class MainWindow(QMainWindow):
         for workspace in self.workspaces.values():
             workspace.canvas.cursorMoved.connect(self._show_position)
             workspace.messages.fixRequested.connect(self.fixer.fix)
+            workspace.messages.forceRequested.connect(lambda issue: self.fixer.force([issue]))
             workspace.messages.fixAllRequested.connect(lambda key=workspace.key: self.fixer.fix_all((key,)))
             workspace.messages.explainRequested.connect(
                 lambda issue: self._ask_assistant(lambda: self.assistant.explain(issue))

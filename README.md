@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection; only 3D models of library parts are fetched when you want them. An optional AI assistant can use a service of your choice.
 
-Version 3.14 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, projects can be exported to KiCad, and Gerber and drill files of any program can be viewed.
+Version 3.17 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, projects can be exported to KiCad, and Gerber and drill files of any program can be viewed.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -143,9 +143,13 @@ python -m circuitforge
 
 The Windows program brings ngspice along. From source, install it for the simulation: `apt install ngspice`, `brew install ngspice`, or on Windows `python packaging\get_ngspice.py`. Everything else works without it.
 
+![Messages divided by priority, with Force repair for what is left](docs/screenshot-priorities.png)
+
+*Problems are sorted by priority. Force repair moves other parts and traces to solve what Fix all leaves.*
+
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.14
+## What works in 3.17
 
 | Area | Features |
 | --- | --- |
@@ -172,8 +176,8 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Differential pairs | Pairs found by the names of their nets, a trace width worked out for an impedance from the layers of the board, both traces routed together around corners and through vias, equal lengths, and rules for length, distance and impedance |
 | Silkscreen text | Free text on the top and the bottom in six fonts, with any height, line width and rotation, one or more lines; edited on the board, in the panel or several at once; included in production files, 3D view and rule checks |
 | Copper zones | Zones of any shape or over the whole board, own clearance, thermal spokes or solid joints, priorities, islands removed or kept; filled again after every edit |
-| Design rules | 35 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, cut-outs, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each |
-| Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on all layers, with vias to inner planes, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made. The search runs beside your work, with live progress for every problem |
+| Design rules | 35 rules, checked while you edit or on request (F7): clearances, short circuits, open connections, trace widths, vias, drills, annular rings, hole spacing, board edge, cut-outs, overlapping parts, silkscreen, zones, colliding bodies, parts past the edge or too tall. Markers on the board, measured and required values, an explanation for each, sorted by priority from critical to low |
+| Repairs | **Fix** and **Fix all** for reported problems: routing of missing connections on all layers, with vias to inner planes, moving parts that overlap, sizes of traces and vias, short circuits, silkscreen, open supply pins, numbering, footprints and more. Every repair is tried on a copy and checked first, and shown before it is made. **Force fix** may also move other parts, draw their traces again and make the board larger. The search runs beside your work, with live progress for every problem |
 | Simulation | Operating point, DC sweep, AC response and behaviour over time with ngspice; probes in the schematic, plots with markers, tables of voltages, currents and power; generic models for common parts or SPICE models of your own; explanations when a circuit cannot be calculated ([more](docs/simulation.md)) |
 | Calculators | Trace width, voltage drop, vias, heat, voltage divider, LED resistor, RC filter, decoupling and impedance, each with its formula, assumptions and limits; a look at the capacitors of every supply pin ([more](docs/calculators.md)) |
 | Placement and tidying | Placements, board sizes and shapes side by side, with a recommendation and its reasons: connectors go to the edges where inputs, outputs and the supply belong; the number of copper layers and the nets for each; your goal, heat, strong currents, noise, fast signals and locked parts count; whether parts on both sides are worth it; worked out in the background and kept; suggested places for selected parts; and shorter ways with clean 45° corners for existing traces; shown with their effect on the rule checks before anything changes |

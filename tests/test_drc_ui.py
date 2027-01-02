@@ -35,13 +35,12 @@ def codes(ui) -> list[str]:  # noqa: F811
 
 
 def rows(ui) -> list[str]:  # noqa: F811
-    tree = ui.w.pcb.messages.tree
-    return ["|".join(tree.topLevelItem(r).text(c) for c in range(5)) for r in range(tree.topLevelItemCount())]
+    return ["|".join(item.text(c) for c in range(5)) for item in ui.w.pcb.messages.items()]
 
 
 def select_row(ui, text: str) -> None:  # noqa: F811
     panel = ui.w.pcb.messages
-    item = next(panel.tree.topLevelItem(i) for i, row in enumerate(rows(ui)) if text in row)
+    item = next(item for item, row in zip(panel.items(), rows(ui), strict=True) if text in row)
     panel.tree.setCurrentItem(item)
     panel.tree.itemClicked.emit(item, 1)
     ui.settle()

@@ -66,7 +66,7 @@ def marks(desk):
     tree = desk.w.pcb.messages.tree
     column = tree.columnCount() - 1
     assert not tree.isColumnHidden(column)
-    return {i.text(1): i.text(column) for i in (tree.topLevelItem(n) for n in range(tree.topLevelItemCount()))}
+    return {i.text(1): i.text(column) for i in desk.w.pcb.messages.items()}
 
 
 def found(desk):

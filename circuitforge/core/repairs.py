@@ -138,7 +138,7 @@ def update_board(board: Board, sheet: Schematic) -> Changes:
     plan = plan_board_update(sheet, board, skip_problems=True)
     if not plan.changes:
         return {}
-    return plan.changes | place_new_parts(_applied(board, plan.changes), plan.added)
+    return plan.changes | place_new_parts(applied(board, plan.changes), plan.added)
 
 
 def repair_all(
@@ -154,7 +154,7 @@ def repair_all(
 
     With ``linked``, repairs of the schematic also reach the board. ``tell`` hears about
     every step. When the thread is cancelled, what was found until then is returned."""
-    run = _Run(board, sheet, time.monotonic() + seconds, wanted, linked, tell)
+    run = Run(board, sheet, time.monotonic() + seconds, wanted, linked, tell)
     try:
         run.begin(sides)
         if "schematic" in sides:
@@ -200,7 +200,7 @@ def _serious(issues: Iterable[Issue]) -> list[Issue]:
     return [i for i in issues if i.severity is not Severity.INFO]
 
 
-class _Run:
+class Run:
     """One run over all problems, on copies of the design."""
 
     def __init__(
@@ -216,7 +216,7 @@ class _Run:
         self.board, self.sheet = board.snapshot(), Schematic(dict(sheet.objects))
         self.stop, self.wanted, self.linked, self.tell = stop, wanted, linked, tell
         self.done: list[Repair] = []
-        self.start: list[Issue] = []
+        self.start: list[Issue] = []  # what this run is about
         self.why: dict[str, str] = {}
         self.no_way: set[str] = set()  # nets that could not be routed completely
         self.on_sheet: list[Issue] = []  # what is reported now
@@ -268,14 +268,14 @@ class _Run:
             return
         board, sheet = self.board, self.sheet
         if found.board:
-            board = found.after.board if found.after else _applied(board, found.board)
+            board = found.after.board if found.after else applied(board, found.board)
         if found.sheet:
             sheet = Schematic(dict(sheet.objects))
             sheet.apply(found.sheet)
             on_sheet = _serious(check_sheet(sheet, self.original).issues)
             if self.linked and self.original.components:
                 found.board = update_board(board, sheet)
-                board = _applied(board, found.board) if found.board else board
+                board = applied(board, found.board) if found.board else board
         else:
             on_sheet = self.on_sheet
         now = self.now
@@ -284,6 +284,10 @@ class _Run:
         found.after = None
         self.board, self.sheet, self.now, self.on_sheet = board, sheet, now, on_sheet
         self.done.append(found)
+
+    def careful(self, issue: Issue, seconds: float) -> Repair | None:
+        """The repair of one problem as it is now."""
+        return repair(issue, self.board, self.sheet, min(seconds, self.stop - time.monotonic()), self.now, self.why)
 
     def repair_sheet(self) -> None:
         tried: set[str] = set()
@@ -307,7 +311,7 @@ class _Run:
             if not waiting:
                 break
             # Parts first, copper next and missing connections last, because each can upset the ones after it.
-            issue = min(waiting, key=lambda i: _ORDER.index(i.code) if i.code in _ORDER else len(_ORDER) // 2)
+            issue = min(waiting, key=turn_of)
             if issue.code == "unrouted":
                 tried |= {i.key for i in waiting if i.code == "unrouted"}
                 self.route()
@@ -321,8 +325,7 @@ class _Run:
                     continue
             tried.add(issue.key)
             self.say(issue.text, [issue])
-            seconds = min(10.0, self.stop - time.monotonic())
-            found = repair(issue, self.board, self.sheet, seconds, self.now, self.why)
+            found = self.careful(issue, 10.0)
             self.take(found)
             if found:  # there may be a way now where there was none
                 tried = {k for k in tried if not k.startswith("unrouted|")}
@@ -458,7 +461,7 @@ def _settled(board: Board, now: Checked, wording: str, wishes: Changes, group: l
     for _ in range(8):
         if not wishes:
             return None
-        after = check_board(_applied(board, wishes))
+        after = check_board(applied(board, wishes))
         effect = compare_boards(now, after)
         bad = {k for i in _serious(effect.new) for k in i.objects} & wishes.keys()
         open_ = still_open(group, after.result.issues)
@@ -478,12 +481,12 @@ def _settled(board: Board, now: Checked, wording: str, wishes: Changes, group: l
 def _rerouted_vias(board: Board, now: Checked, issues: list[Issue], nets: list[str], stop: float) -> Repair | None:
     """Take out vias that are too small and route their nets again. Nets that this does not help stay as they are."""
     gone = [v for k in dict.fromkeys(i.objects[0] for i in issues) if isinstance(v := board.objects[k], Via)]
-    changes = _replaced(board, now, gone, nets, min(stop, time.monotonic() + 2 * len(nets)))
+    changes = replaced(board, now, gone, nets, min(stop, time.monotonic() + 2 * len(nets)))
     by_net: dict[str, Changes] = defaultdict(dict)
     for key, obj in changes.items():
         by_net[getattr(obj or board.objects[key], "net", None) or ""][key] = obj
     for _ in range(4):
-        after = check_board(_applied(board, {k: o for own in by_net.values() for k, o in own.items()}))
+        after = check_board(applied(board, {k: o for own in by_net.values() for k, o in own.items()}))
         effect = compare_boards(now, after)
         bad = {_net_of(i) for i in effect.new if i.code == "unrouted"}
         touched = {k for i in _serious(effect.new) for k in i.objects}
@@ -673,7 +676,7 @@ def _route_everything(board: Board, now: Checked, seconds: float, tell: autorout
     changes = found.changes
     # Leave out the nets whose new copper breaks a rule, and look again.
     for _ in range(5):
-        after = check_board(_applied(board, changes))
+        after = check_board(applied(board, changes))
         effect = compare_boards(now, after)
         errors = [i for i in effect.new if i.severity is Severity.ERROR]
         if not errors:
@@ -717,7 +720,7 @@ def _routed_text(board: Board, changes: Changes, count: int) -> str:
 # -- trying --------------------------------------------------------------------
 
 
-def _applied(board: Board, changes: Changes) -> Board:
+def applied(board: Board, changes: Changes) -> Board:
     copy = board.snapshot()
     copy.apply(changes)
     return copy
@@ -746,7 +749,7 @@ def _best(
             if not on_board and not on_sheet:
                 continue
             if now is not None:
-                checked = check_board(_applied(board, on_board))
+                checked = check_board(applied(board, on_board))
                 effect = compare_boards(now, checked)
             else:
                 after = Schematic(dict(sheet.objects))
@@ -754,7 +757,7 @@ def _best(
                 effect = compare_sheets(sheet, after, board)
         except (OperationError, IntegrityError):
             continue
-        if not any(i.key == issue.key or _same_net(i, issue) for i in effect.solved) or effect.count(Severity.ERROR):
+        if not any(i.key == issue.key or same_net(i, issue) for i in effect.solved) or effect.count(Severity.ERROR):
             continue
         found = Repair(_wording(text, board, on_board), on_board, on_sheet, effect, issue, after=checked)
         warnings = effect.count(Severity.WARNING)
@@ -778,7 +781,7 @@ def _wording(text: str, board: Board, changes: Changes) -> str:
     return text
 
 
-def _same_net(a: Issue, b: Issue) -> bool:
+def same_net(a: Issue, b: Issue) -> bool:
     return a.code == b.code == "unrouted" and a.key.split("|")[1] == b.key.split("|")[1]
 
 
@@ -812,6 +815,11 @@ _ORDER = (
     "silk-overlap",
     "silk-over-pad",
 )
+
+
+def turn_of(issue: Issue) -> int:
+    """Parts first, copper next and missing connections last."""
+    return _ORDER.index(issue.code) if issue.code in _ORDER else len(_ORDER) // 2
 
 
 def _board_ways(issue: Issue, board: Board, now: Checked, stop: float) -> Iterator[Way]:
@@ -903,7 +911,7 @@ def _rerouted(board: Board, now: Checked, copper: list[Trace | Via], stop: float
         yield (
             f"{REROUTE}{board.net_name(net)} another way",
             lambda: (
-                _replaced(board, now, own, {net}, stop),
+                replaced(board, now, own, {net}, stop),
                 {},
             ),
         )
@@ -911,12 +919,12 @@ def _rerouted(board: Board, now: Checked, copper: list[Trace | Via], stop: float
         [net] = by_net
         if now.conn.nets[net].pads <= 12:
             every = [o for o in board.objects.values() if isinstance(o, (Trace, Via)) and o.net == net]
-            yield f"Route {board.net_name(net)} again", lambda: (_replaced(board, now, every, {net}, stop), {})
+            yield f"Route {board.net_name(net)} again", lambda: (replaced(board, now, every, {net}, stop), {})
     if loose := [o for o in copper if o.net is None]:
         yield "Remove copper that belongs to no net", lambda: (dict.fromkeys(o.id for o in loose), {})
 
 
-def _replaced(
+def replaced(
     board: Board,
     now: Checked,
     gone: Iterable[Trace | Via],
@@ -926,7 +934,7 @@ def _replaced(
 ) -> Changes:
     changes = _pruned(board, now, {**(also or {}), **{o.id: None for o in gone}}, nets)
     widths = {n: usual_width(board, n) for n in nets}  # as they were
-    found = route_missing(_applied(board, changes), nets, _left(stop), widths=widths)
+    found = route_missing(applied(board, changes), nets, _left(stop), widths=widths)
     return changes | found.changes
 
 
@@ -947,7 +955,7 @@ def _pruned(board: Board, now: Checked, changes: Changes, nets: Collection[str])
     own: dict[str, list[int]] = defaultdict(list)
     for i, item in enumerate(conn.items):
         own[item.owner].append(i)
-    fresh = [i for i in copper_items(_applied(board, changes)) if i.owner in changes]
+    fresh = [i for i in copper_items(applied(board, changes)) if i.owner in changes]
     changes = dict(changes)
 
     def is_loose(i: int, trace: Trace) -> bool:
@@ -991,7 +999,7 @@ def _wider(board: Board, now: Checked, copper: list[Trace | Via], stop: float) -
             yield (
                 f"Route {name} again with wider traces",
                 lambda: (
-                    _replaced(board, now, own, {net}, stop),
+                    replaced(board, now, own, {net}, stop),
                     {},
                 ),
             )
@@ -1011,11 +1019,12 @@ def _bigger_vias(board: Board, now: Checked, copper: list[Trace | Via], stop: fl
             )
         if via.net:
             net = via.net
-            yield f"{REROUTE}{name} another way", lambda: (_replaced(board, now, [via], {net}, stop), {})
+            yield f"{REROUTE}{name} another way", lambda: (replaced(board, now, [via], {net}, stop), {})
 
 
 def _moved(board: Board, now: Checked, parts: list[Component], stop: float) -> Iterator[Way]:
     """Move one part to the closest free place, small parts before large ones."""
+    missing = {r.net for r in now.conn.rats}  # before this, so nobody expects them to be routed by it
     for part in sorted(parts, key=lambda c: (len(c.footprint.pads), c.ref))[:3]:
         near = _touching(board, now, part)
         at = part.position
@@ -1032,9 +1041,10 @@ def _moved(board: Board, now: Checked, parts: list[Component], stop: float) -> I
                 spot = find_spot(board, turned, at, [o.id for o in near])
                 if spot is None or (spot == part.position and turned == part):
                     return {}, {}
-                nets = {o.net for o in near if o.net}
+                # Pads that lay on those of the other part were joined without a trace, and need one now.
+                nets = {o.net for o in near if o.net} | ({n for _, n in part.pad_nets} - missing)
                 there = replace(turned, position=spot)
-                return _replaced(board, now, near, nets, stop, {part.id: there}), {}
+                return replaced(board, now, near, nets, stop, {part.id: there}), {}
 
             what = f"Move {part.ref} to a free place" + (" and turn it" if turn else "")
             yield what + (" and route it again" if near else ""), make
@@ -1307,14 +1317,22 @@ def _without_tail(sheet: Schematic, key: str) -> SheetChanges:
 
 
 __all__ = [
+    "DECIDE",
+    "NO_WAY",
+    "TIME_UP",
     "Progress",
     "Repair",
     "Repairs",
+    "Run",
+    "applied",
     "own_via_limits",
     "refit",
     "repair",
     "repair_all",
+    "replaced",
     "route_nets",
+    "same_net",
     "still_open",
+    "turn_of",
     "update_board",
 ]

@@ -11,7 +11,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from itertools import combinations
 
-from .checks import CheckResult, Issue, Rule, Severity, judge
+from .checks import CheckResult, Issue, Priority, Rule, Severity, judge
 from .geometry import Point
 from .library import footprint_library
 from .model import FootprintDef
@@ -19,6 +19,7 @@ from .netlist import Netlist, PinRef, SheetNet, build_netlist
 from .schematic import NoConnect, PinType, Schematic, Symbol
 
 E, W = Severity.ERROR, Severity.WARNING
+CRITICAL, LOW = Priority.CRITICAL, Priority.LOW
 
 
 RULES = {
@@ -26,22 +27,22 @@ RULES = {
     for r in (
         Rule("input-unconnected", "Input or supply pin is not connected", E),
         Rule("pin-unconnected", "Other pin is not connected", W),
-        Rule("output-conflict", "Outputs are connected together", E),
+        Rule("output-conflict", "Outputs are connected together", E, priority=CRITICAL),
         Rule("pin-conflict", "Pin types do not suit each other", W),
-        Rule("power-short", "Different supplies are connected together", E),
-        Rule("power-missing", "Supply pins without a supply", E),
+        Rule("power-short", "Different supplies are connected together", E, priority=CRITICAL),
+        Rule("power-missing", "Supply pins without a supply", E, priority=CRITICAL),
         Rule("input-undriven", "Inputs that nothing drives", W),
         Rule("duplicate-reference", "Two parts have the same reference", E),
         Rule("not-annotated", "Part has no reference number", E),
         Rule("footprint-missing", "Part has no footprint", W),
         Rule("footprint-unknown", "Footprint is not in the library", E),
-        Rule("pin-map-invalid", "Pins do not match the footprint's pads", E),
-        Rule("pad-unused", "Footprint has pads without a pin", W),
+        Rule("pin-map-invalid", "Pins do not match the footprint's pads", E, priority=CRITICAL),
+        Rule("pad-unused", "Footprint has pads without a pin", W, priority=LOW),
         Rule("name-conflict", "One net has several names", W),
-        Rule("name-case", "Names differ only in upper and lower case", W),
+        Rule("name-case", "Names differ only in upper and lower case", W, priority=LOW),
         Rule("label-single", "Label is used only once and joins nothing", W),
         Rule("wire-loose", "Wire end touches nothing", W),
-        Rule("mark-floating", "Label, junction or no-connect mark touches nothing", W),
+        Rule("mark-floating", "Label, junction or no-connect mark touches nothing", W, priority=LOW),
         Rule("no-connect-used", "Pin marked as not connected is connected", W),
     )
 }

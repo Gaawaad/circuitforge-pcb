@@ -62,6 +62,7 @@ circuitforge/
     placing.py        finds free room for a part
     sheet_edits.py    schematic edits by name, such as "connect U1.4 to VCC"
     repairs.py        repairs for reported problems, each tried and checked on a copy
+    forcing.py        repairs that may move other parts, redraw traces and make the board larger
     arrange.py        places for all parts, found by simulated annealing
     ports.py          what connectors are for, and the places at the edges of a board
     placements.py     several placements of a board, measured, compared and explained
@@ -293,6 +294,8 @@ An import is a function from a path to an `Imported`: a new project, the name of
 **Orders are carried out.** A message that tells the program to do something opens the preview by itself. An answer to it that proposes nothing is sent back once with the list of actions, because small models tend to describe an edit instead of proposing it. Orders to remove copper that leave nothing to guess are read by `commands.py` without a model; a single word that it does not know leaves the order to the model. Zones have no names, so the data calls them "zone1" and so on, and an answer is tied to their ids when it is read.
 
 **Repairs never guess.** For each rule, `repairs.py` lists ways to solve a problem. Each way is tried on a copy and both checks run again. It counts only if the problem is gone and no error is new; the way with the fewest new warnings wins. Rules without an entry need a decision by the user. Many problems of one kind are first repaired together, with one check for all of them; what does not fit is left to the single repairs.
+
+**Forced repairs go further, in steps.** `forcing.py` runs only when the user asks. It tries gentle ways first: a part moves to one of the nearest places that are free of other parts, and the copper there is routed again. Then the parts around the problem are arranged anew, and last the board grows on one side. The same check decides. If nothing else helps, a result that leaves a connection to route is offered for parts that overlap, and the preview says so.
 
 **Repairs outlive edits.** The search works on a snapshot while the user goes on. Each repair, or each piece of a large one, knows the objects that it changes as they were. `refit` makes them again on the design as it is now and drops those whose objects were edited, whose problem is gone, or that would cause a new problem.
 

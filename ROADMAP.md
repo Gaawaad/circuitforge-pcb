@@ -529,6 +529,19 @@ Acceptance: the recommendation takes noise and fast signals into account, and sa
 | The user can correct what is noisy, sensitive or fast | Done | `test_choices_are_used_and_remembered` |
 | Corrections from the user's own boards | Open | |
 
+## Version 3.17: priorities and forced repairs
+
+Asked for by the user on 2027-01-02.
+
+Acceptance: important errors such as overlapping parts can be solved by the program, and the list of problems is divided by priority.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Parts that overlap with joined pads are moved apart | Done | `test_parts_whose_pads_lay_on_each_other_are_moved_apart_and_joined_by_a_trace` |
+| A forced repair for what is left | Done | `test_a_part_without_room_is_forced_to_fit`, `test_force_is_offered_for_what_fix_all_leaves`, `test_one_problem_can_be_forced_from_the_list` |
+| The board grows only as the last resort | Done | `test_a_board_gets_larger_on_one_side_only` |
+| Problems divided into critical, high, medium and low | Done | `test_priority`, `test_the_list_is_divided_by_priority_and_remembers_closed_groups` |
+
 ## Later versions
 
 | Version | Scope |
@@ -559,6 +572,7 @@ Acceptance: the recommendation takes noise and fast signals into account, and sa
 | 3.12 | Done: search, comparison and memory for the 3D shapes of packages |
 | 3.13 | Done: recommended board size, shape and copper layers, goals, heat, strong currents and locked parts, worked out in the background |
 | 3.14 | Done: noise and fast signals, and parts on both sides, in the recommendations |
+| 3.17 | Done: problems sorted by priority, and forced repairs |
 | 3.x (idea) | Limits and cost of JLCPCB, OSH Park and AISLER in the recommendations; real prices need up-to-date figures from each maker |
 | 3.x | Design variants, board panels, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |

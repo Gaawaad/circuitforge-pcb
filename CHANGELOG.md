@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.17.0
+
+Problems sorted by priority, and repairs that do not give up so early.
+
+- **Priorities.** The Messages panel divides the problems into **Critical**, **High**, **Medium** and **Low**, with the number of each. Click the arrow of a group to close it. Point at its name to read what it means. When you change the severity of a rule, its priority follows. Reports show the priority too
+- **Overlapping parts are moved apart.** When the pads of two parts on the same net lay on each other, such as a capacitor on a pin of a chip, **Fix** moved the part but did not join the pads with a trace. That left an open connection, so the repair was refused. Now the trace is drawn
+- **Force fix** for what **Fix** cannot solve. It may move other parts, draw their traces again, and as the last resort make the board larger on one side. After **Fix all**, **Force repair** does this for everything that is left. You see every change before it is made, and Ctrl+Z takes it back
+
+Problems that moving things cannot solve, such as a part that is too tall, still need a decision from you, and say so.
+
 ## 3.14.0
 
 Noise, fast signals and parts on both sides in the recommendations.

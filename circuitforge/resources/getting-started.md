@@ -138,7 +138,7 @@ Double-click a text to edit it, drag it to move it, press **R** to turn it and *
 
 ## 8. Check and save
 
-The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters. **Fix** looks for a repair of the chosen line and **Fix all** for repairs of everything, such as routes for missing connections. A bar above the list shows the progress, and the list shows which problems are waiting, being worked on, repaired or not repairable. You can go on working meanwhile, and **Stop** keeps what was found. You see the result before anything changes.
+The Messages panel lists what is left to do and what breaks a design rule. Circles mark the places on the board. Click a line to go there and to read why it matters. **Fix** looks for a repair of the chosen line and **Fix all** for repairs of everything, such as routes for missing connections. A bar above the list shows the progress, and the list shows which problems are waiting, being worked on, repaired or not repairable. You can go on working meanwhile, and **Stop** keeps what was found. You see the result before anything changes. The problems are divided by priority, from **Critical** to **Low**. When **Fix** finds nothing, **Force fix** may also move other parts, draw their traces again or make the board larger.
 
 - **Rules** sets the limits. Start from your manufacturer's preset, and give supplies wider traces with a net class.
 - **Accept** keeps a violation and notes your reason.
