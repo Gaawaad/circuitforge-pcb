@@ -32,6 +32,8 @@ class Counterpart:
     unused: tuple[str, ...] = ()
     #: pins that the old symbol did not have and that may need a connection
     missing: tuple[str, ...] = ()
+    #: pins of the old symbol that the user left without a place, so that they lose their connections
+    dropped: tuple[str, ...] = ()
 
 
 class NoCounterpart(Exception):
@@ -216,6 +218,8 @@ def spellings(name: str) -> list[str]:
     """A part number as the library may write it, the closest first."""
     name = re.sub(r"\.(?:IEC|DM|BUS)$", "", name.strip())
     found = [name]
+    if re.fullmatch(r"4(?:LS|HCT?|ALS|ACT?|F|S)\d{2,4}", name):
+        found.append(f"7{name}")  # the first character is often lost when a picture is read
     if match := re.fullmatch(r"(?:SN|DM|HD|MC|MM|CD|M)?[75]4([A-Z]{0,4}?)(\d{2,4})[A-Z]{0,2}", name):
         found += [f"74{f}{match[2]}" for f in dict.fromkeys((match[1], "LS", "HC", "HCT", "")) if f is not None]
     if match := re.fullmatch(r"(?:CD|HEF|HCF|MC1|TC)?(4\d{3})[A-Z]{0,3}", name):

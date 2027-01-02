@@ -24,7 +24,7 @@ from .project import Project
 from .schematic import GRID, Label, NoConnect, PinType, Schematic, Symbol, SymbolDef, Wire
 from .sheet_edits import attach
 from .sheet_ops import SheetChanges, add_wires, preview
-from .symbols import is_supply, supply_symbol
+from .symbols import BLOCKS, is_supply, supply_symbol, symbol_library
 
 #: Categories of the symbols that the readers of other programs make.
 FOREIGN = ("Proteus", "Altium", "KiCad")
@@ -49,8 +49,13 @@ class Converted:
 
 
 def foreign(sch: Schematic) -> list[Symbol]:
-    """Parts that were only drawn by another program."""
-    return [s for s in sch.parts if s.symbol.category in FOREIGN]
+    """Parts that were only drawn by another program, or made from a list of pins."""
+    known = symbol_library()
+    return [
+        s
+        for s in sch.parts
+        if s.symbol.category in FOREIGN or (s.symbol.category == BLOCKS and s.symbol.name not in known)
+    ]
 
 
 def convert(
@@ -126,6 +131,14 @@ def _exchanged(
     sch: Schematic, before: Netlist, part: Symbol, match: Counterpart
 ) -> tuple[SheetChanges, Schematic, Netlist]:
     """The changes, and the schematic and its nets after them."""
+    opened: SheetChanges = {}
+    if match.dropped:
+        spots = {part.pin_position(p) for p in part.symbol.pins if p.number in match.dropped}
+        opened = {m.id: None for m in sch.no_connects if m.sheet == part.sheet and m.position in spots}
+        left = tuple(p for p in part.symbol.pins if p.number in match.pins)
+        part = replace(part, symbol=replace(part.symbol, pins=left))
+        sch = preview(sch, {**opened, part.id: part})
+        before = build_netlist(sch)
     here = sch.on(part.sheet)
     near = _around(here, part)
     for place in (near, here) if len(near.objects) < len(here.objects) else (here,):
@@ -136,7 +149,7 @@ def _exchanged(
             after = preview(sch, found)
             nets = build_netlist(after)
             if _same(before, nets, part, match):
-                return found, after, nets
+                return opened | found, after, nets
     raise OperationError("there is no room for the library part without changing connections")
 
 

@@ -125,6 +125,7 @@ circuitforge/
     papers.py         pages, text and pictures of PDF files, Word files and pictures
     counterparts.py   which library part stands for a part of another program, and which pin for which
     conversion.py     exchanges parts of a schematic for these, and keeps every connection
+    pin_matching.py   which pin is likely which when the user picks another part, and what each is joined to
     part_search.py    recommends parts for something that the library lacks
     drafting.py       draws a schematic from a list of parts and connections
   ai/                 no Qt imports, and core does not import it (enforced by a test)

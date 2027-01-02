@@ -59,14 +59,64 @@ def test_a_part_that_is_not_certain_can_be_chosen(old, monkeypatch):
     assert next(p for p in sheet.design.parts if p.ref == "U1").symbol.name.startswith("74LS47")
 
 
-def test_a_part_with_other_pins_cannot_be_chosen(old):
-    chip = next(p for p in old.state.sheet.design.parts if p.ref == "U1")
-    chooser = PartChooser(old.w, chip, None, old.w)
-    chooser.search.setText("resistor")
+def test_any_part_can_be_chosen_by_matching_pins(old, monkeypatch):
+    sheet = old.state.sheet
+    chip = next(p for p in sheet.design.parts if p.ref == "DSW1")
+    chooser = PartChooser(old.w, chip, None, old.w, library_parts.links_of(old.w, chip))
+    chooser.search.setText("Connector 2x05")
     chooser.find()
-    assert chooser.list.count() and not chooser.use.isEnabled()
+    assert chooser._symbol.name == "Connector_2x05" and chooser.use.isEnabled()
+    first, second = chooser._choices["1"], chooser._choices["2"]
+    first.setCurrentIndex(first.findData("2"))
+    chooser._matched_by_hand("1")
+    assert second.currentData() is None and "Not matched yet: 2" in chooser.fit.text()
+    assert chooser.match.dropped == ("2",) and chooser.use.isEnabled()
+    for box in chooser._choices.values():
+        box.setCurrentIndex(0)
+    chooser._check()
+    assert not chooser.use.isEnabled() and "Choose in the list" in chooser.fit.text()
     chooser.search.setText("qqqqzzzz")
     chooser.find()
-    assert "Nothing found" in chooser.fit.text()
+    assert "Nothing found" in chooser.fit.text() and not chooser.use.isEnabled()
     chooser._find()
     assert chooser.more == "qqqqzzzz"
+
+
+def test_a_part_of_the_schematic_is_exchanged_for_any_other(old, monkeypatch):
+    sheet = old.state.sheet
+    chip = next(p for p in sheet.design.parts if p.ref == "DSW1")
+    before = {r.label for r in sheet.netlist.by_pin[chip.id, "8"].pins}
+
+    def pick(chooser):
+        chooser.search.setText("Connector 2x05")
+        chooser.find()
+        box = chooser._choices["3"]
+        box.setCurrentIndex(0)
+        chooser._matched_by_hand("3")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(PartChooser, "exec", pick)
+    assert library_parts.exchange_one(old.w, chip)
+    new = sheet.design.objects[chip.id]
+    assert new.symbol.name == "Connector_2x05"
+    assert {r.label for r in sheet.netlist.by_pin[chip.id, "8"].pins} == before
+    assert len(sheet.netlist.by_pin[chip.id, "1"].pins) > 1
+    alone = sheet.netlist.by_pin.get((chip.id, "3"))
+    assert alone is None or len(alone.pins) == 1
+
+
+def test_the_library_panel_can_be_divided(old):
+    for key in ("schematic", "pcb"):
+        space = old.w.workspaces.get(key) or next(iter(old.w.workspaces.values()))
+        old.w.show_workspace(space.key)
+        old.settle()
+        panel = space.library
+        high = sum(panel.split.sizes())
+        panel.split.setSizes([high - 80, 80])
+        less = panel.tree.height()
+        panel.split.setSizes([60, high - 60])
+        assert panel.tree.height() < less, "the list gets smaller and the picture larger"
+        panel.split.setSizes([high, 0])
+        assert panel.split.sizes()[1] == 0 and panel.tree.height() >= less, "all the room is for the list"
+        for button in (panel.own.new, panel.own.edit, panel.own.delete):
+            assert button.minimumWidth() > button.fontMetrics().horizontalAdvance(button.text())

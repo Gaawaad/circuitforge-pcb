@@ -209,7 +209,12 @@ def apply_style(app: QApplication, theme: Theme) -> None:
         QListView::indicator:selected, QTableView::indicator:selected {{ border-color: {theme.window}; }}
         QListView::indicator:checked:selected, QTableView::indicator:checked:selected {{ background: {theme.window}; }}
         QLineEdit[invalid="true"] {{ border: 1px solid {theme.error}; }}
-        QMainWindow::separator {{ background: {theme.border}; width: 3px; height: 3px; }}
+        QMainWindow::separator {{ background: {theme.border}; width: 6px; height: 6px; }}
+        QMainWindow::separator:hover {{ background: {theme.accent}; }}
+        QSplitter::handle {{ background: {theme.border}; border-radius: 2px; }}
+        QSplitter::handle:vertical {{ margin: 2px 0; }}
+        QSplitter::handle:horizontal {{ margin: 0 2px; }}
+        QSplitter::handle:hover {{ background: {theme.accent}; }}
         QLabel[role="muted"] {{ color: {theme.muted}; }}
         QLabel[role="error"] {{ color: {theme.error}; }}
         QLabel[role="heading"] {{ font-weight: 600; }}

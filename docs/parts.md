@@ -22,7 +22,8 @@
 
 Circuits from Proteus files, pictures, documents and descriptions are made of library parts. The program takes a part only when every used pin has its place there. Otherwise the drawing stays, and **Schematic > Use library parts** recommends similar ones.
 
-- **Choose** shows the recommendations for one part. Type another name to search the library and the collection.
+- **Choose** shows the recommendations for one part. Type another name to search the library and the collection. Below the picture, choose which pin of the new part each old pin becomes. What can be told from names and connections is filled in. Pins that you leave open lose their connections.
+- **Use another library part** in the menu of a part (right-click) does this for any part of the schematic, and **Change part** in a draft.
 - When nothing fits, the links below the list search websites for the part. They open your browser. Only the name of the part is in the address. Download the part for KiCad and add it with **Library > Import parts**.
 - Footprints that are on the PCB stay as they are.
 

@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollArea,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTreeWidget,
@@ -235,13 +236,14 @@ class OwnPartsRow(QHBoxLayout):
         self.edit.clicked.connect(lambda: panel.editRequested.emit(panel.current()))
         self.delete.clicked.connect(lambda: panel.deleteRequested.emit(panel.current()))
         for button in (self.new, self.edit, self.delete):
-            button.setMinimumWidth(40)
             self.addWidget(button)
         self.show_part(None, False)
 
     def show_part(self, part: object | None, own: bool) -> None:
         self.edit.setEnabled(part is not None)
         self.edit.setText("Edit" if own or part is None else "Edit a copy")
+        for button in (self.new, self.edit, self.delete):  # room for all words, also in a narrow panel
+            button.setMinimumWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
         self.delete.setEnabled(own)
         self.delete.setToolTip("Delete from my library" if own or part is None else "Built-in parts stay")
 
@@ -252,6 +254,38 @@ def more_parts(panel: Any) -> QPushButton:
     button.setToolTip("Search thousands of parts with symbol, footprint and 3D model (Ctrl+L)")
     button.clicked.connect(lambda: panel.findRequested.emit(panel.search.text().strip()))
     return button
+
+
+#: Heights of the list and the picture at first. Only their ratio counts.
+LIBRARY_SIZES = [260, 200]
+
+
+def arrange_library(panel: Any, noun: str) -> None:
+    """The list above and the picture below, with a handle between them. Dragged to the end, it hides the picture."""
+    panel.tree.setMinimumHeight(60)
+    panel.preview.setMinimumHeight(50)
+    picture = QWidget()
+    column = QVBoxLayout(picture)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.addWidget(panel.preview, 1)
+    column.addWidget(panel.details)
+    panel.split = QSplitter(Qt.Orientation.Vertical)
+    panel.split.setHandleWidth(8)
+    panel.split.addWidget(panel.tree)
+    panel.split.addWidget(picture)
+    panel.split.setCollapsible(0, False)
+    panel.split.setStretchFactor(0, 1)
+    panel.split.setStretchFactor(1, 0)
+    panel.split.setSizes(LIBRARY_SIZES)
+    panel.split.handle(1).setToolTip("Drag to give the list or the picture more room")
+    layout = QVBoxLayout(panel)
+    layout.setContentsMargins(8, 8, 8, 8)
+    layout.addWidget(panel.search)
+    layout.addWidget(panel.split, 1)
+    layout.addWidget(more_parts(panel))
+    layout.addWidget(panel.button)
+    panel.own = OwnPartsRow(panel, noun)
+    layout.addLayout(panel.own)
 
 
 def refill(panel: Any) -> None:
@@ -291,16 +325,7 @@ class LibraryPanel(QWidget):
         self.details.setProperty("role", "muted")
         self.button = QPushButton("Place on board")
         self.button.setEnabled(False)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.addWidget(self.search)
-        layout.addWidget(self.tree, 1)
-        layout.addWidget(more_parts(self))
-        layout.addWidget(self.preview)
-        layout.addWidget(self.details)
-        layout.addWidget(self.button)
-        self.own = OwnPartsRow(self, "footprint")
-        layout.addLayout(self.own)
+        arrange_library(self, "footprint")
         self.search.textChanged.connect(self.fill)
         self.tree.currentItemChanged.connect(self._changed)
         self.tree.itemActivated.connect(lambda _i: self._place())
