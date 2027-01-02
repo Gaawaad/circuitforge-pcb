@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection; only 3D models of library parts are fetched when you want them. An optional AI assistant can use a service of your choice.
 
-Version 3.17 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, projects can be exported to KiCad, and Gerber and drill files of any program can be viewed.
+Version 3.18 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, projects can be exported to KiCad, and Gerber and drill files of any program can be viewed.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -149,19 +149,20 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.17
+## What works in 3.18
 
 | Area | Features |
 | --- | --- |
 | Projects | New, open, save, Save As, recent files, autosave, crash recovery, a backup of the previous save |
 | Examples | Sixteen circuits with schematic and routed board, eleven of them with a simulation: 555 blinker, two-LED flasher, power supply, night light, motor speed control, LED chaser, microphone preamplifier, LM386 amplifier, low-pass filter, level shifter, Arduino-compatible board. Five have inner copper layers: step-down converter, stepper motor driver, RP2040 board and ESP32 board with 4 layers, and an STM32 board with Ethernet with 6 |
-| Proteus projects | Import of Proteus 8 files (`.pdsprj`, tested with 8.6 and 8.13) as a new project, with a report of what was changed or left out; the original is never written to |
+| Proteus projects | Import of Proteus 8 files (`.pdsprj`, tested with 8.6 and 8.13) as a new project whose schematic is made of library parts, with a report of what was changed or left out; the original is never written to |
 | KiCad projects | Import of KiCad 6 to 10 projects (`.kicad_pro`, `.kicad_sch`, `.kicad_pcb`) with all their sheets, inner copper layers, net classes and limits, and a report of what was changed or left out; the originals are never written to |
 | Export to KiCad | Schematic and PCB as a project for KiCad 7 and newer, in a new folder, with its own libraries and a report of what differs |
 | Altium projects | Import of Altium Designer projects (`.PrjPcb`, `.SchDoc`, `.PcbDoc`) with all their sheets, inner copper layers and planes, copper areas, net classes and limits, and a report of what was changed or left out; the originals are never written to |
 | Gerber and drill files | Files of any program, also in ZIP and TAR archives: each layer recognised, shown and explained by a click, and compared with the open board ([more](docs/file-formats.md)) |
 | Other files | About 40 programs are recognised by the content of a file, with a hint how to get its design into CircuitForge |
-| Schematic | 43 symbols with search and preview, several sheets that names join, a PDF of all sheets, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
+| Library parts for circuits that were read | Parts of Proteus files, pictures, documents and descriptions become parts of the library with the same connections; similar parts are recommended for missing ones, with links to websites that have them; also for an open circuit, with a list of all exchanges before they are made |
+| Schematic | 62 symbols with search and preview, several sheets that names join, a PDF of all sheets, wires, junctions, net labels, ground and power symbols, references, values, free properties, automatic numbering; wires follow moved parts |
 | Parts collection | 22,445 parts and 15,234 footprints of the KiCad libraries, searched by name or purpose without an internet connection; symbol, footprint and 3D model in one window; footprints with a pad for every pin; 3D models fetched when they are needed; import of parts for KiCad from websites ([more](docs/parts.md)) |
 | Own parts | Editors for symbols and footprints, common packages from their dimensions, symbols from a list of pins, a list of problems while you draw, a library for all projects, import and export |
 | Electrical rules | 19 rules, checked while you draw. Each can be an error, a warning, information or off. Single violations can be accepted with a written reason |
@@ -169,7 +170,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | PCB to schematic | References and values changed on the board can be taken back |
 | Finding parts | **Show in schematic** and **Show in PCB** go from the selected parts to the same parts on the other side and highlight them |
 | Board | 2 to 32 copper layers with names, distances and dielectric constants of your own; rectangular, round and free outlines with rounded corners; cut-outs as rectangles, circles, slots or any shape; sides, corners and radii that can be dragged or typed; an edge that follows the parts and leaves out empty areas |
-| Parts | 66 footprints, search and preview, rotation, both board sides, references and values |
+| Parts | 71 footprints, search and preview, rotation, both board sides, references and values |
 | Nets | Connect pad to pad, assign by pad, rename, delete, merge, highlight |
 | Routing | Traces drawn by hand go around pads, traces, vias, holes and cut-outs at the distance of the rules; 45°, 90° and free corners, on every copper layer, vias while routing, width selection, prevention of short circuits, automatic routes with 45° corners and a width that suits the net, a warning where a trace comes too close |
 | Equal lengths | Groups of nets, such as a data bus, whose traces get the same length: the length of every net in view, waves with 45° corners for the shorter ones, a tolerance or a fixed length for each group |

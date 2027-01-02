@@ -436,7 +436,7 @@ def _build() -> list[FootprintDef]:
     lib += [_header(1, n) for n in (2, 3, 4, 5, 6, 8, 10)]
     lib += [_header(2, n) for n in (2, 3, 5, 8, 10)]
 
-    for pins, row in ((8, 7.62), (14, 7.62), (16, 7.62), (28, 7.62), (28, 15.24), (40, 15.24)):
+    for pins, row in ((4, 7.62), (8, 7.62), (14, 7.62), (16, 7.62), (28, 7.62), (28, 15.24), (40, 15.24)):
         lib.append(
             _dual_row(
                 f"DIP-{pins}_W{row}",
@@ -449,6 +449,46 @@ def _build() -> list[FootprintDef]:
                 drill=0.8,
             )
         )
+    lib.append(
+        _dual_row(
+            "Display_7Segment_0.56in",
+            "7-segment display, one digit of 0.56 inch, 10 pins",
+            10,
+            2.54,
+            15.24,
+            (1.6, 1.6),
+            19.0,
+            drill=0.8,
+            category="Displays",
+        )
+    )
+    lib.append(_chip("Fuse_1206", "Fuses", "Chip fuse 1206 (3216 metric)", "F", 2.925, (1.125, 1.75), (3.2, 1.6)))
+    corners = [(1, -3.81, 2.54), (2, -3.81, -2.54), (3, 3.81, -2.54), (4, 3.81, 2.54)]
+    lib.append(
+        _make(
+            "Bridge_DIP-4_W7.62_P5.08",
+            "Diodes",
+            "Bridge rectifier in a DIP-4 case, 5.08 mm between the pins",
+            "D",
+            [_tht(n, x, y, 1.6, 0.8, square=n == 1) for n, x, y in corners],
+            [_box(-2.7, -4.2, 2.7, 4.2)],
+            (-3.2, -4.2, 3.2, 4.2),
+        )
+    )
+    # Seen from above: the common contact is alone on one side, with the coil beside it.
+    places = [(1, -8.5, 0, 3.0, 1.3), (2, -6.55, -6.05, 2.5, 1.0), (3, 5.65, -6.05, 3.0, 1.3)]
+    places += [(4, 5.7, 6.0, 3.0, 1.3), (5, -6.55, 5.95, 2.5, 1.0)]
+    lib.append(
+        _make(
+            "Relay_SPDT_SRD",
+            "Relays",
+            "Relay of the SRD series with one changeover contact: 2 and 5 coil, 1 common, 3 closes, 4 opens",
+            "K",
+            [_tht(n, x, y, size, drill, square=n == 1) for n, x, y, size, drill in places],
+            [_line((-9.9, 2), (-9.9, 7.9), (9.9, 7.9), (9.9, -7.9), (-9.9, -7.9), (-9.9, -2))],
+            (-9.8, -7.6, 9.8, 7.6),
+        )
+    )
     for pins in (8, 14, 16):
         lib.append(
             _dual_row(

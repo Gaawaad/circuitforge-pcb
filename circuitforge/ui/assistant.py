@@ -11,7 +11,7 @@ from html import escape
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QMimeData, Qt, QTimer, QUrl
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QGuiApplication, QKeyEvent
+from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent, QGuiApplication, QKeyEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -25,8 +25,9 @@ from PySide6.QtWidgets import (
 )
 
 from ..ai.answers import LONGEST_NOTE, Answer, Change, Finding
-from ..ai.commands import asks_for_edit, read_note, read_order, wants_steps
+from ..ai.commands import asks_for_edit, read_note, read_order, wants_circuit, wants_library_parts, wants_steps
 from ..ai.context import Context, Design, Scope, Target, build_context
+from ..ai.drafts import Material
 from ..ai.edits import EDITS
 from ..ai.experience import Lesson
 from ..ai.hearing import HEARING, LONGEST, first_heard
@@ -35,10 +36,12 @@ from ..ai.proposals import Cache, Step, plan, shortcomings
 from ..ai.providers import PROVIDERS, AIError, Connection, Message, Trouble
 from ..ai.router import GRADES, KIND_OF, KINDS, Candidate, Kind, Measured, Routed, Router, line_up
 from ..core.checks import Issue, Severity, priority_of
+from ..core.conversion import foreign
 from ..core.drc_rules import RULES as BOARD_RULES
 from ..core.erc import RULES as SHEET_RULES
 from ..core.model import Component
 from ..core.ops import OperationError
+from ..core.part_search import find, recommend, web_searches, wishes
 from ..core.report import values
 from . import chat
 from .ai_dialogs import DataDialog, Receiver
@@ -51,6 +54,7 @@ from .drafter import Drafter, about_papers
 from .earlier_chats import Chat, ChatsDialog
 from .fixing import SIDES, Outcome, describe
 from .learning import Learner
+from .library_parts import called, use_library_parts
 from .notes_dialog import NotesDialog
 from .task import Worker
 from .voice import Recorder, Speaker, VoiceError
@@ -188,6 +192,7 @@ class AssistantPanel(QWidget):
         self.pinned = False
         self._targets: list[Target] = []  # what the links in the conversation lead to
         self._proposals: list[tuple[list[Change], Cache | None]] = []
+        self._searches: list[str] = []  # parts that were recommended something for
         self._offers: list[str] = []  # rules that the assistant suggests to remember
         #: (provider, address) -> whether it may get this project
         self._decided: dict[tuple[str, str], bool] = {}
@@ -576,8 +581,15 @@ class AssistantPanel(QWidget):
         elif text and not self._job and not self.window_.fixer.busy and (order := read_order(text, self.state.board)):
             self.input.clear()
             self._carry_out(text, order)
+        elif text and not self._job and wants_library_parts(text) and foreign(self.state.sheet.design):
+            self.input.clear()
+            self._use_library(text)
         elif text and not self._job and about_papers(text):
             self.drafter.open()
+        elif text and not self._job and self.ai.connected and wants_circuit(text):
+            # A new circuit is drafted as a whole and then drawn with wires, instead of part after part.
+            if self.drafter.ask(Material(text, preferences=tuple(self.ai.guidance(drafting=True)))):
+                self.input.clear()
         elif text and not self._job and self._ask(Task.CHAT, text, self._scope()):
             self.input.clear()
 
@@ -597,6 +609,21 @@ class AssistantPanel(QWidget):
             self.worker.reply(text)
         elif self.worker.start(text):
             self.input.clear()
+
+    def _use_library(self, text: str) -> None:
+        """Exchange drawn parts for library parts. The program does that itself, so it needs no AI service."""
+        self._say(text)
+        parts = foreign(self.state.sheet.design)
+        self._note(f"{plural(len(parts), 'part')} came from another program. Check the library part for each one.")
+        done = use_library_parts(self.window_)
+        left = len(foreign(self.state.sheet.design))
+        if done:
+            said = f"{plural(len(parts) - left, 'part')} of the library took the place of the drawn ones. Ctrl+Z takes them back."
+            said += f" {plural(left, 'part')} stayed as they were." if left else ""
+        else:
+            said = "Nothing was changed."
+        self.history.append(Exchange(text, said))
+        self._note(said)
 
     def _carry_out(self, text: str, order: Change) -> None:
         """An order that needs no AI service, because it leaves nothing to guess."""
@@ -697,7 +724,7 @@ class AssistantPanel(QWidget):
         self, task: Task, question: str, scope: Scope, focus: Sequence[Issue], candidates: list[Candidate]
     ) -> _Request:
         limit = max(c.data_limit for c in candidates)  # what goes to the others is a part of this
-        context = build_context(self.design(), scope, limit, focus, adding=task is not Task.EXPLAIN)
+        context = build_context(self.design(), scope, limit, focus, adding=task is not Task.EXPLAIN, asked=question)
         said = f"{question}\n{ALREADY_TRIED}" if task is Task.FIX else question
         request = _Request(task, question, said, context, candidates)
         request.messages = messages(task, said, context, self.history, self.ai.guidance())
@@ -941,6 +968,7 @@ class AssistantPanel(QWidget):
         self.history.append(Exchange(request.question, _short(result.answer)))
         self._show_answer(self._answer(routed, request))
         self.offer_to_remember(result.answer.remember)
+        self.recommend(result.answer.changes, "" if result.answer.changes else request.question)
         self.learner.failed(result.answer.changes, failed)
         ordered = request.task is Task.CHAT and _is_order(request.question)
         if (request.task is Task.FIX or ordered) and result.answer.changes:
@@ -1040,6 +1068,7 @@ class AssistantPanel(QWidget):
         self.speaker.stop()
         self._repeat = None
         self._blocks, self.history, self._targets, self._proposals, self._offers = [], [], [], [], []
+        self._searches = []
         self.worker.forget()
         self.drafter.readings.clear()
         self.rebuild()
@@ -1068,6 +1097,26 @@ class AssistantPanel(QWidget):
         )
         where = self._target(Target("problem", "Show it", issue, issue.code in BOARD_RULES))
         return f"<table>{table}</table><p>{escape(rule.explanation)} {where}</p>"
+
+    def recommend(self, changes: Sequence[Change], request: str = "") -> None:
+        """Recommends parts for those that the library lacks, and for what a request names when nothing came of it."""
+        rows = [(name, recommend(name, most=4)) for name in missing_parts(changes)]
+        if request and _is_order(request):
+            rows += wishes(request)
+        for name, near in rows[:5]:
+            self._searches.append(name)
+            links = [f"<b>{escape(called(r.name))}</b>" for r in near]
+            found = f"Recommended: {', '.join(links)}." if near else "Nothing similar is in the library."
+            number = len(self._searches) - 1
+            self._add(
+                f'<p>{escape(name)}: {found} <a href="cf:find:{number}">Look at the parts…</a> Or get it for KiCad from '
+                f"{', '.join(self._web(number, n, site) for n, (site, _) in enumerate(web_searches(name)))}, then add it "
+                "with Library &gt; Import parts.</p>"
+            )
+
+    @staticmethod
+    def _web(number: int, site: int, name: str) -> str:
+        return f'<a href="cf:web:{number}:{site}">{escape(name)}</a>'
 
     def _answer(self, routed: Routed, request: _Request) -> chat.Answer:
         result = routed.result
@@ -1157,6 +1206,12 @@ class AssistantPanel(QWidget):
                 self.edit_settings()
             case ["cf", "show", number] if number.isdecimal() and int(number) < len(self._targets):
                 self.show_target(self._targets[int(number)])
+            case ["cf", "find", number] if number.isdecimal() and int(number) < len(self._searches):
+                self.window_.find_parts(self._searches[int(number)])
+            case ["cf", "web", number, site] if number.isdecimal() and int(number) < len(self._searches):
+                links = web_searches(self._searches[int(number)])
+                if site.isdecimal() and int(site) < len(links):
+                    QDesktopServices.openUrl(QUrl(links[int(site)][1]))
             case ["cf", "draft", number] if number.isdecimal():
                 self.drafter.review(int(number))
             case ["cf", "changes", number] if number.isdecimal() and int(number) < len(self._proposals):
@@ -1343,6 +1398,12 @@ def wants_repairs(text: str) -> tuple[str, ...]:
     board = re.search(r"\b(?:pcb|board|layout|traces?|drc)\b", low) or re.search(r"\broute", low)
     sheet = re.search(r"\b(?:schematic|circuit|erc)\b", low)
     return ("pcb",) if board and not sheet else ("schematic",) if sheet and not board else SIDES
+
+
+def missing_parts(changes: Sequence[Change]) -> list[str]:
+    """Parts that should be added, although nothing has their name."""
+    names = dict.fromkeys((c.symbol or "").strip() for c in changes if c.action == "add_part")
+    return [n for n in names if n and find(n) is None]
 
 
 def _is_order(question: str) -> bool:

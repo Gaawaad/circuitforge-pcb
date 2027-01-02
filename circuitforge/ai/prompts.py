@@ -61,9 +61,12 @@ reported problems.
   - connect_pin: target is a pin such as "U1.4", net the net or the pin to join it to. A pin that is already \
 connected needs disconnect_pin first.
   - disconnect_pin, mark_unused: target is a pin.
-  - add_part: symbol is a name from symbols_to_add, value its value, connections such as ["1=VCC","2=GND"], \
+  - add_part: symbol is a name from symbols_to_add, or any part number such as 74LS47: the program searches \
+for it, so never call a part missing. value is its value, connections such as ["1=VCC","2=GND"], \
 target the existing part it belongs to. It is placed and routed automatically.
   - remove_part, flip_part: target is a part.
+  - use_library_parts: target is "all" or parts such as "U1, R3". Rebuilds parts from another program, such as \
+Proteus, as library parts. value may name the part.
   - set_value, set_footprint: target is a part, value the new value or footprint name.
   - move_part: target is a part, x and y its new position, rotation optional. Keep parts on the board and \
 apart, using their size.
@@ -85,8 +88,7 @@ drawn at 45°. Prefer route_net, which also chooses the width.
   - remove_selected: target is "selected".
   - set_board_outline: settings width and height, or points. radius in settings rounds the corners, also alone.
   - fit_board: target is "all". Shrinks the board to its parts and traces and cuts away empty sides. \
-value "rectangle" keeps it a rectangle. settings margin, radius, smallest_cut are optional. Use it instead of working \
-out corners.
+value "rectangle" keeps it a rectangle. settings margin, radius, smallest_cut are optional.
   - add_cutout: a hole or slot without copper: x and y of its middle, settings width, height and \
 radius, or diameter; or points. remove_cutouts: x and y in the cut-out, or target "all".
   - add_board_part: symbol is a footprint, with x and y, for parts that are not in the schematic, such as mounting holes.
@@ -186,7 +188,7 @@ class Result:
 #: For an answer without changes to a user who asked for one. Small models tend to describe the edit instead.
 NOTHING_DONE = (
     "The user asked you to do this, but your answer has no changes. The program can do these actions: "
-    f"{', '.join(ACTIONS)}. If one of them does what the user wants, send the whole JSON object again with it in "
+    f"{', '.join(ACTIONS)}. A part that is not in symbols_to_add can still be added with add_part: the program searches it. If one of them does what the user wants, send the whole JSON object again with it in "
     '"changes". If a decision or information is missing, or no action fits, say in "reply" exactly what.'
 )
 #: Tells what is wrong with an answer, in words for the model, or nothing.

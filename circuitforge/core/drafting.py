@@ -14,6 +14,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 
+from .counterparts import Counterpart
 from .geometry import Point
 from .library import footprint_library
 from .model import natural_key, new_id
@@ -69,6 +70,18 @@ class Circuit:
             [p for p in self.parts if p.ref not in gone],
             [n for n in nets if n.pins],
             [p for p in self.unused if p[0] not in gone],
+        )
+
+    def with_part(self, ref: str, match: Counterpart) -> Circuit:
+        """The circuit with a library part in the place of a block. Pins that it has on top stay open if that is normal."""
+
+        def pin(p: tuple[str, str]) -> tuple[str, str]:
+            return (ref, match.pins[p[1]]) if p[0] == ref else p
+
+        return Circuit(
+            [replace(p, symbol=match.symbol, footprint=match.footprint) if p.ref == ref else p for p in self.parts],
+            [replace(n, pins=tuple(map(pin, n.pins))) for n in self.nets],
+            [*map(pin, self.unused), *((ref, n) for n in match.unused)],
         )
 
 
@@ -268,6 +281,7 @@ class _Drawing:
         self.wires: dict[Cell, dict[int, set[str]]] = defaultdict(dict)  # net -> "h", "v" and "x" for ends and corners
         self._texts: dict[Cell, int] = {}
         self.signs: list[Box] = []  # power symbols and labels
+        self.planned: dict[int, list[Cell]] = {}  # corners of wires that were laid out together with the parts
         self._place_all(spread=not wired)
         for placed in self.placed.values():
             self.objects[placed.symbol.id] = placed.symbol
@@ -301,9 +315,78 @@ class _Drawing:
             left.remove(ref)
             best = self._beside(parts[ref], signals[ref] & reached, spread) if linked else None
             self._take(best or self._apart(parts[ref]))
+            for taken in self._ladder(ref, parts, set(left)):
+                left.remove(taken)
         # Parts between supplies only, such as decoupling capacitors, stand in rows below.
         rest = sorted((r for r in parts if not signals[r]), key=lambda r: (size[r] > 2, natural_key(r)))
         self._rows([parts[r] for r in rest])
+
+    def _ladder(self, ref: str, parts: dict[str, DraftPart], left: set[str]) -> list[str]:
+        """Places a part that is joined to ``ref`` through several small ones, such as a display behind its resistors.
+
+        The small ones stand in a column between the two, in the order of the pins, and each has its own wire. Returns
+        what was placed.
+        """
+        nets, here = self.circuit.nets, self.placed[ref]
+        rungs: dict[str, list[tuple[_Tip, str, int, str, int]]] = defaultdict(list)
+        for tip in here.tips:
+            near = self.net_of.get((ref, tip.number))
+            if near is None or self.supply[near] or len(nets[near].pins) != 2 or not tip.out[0]:
+                continue
+            small, entry = next((p for p in nets[near].pins if p[0] != ref), (ref, ""))
+            if small not in left or len(parts[small].symbol.pins) != 2:
+                continue
+            leaving = next((q.number for q in parts[small].symbol.pins if q.number != entry), "")
+            far = self.net_of.get((small, leaving))
+            if far is None or self.supply[far] or len(nets[far].pins) != 2:
+                continue
+            other, pin = next(p for p in nets[far].pins if p[0] != small)
+            if other in left and other != ref and len(parts[other].symbol.pins) > 3:
+                rungs[other].append((tip, small, near, pin, far))
+        for other, row in sorted(rungs.items(), key=lambda kv: -len(kv[1])):
+            side = row[0][0].out[0]
+            row.sort(key=lambda e: -e[0].at[1])
+            if len(row) < 3 or any(e[0].out[0] != side for e in row):
+                continue
+            turned = (self._symbol(parts[other], (0, 0), t, m) for t, m in self._turns(parts[other]))
+            pins = {e[3] for e in row}
+            model = next((p for p in turned if all(t.out == (-side, 0) for t in p.tips if t.number in pins)), None)
+            if model is None:
+                continue
+            ends = {t.number: t.at for t in model.tips}
+            first, count = row[0][0].at, len(row)
+            placed, x = [], first[0] + side * _even(count + 5)
+            for n, (_, small, near, _, _) in enumerate(row):
+                lying = (self._symbol(parts[small], (0, 0), t, m) for t, m in self._turns(parts[small]))
+                rung = next(
+                    (p for p in lying if any(t.out == (-side, 0) and self._net(t) == near for t in p.tips)), None
+                )
+                if rung is None:
+                    break
+                entry_at = next(t.at for t in rung.tips if self._net(t) == near)
+                step = _even(max(6, rung.room[3] - rung.room[1]))
+                placed.append(model_at(rung, (x - entry_at[0], first[1] - n * step - entry_at[1])))
+            if len(placed) < count:
+                continue
+            out = [next(t.at for t in p.tips if t.out == (side, 0)) for p in placed]
+            edge = max((p[0] for p in out), key=lambda v: v * side) + side * _even(count + 5)
+            top = ends[row[0][3]]
+            placed.append(model_at(model, (edge - top[0], first[1] - top[1])))
+            if not self._free([b for p in placed for b in self._room(p)]):
+                continue
+            tips = {t.number: t.at for t in placed[-1].tips}
+            for n, (tip, _, near, pin, far) in enumerate(row):
+                start, last = (x, out[n][1]), tips[pin]
+                a, b = x - side * (n + 2), out[n][0] + side * (n + 2)
+                self.planned[near] = _bent([tip.at, (a, tip.at[1]), (a, start[1]), start])
+                self.planned[far] = _bent([out[n], (b, out[n][1]), (b, last[1]), last])
+            for p in placed:
+                self._take(p)
+            return [p.symbol.ref for p in placed]
+        return []
+
+    def _net(self, tip: _Tip) -> int | None:
+        return self.net_of.get((tip.ref, tip.number))
 
     def _take(self, placed: _Placed) -> None:
         self.placed[placed.symbol.ref] = placed
@@ -324,9 +407,8 @@ class _Drawing:
         boxes = [(x0 - 1, y0 - 1, x1 + 1, y1 + 1)]
         for tip in placed.tips:
             net = self.net_of.get((tip.ref, tip.number))
-            if net is None:
-                continue
-            boxes.append(_reach(tip, 6 if self.supply[net] else 3))
+            # Nothing may touch an open pin either, or it would be joined.
+            boxes.append(_reach(tip, 1 if net is None else 6 if self.supply[net] else 3))
         return boxes
 
     def _free(self, boxes: Sequence[Box]) -> bool:
@@ -465,7 +547,13 @@ class _Drawing:
             at = [tips[p].at for p in nets[number].pins]
             return max(a[0] for a in at) - min(a[0] for a in at) + max(a[1] for a in at) - min(a[1] for a in at)
 
+        for number, path in self.planned.items():
+            if wired and not any(self._blocked(number, p) or self._crossed(number, p) for p in _points(path)):
+                self._draw_wire(number, path)
+                groups[number] = [[tips[p] for p in nets[number].pins]]
         for number in sorted(signals, key=span):
+            if number in groups:
+                continue
             mine = [tips[p] for p in nets[number].pins]
             groups[number] = self._wire_up(number, mine) if wired else [[t] for t in mine]
         for number in signals:
@@ -583,6 +671,9 @@ class _Drawing:
 
     def _others(self, net: int, at: Cell) -> list[set[str]]:
         return [how for other, how in self.wires.get(at, {}).items() if other != net]
+
+    def _crossed(self, net: int, at: Cell) -> bool:
+        return bool(self._others(net, at))
 
     def _draw_wire(self, net: int, path: list[Cell]) -> None:
         corners = [
@@ -712,6 +803,12 @@ def _shift(box: Box, by: Cell) -> Box:
 def model_at(placed: _Placed, at: Cell) -> _Placed:
     x, y = placed.symbol.position
     return _Placed(replace(placed.symbol, position=(x + at[0] * GRID, y + at[1] * GRID)))
+
+
+def _bent(path: list[Cell]) -> list[Cell]:
+    """Only the corners of a path whose pieces may have no length."""
+    some = [p for n, p in enumerate(path) if n == 0 or p != path[n - 1]]
+    return [p for n, p in enumerate(some) if n in (0, len(some) - 1) or _step(some[n - 1], p) != _step(p, some[n + 1])]
 
 
 def _even(value: int) -> int:

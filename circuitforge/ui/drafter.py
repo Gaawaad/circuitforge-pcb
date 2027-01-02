@@ -48,20 +48,35 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..ai.drafts import Material, Reading, Sheet, as_text, ask, clean_net, find_pin, open_points
+from ..ai.drafts import (
+    Material,
+    Reading,
+    Sheet,
+    as_symbol,
+    as_text,
+    ask,
+    clean_net,
+    exchange_part,
+    find_pin,
+    is_block,
+    open_points,
+)
 from ..ai.prompts import Exchange
 from ..ai.providers import PROVIDERS, AIError, Picture, Provider, Trouble, duration
 from ..ai.router import Candidate, Routed, Router, line_up
 from ..core import papers, sheet_ops
 from ..core.checks import Severity
+from ..core.counterparts import NoCounterpart, counterpart_of
 from ..core.drafting import Circuit, Draft, DraftNet, draw
 from ..core.erc import run_erc
 from ..core.netlist import Spot, build_netlist
 from ..core.ops import OperationError
 from ..core.papers import WHOLE, Area, Drawings, Page, PaperError
-from ..core.schematic import Schematic, Symbol
+from ..core.part_search import recommend
+from ..core.schematic import Schematic, Symbol, SymbolDef
 from .ai_dialogs import DataDialog, Receiver
 from .chat import Answer
+from .library_parts import PartChooser, called, described
 from .render import View
 from .sheet_render import SheetRenderer
 from .theme import Palette
@@ -581,6 +596,7 @@ class DraftDialog(QDialog):
         self._warning = QColor(colors.theme.warning)
         self.out: set[str] = set()  # references that the user does not want
         self.wish = ""  # what the assistant should correct
+        self.search = ""  # what the user wants to look for in Find parts
         self.drawing: Draft | None = None
         head = QLabel(reading.title or "Draft of a circuit", wordWrap=True)
         head.setProperty("role", "heading")
@@ -618,6 +634,7 @@ class DraftDialog(QDialog):
         self.tabs.addTab(self.parts, "")
         self.tabs.addTab(self.nets, "")
         self.parts.itemChanged.connect(self._part_changed)
+        self.parts.cellDoubleClicked.connect(lambda row, column: self.choose(row) if column == 1 else None)
         self.nets.itemChanged.connect(self._net_changed)
         self.parts.currentCellChanged.connect(lambda *_: self._mark())
         self.nets.currentCellChanged.connect(lambda *_: self._mark())
@@ -655,6 +672,7 @@ class DraftDialog(QDialog):
         layout.addWidget(head)
         layout.addWidget(note)
         layout.addWidget(split, 1)
+        layout.addLayout(self._recommend_row())
         layout.addLayout(line)
         layout.addWidget(self.own_sheet)
         layout.addWidget(self.state)
@@ -687,6 +705,62 @@ class DraftDialog(QDialog):
     def circuit(self) -> Circuit:
         """What is left after the user's choice."""
         return self.reading.circuit.without(self.out)
+
+    # -- parts that the library does not have ---------------------------------
+
+    def _recommend_row(self) -> QHBoxLayout:
+        self.unknown = QLabel(wordWrap=True)
+        self.pick = QPushButton("Choose library parts…")
+        self.pick.setAutoDefault(False)
+        self.pick.clicked.connect(self.choose_all)
+        row = QHBoxLayout()
+        row.addWidget(self.unknown, 1)
+        row.addWidget(self.pick)
+        return row
+
+    @property
+    def blocks(self) -> list[int]:
+        """Rows of the parts that are only rectangles, because the library has nothing that surely fits."""
+        rows = enumerate(self.reading.circuit.parts)
+        return [n for n, p in rows if p.ref not in self.out and is_block(p.symbol)]
+
+    def _show_unknown(self) -> None:
+        parts = [self.reading.circuit.parts[n] for n in self.blocks]
+        self.unknown.setVisible(bool(parts))
+        self.pick.setVisible(bool(parts))
+        if [p.ref for p in parts] == getattr(self, "_told", None):
+            return
+        self._told = [p.ref for p in parts]
+        said = []
+        for part in parts[:4]:
+            symbol = as_symbol(part)
+            near = ", ".join(called(r.name) for r in recommend(described(symbol), part.symbol.pins, 3))
+            said.append(f"{part.ref} ({described(symbol)}): {f'perhaps {near}' if near else 'nothing similar found'}")
+        self.unknown.setText(f"Not in the library, so drawn as a plain block. {'; '.join(said)}.")
+
+    def choose_all(self) -> None:
+        for row in self.blocks:
+            if not self.choose(row):
+                break
+
+    def choose(self, row: int) -> bool:
+        """Let the user pick a library part for one of the list. Returns False to stop."""
+        part = self.reading.circuit.parts[row]
+        if not is_block(part.symbol):
+            return False
+        dialog = PartChooser(self.drafter.window, as_symbol(part), None, self)
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        match, more = dialog.match, dialog.more
+        dialog.deleteLater()
+        if accepted and match:
+            self.drafter.chosen[described(as_symbol(part)).casefold()] = match.symbol
+            self.found.reading.circuit = exchange_part(self.reading.circuit, part.ref, match)
+            self._fill()
+            self.renew()
+        elif more:
+            self.search = more
+            self.reject()
+        return accepted
 
     def _sheet_of(self, source: str) -> int | None:
         """The page that "page 3" means."""
@@ -815,6 +889,7 @@ class DraftDialog(QDialog):
         first = [("Not clear", t) for t in reading.unclear]
         first += [("Does not fit", t) for t in open_points(circuit)]
         first += [("Chosen by the assistant", t) for t in reading.assumptions]
+        first += [("Library", t) for t in reading.exchanged]
         if reading.left_out:
             first.append(("Not seen", f"Left out because of the size: {', '.join(reading.left_out)}"))
         if self.found.old_doubts:
@@ -838,6 +913,7 @@ class DraftDialog(QDialog):
         self.state.setProperty("role", "error" if problem else "muted")
         self.state.style().unpolish(self.state)
         self.state.style().polish(self.state)
+        self._show_unknown()
         self.add.setEnabled(self.drawing is not None)
         self.add.setText(f"Add {plural(len(circuit.parts), 'part')} to the schematic")
         self._mark()
@@ -887,6 +963,8 @@ class Drafter:
     readings: list[Found] = field(default_factory=list)
     #: Which services may get documents while this project is open. Apart from the design, which is another matter.
     decided: dict[tuple[str, str], bool] = field(default_factory=dict)
+    #: Library parts that the user picked, by what the drafts call them. A corrected draft then uses them again.
+    chosen: dict[str, SymbolDef] = field(default_factory=dict)
 
     @property
     def window(self):
@@ -1032,6 +1110,11 @@ class Drafter:
     def _drafted(self, routed: Routed, material: Material) -> None:
         reading: Reading = routed.result
         panel = self.panel
+        for part in [p for p in reading.circuit.parts if is_block(p.symbol)]:
+            symbol = as_symbol(part)
+            if known := self.chosen.get(described(symbol).casefold()):
+                with contextlib.suppress(NoCounterpart):
+                    reading.circuit = exchange_part(reading.circuit, part.ref, counterpart_of(symbol, known))
         self.readings.append(Found(reading, material))
         number, circuit = len(self.readings) - 1, reading.circuit
         what = f"{plural(len(circuit.parts), 'part')} and {plural(len(circuit.nets), 'connection')}"
@@ -1058,14 +1141,20 @@ class Drafter:
         found, state = self.readings[number], self.panel.state
         dialog = DraftDialog(self, found)
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
-        drawing, wish, circuit = dialog.drawing, dialog.wish, dialog.circuit
+        drawing, wish, circuit, search = dialog.drawing, dialog.wish, dialog.circuit, dialog.search
         dialog.deleteLater()
+        if search:
+            self.panel._note("The draft waits above. Open it again when the part is in your library.")
+            self.window.find_parts(search)
+            return
         if wish:
             old = replace(found.reading, circuit=circuit)
             self.ask(replace(found.material, notes=_with_wish(found.material.notes, wish), earlier=as_text(old)))
             return
         if not accepted or drawing is None:
             return
+        for name in {p.footprint for p in circuit.parts if p.footprint}:
+            state.ensure_footprint(name)
         self.window.show_workspace("schematic", carry_selection=False)
         if not state.sheet.run("Add drafted circuit", drawing.changes):
             return

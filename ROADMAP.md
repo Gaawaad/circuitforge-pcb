@@ -558,6 +558,21 @@ Acceptance: important errors such as overlapping parts can be solved by the prog
 | The board grows only as the last resort | Done | `test_a_board_gets_larger_on_one_side_only` |
 | Problems divided into critical, high, medium and low | Done | `test_priority`, `test_the_list_is_divided_by_priority_and_remembers_closed_groups` |
 
+## Version 3.18: library parts for circuits that were read
+
+Asked for by the user on 2027-01-02: "i want the readed circuit shown in the schematic from our libiraiy componetes to easy edit", "if any missing part in the lib search for it and recommend the part", "i want that general for any image schematic".
+
+Acceptance: a BCD circuit from Proteus opens with library parts only and the same connections, and a missing part leads to recommendations instead of an end.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Parts of Proteus files become library parts with the same connections | Done | `test_a_bcd_circuit_becomes_parts_of_the_library`, `test_every_turn_keeps_the_connections`; the user's own file was not available |
+| What is not certain stays, and can be chosen | Done | `test_what_is_not_certain_stays`, `test_a_part_that_is_not_certain_can_be_chosen` |
+| The same for pictures, documents and descriptions | Done | `test_a_part_number_in_a_picture_becomes_the_real_part`, `test_a_circuit_described_in_the_chat_is_drafted_with_library_parts` |
+| Missing parts are searched and recommended | Done | `test_search_recommends`, `test_a_missing_part_is_searched_and_recommended` |
+| The assistant exchanges the parts of an open circuit | Done | `test_the_assistant_can_exchange_parts`, `test_rebuilding_with_the_library_needs_no_service` |
+| Downloading parts from websites without the browser | Open | |
+
 ## Later versions
 
 | Version | Scope |
@@ -590,6 +605,7 @@ Acceptance: important errors such as overlapping parts can be solved by the prog
 | 3.14 | Done: noise and fast signals, and parts on both sides, in the recommendations |
 | 3.16 | Done: traces drawn by hand go around obstacles |
 | 3.17 | Done: problems sorted by priority, and forced repairs |
+| 3.18 | Done: circuits that are read use library parts, and missing parts are recommended |
 | 3.x (idea) | Limits and cost of JLCPCB, OSH Park and AISLER in the recommendations; real prices need up-to-date figures from each maker |
 | 3.x | Design variants, board panels, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |

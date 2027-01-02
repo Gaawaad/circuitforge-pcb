@@ -13,7 +13,9 @@ from enum import StrEnum
 from typing import Any
 
 from ..core import ops, rule_ops, sheet_ops
+from ..core.conversion import convert, foreign
 from ..core.corners import is_sharp
+from ..core.counterparts import NoCounterpart, counterpart_of
 from ..core.edge import circle
 from ..core.fitting import fit_board, fit_changes
 from ..core.geometry import Point, bbox_of, dist, point_in_polygon, segment_distance
@@ -41,10 +43,11 @@ from ..core.model import (
 from ..core.netlist import build_netlist
 from ..core.ops import OperationError
 from ..core.pairs import expected, likely_pairs
+from ..core.part_search import find
 from ..core.routing import CornerMode, ObstacleMap, corner_path, path_shapes
 from ..core.rules import LIMIT_LABELS, NET_LIMITS, NetClass
 from ..core.schematic import Schematic
-from ..core.sheet_edits import find_part, same_connections
+from ..core.sheet_edits import UnknownPart, find_part, same_connections
 from ..core.sheet_ops import SheetChanges
 from ..core.units import mm
 from ..core.widths import best_width, usual_width
@@ -702,6 +705,43 @@ def _remove_text(change: Change, board: Board, _sheet: Schematic, _follow: bool)
     return Edit({t.id: None for t in found}, {}, f"Remove {_texts_named(found)}")
 
 
+def short_list(names: Sequence[str], most: int = 4) -> str:
+    return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def _library_parts(change: Change, board: Board, sheet: Schematic, _follow: bool) -> Edit:
+    """Library parts in the place of those that another program drew."""
+    target = change.target.strip()
+    if target.casefold() in (*EVERY, "", "all parts", "schematic", "circuit"):
+        parts = foreign(sheet)
+        if not parts:
+            raise OperationError("All parts of the schematic are from the library already")
+    else:
+        parts = [find_part(sheet, ref) for ref in re.split(r"[,;\s]+", target) if ref]
+    pads = {c.symbol: c.footprint.pad_numbers for c in board.components if c.symbol}
+    chosen = {}
+    if change.value and len(parts) == 1:
+        symbol = find(change.value)
+        if symbol is None:
+            raise UnknownPart(change.value)
+        try:
+            chosen = {parts[0].id: counterpart_of(parts[0], symbol, pads.get(parts[0].id))}
+        except NoCounterpart as exc:
+            raise OperationError(f"{symbol.name} cannot take the place of {parts[0].ref}: {exc}") from exc
+    found = convert(sheet, {p.id for p in parts}, lambda s: pads.get(s.id), chosen)
+    kept = "; ".join(f"{ref} stays, because {why}" for ref, why in found.kept[:5])
+    if not found.done:
+        raise OperationError(kept or "There is nothing to exchange")
+    kinds: dict[str, list[str]] = {}
+    for ref, name in found.done:
+        kinds.setdefault(name.replace("_", " "), []).append(ref)
+    rows = [f"{name} for {short_list(refs)}" for name, refs in sorted(kinds.items(), key=lambda k: len(k[1]))]
+    text = f"Use library parts, with the same connections: {short_list(rows, 10)}"
+    if found.missing:
+        text += f". Connect {', '.join(found.missing[:6])} yourself"
+    return Edit(sheet=found.changes, text=f"{text}. {kept}" if kept else text)
+
+
 def _rename_part(change: Change, board: Board, sheet: Schematic, _follow: bool) -> Edit:
     new, folded = (change.value or "").strip(), change.target.casefold()
     if not new:
@@ -979,4 +1019,5 @@ EDITS: dict[str, Work] = {
     "mirror_symbol": _mirror_symbol,
     "move_to_sheet": _move_to_sheet,
     "rename_sheet": _rename_sheet,
+    "use_library_parts": _library_parts,
 }

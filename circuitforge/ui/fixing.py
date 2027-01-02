@@ -27,7 +27,7 @@ from ..core.model import Board
 from ..core.repairs import Progress, Repairs, own_via_limits, refit, repair, repair_all, still_open
 from ..core.rule_ops import change_rules
 from ..core.rules import LIMIT_LABELS, Limits
-from ..core.schematic import Schematic
+from ..core.schematic import Schematic, Symbol
 from .ai_dialogs import ProposalDialog
 from .ai_settings import Job
 from .fix_bar import FixBar
@@ -440,6 +440,9 @@ class Fixer:
         chosen = dialog.plan
         label = LABELS.get(task.intro or "", AI_LABEL)
         made = task.trial.made
+        for part in chosen.sheet.values():  # the parts collection has footprints that the project may not know yet
+            if isinstance(part, Symbol) and part.footprint:
+                state.ensure_footprint(part.footprint)
         done = bool(chosen.sheet) and state.sheet.run(label, chosen.sheet)
         if done and state.sheet.doc.last:
             made.append((state.sheet.doc, state.sheet.doc.last))

@@ -123,6 +123,9 @@ circuitforge/
     proteus.py        reads Proteus 8 files (docs/proteus-format.md)
     proteus_import.py turns them into a project
     papers.py         pages, text and pictures of PDF files, Word files and pictures
+    counterparts.py   which library part stands for a part of another program, and which pin for which
+    conversion.py     exchanges parts of a schematic for these, and keeps every connection
+    part_search.py    recommends parts for something that the library lacks
     drafting.py       draws a schematic from a list of parts and connections
   ai/                 no Qt imports, and core does not import it (enforced by a test)
     http.py           a small HTTP client that tests can replace
@@ -209,6 +212,7 @@ circuitforge/
                       the calculators
     fixing.py         repairs and proposals: work beside the window, preview, applying
     fix_bar.py        the bar above the list of problems that shows how far that work is
+    library_parts.py  the window that exchanges parts for library parts, and the choice of one
     import_report.py  what an import changed or left out
     kicad_report.py   what was written for KiCad, and what differs there
     recovery.py       autosave and crash recovery

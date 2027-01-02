@@ -12,12 +12,14 @@ from PySide6.QtWidgets import QDialog, QMenu, QMenuBar, QToolBar, QToolButton, Q
 
 from ..core import sheet_ops
 from ..core.checks import Issue, Severity
+from ..core.conversion import FOREIGN
 from ..core.document import Document
 from ..core.ops import OperationError
 from ..core.schematic import GRID, Label, Sheet, Symbol, SymbolDef, sheet_of
 from ..core.symbols import symbol_library
 from ..core.sync import SyncPlan, plan_board_update, plan_schematic_update
 from .base_canvas import ToolEvent
+from .library_parts import use_library_parts
 from .sheet_canvas import SheetCanvas
 from .sheet_dialogs import RulesDialog, UpdateDialog
 from .sheet_panels import ErcPanel, SheetExplorer, SheetProperties, SymbolLibrary
@@ -147,6 +149,15 @@ class SheetWorkspace(Workspace):
             )
         )
         menu.addAction(add("sheet_renumber", "Number all parts again", lambda: self.annotate(True)))
+        menu.addSeparator()
+        menu.addAction(
+            add(
+                "sheet_library_parts",
+                "Use l&ibrary parts…",
+                lambda: use_library_parts(self.window),
+                tip="Exchange parts that came from another program for parts of the library, with the same connections",
+            )
+        )
         menu.addSeparator()
         menu.addAction(probe)
         menu.addAction(
@@ -585,6 +596,8 @@ class SheetWorkspace(Workspace):
             self._fill_move_menu(menu.addMenu("Move to sheet"))
             if len(sheet.selection) == 1 and sheet.selected_symbols():
                 menu.addAction("Edit symbol…", window.own_parts.edit_selected)
+                if sheet.selected_symbols()[0].symbol.category in FOREIGN:
+                    menu.addAction("Use a library part…", lambda: use_library_parts(window, sheet.selection))
             parts: list[Symbol] = [s for s in sheet.selected_symbols() if not s.symbol.power]
             if parts and parts[0].symbol.footprints:
                 sub = menu.addMenu("Footprint")

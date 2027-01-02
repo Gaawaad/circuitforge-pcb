@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from .. import APP_NAME, __version__
 from ..core import examples, importers, kicad_export, ops, project
+from ..core.conversion import foreign
 from ..core.gerber_set import looks_like_fabrication
 from ..core.imported import REPORT, Note
 from ..core.model import BoardInfo, FootprintDef
@@ -49,6 +50,7 @@ from .fab_view import FabPage
 from .fixing import Fixer
 from .import_report import ImportReportDialog, has_report
 from .kicad_report import KicadReportDialog
+from .library_parts import use_library_parts
 from .own_parts import OwnParts
 from .part_finder import ModelFetcher, PartFinder, data_folder
 from .recovery import RecoveryStore
@@ -971,7 +973,10 @@ class MainWindow(QMainWindow):
 
     def show_import_report(self) -> None:
         if has_report(self.state.project.editor):
-            ImportReportDialog(self.state.project.editor, self).show()
+            dialog = ImportReportDialog(self.state.project.editor, self)
+            dialog.library.setVisible(bool(foreign(self.state.sheet.design)))
+            dialog.library.clicked.connect(lambda: (dialog.close(), use_library_parts(self)))
+            dialog.show()
 
     def open_path(self, path: Path) -> bool:
         if path.suffix.lower() != SUFFIX and (

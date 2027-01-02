@@ -85,6 +85,9 @@ class ImportReportDialog(QDialog):
         self.text.document().setDocumentMargin(12)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
+        #: Leads to recommendations for the parts that still look as in the other program.
+        self.library = buttons.addButton("Recommend library parts…", QDialogButtonBox.ButtonRole.ActionRole)
+        self.library.setVisible(False)
         layout = QVBoxLayout(self)
         layout.addWidget(self.text)
         layout.addWidget(buttons)

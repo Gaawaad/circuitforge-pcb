@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.18.0
+
+Circuits that the program reads are made of library parts, which are easy to edit.
+
+- **Proteus projects** open with CircuitForge's own parts instead of copies of the Proteus drawings: resistors, 74LS47, 7-segment displays, DIP switches, terminal blocks and many more. Connections, references, values and the footprints on the PCB stay as they were. A part whose match is not certain keeps its drawing, and the import report lists it
+- **Circuits from pictures, PDF files and descriptions** get the same parts. A part number such as 74LS47 becomes the real part with its pin names
+- **Missing parts are searched.** When the library lacks a part, the program recommends similar ones from its library and its collection of more than 22,000 parts. If none fits, links open a search on websites where you can download the part. Import it with **Library > Import parts**
+- **Schematic > Use library parts** does the same for a circuit that is open already. You see every exchange first, can choose another part, and Ctrl+Z takes it back
+- **The assistant** can do this too: "rebuild it with our library". When you ask for a circuit, it drafts one instead of stopping at a part that it does not know
+- New basic parts: 7-segment displays, DIP switches, relay, fuse, lamp, speaker, thermistor, bridge rectifier, optocoupler and others
+
+Check the pins of a display or relay against its datasheet before you order a board, because makers number them differently.
+
 ## 3.17.0
 
 Problems sorted by priority, and repairs that do not give up so early.

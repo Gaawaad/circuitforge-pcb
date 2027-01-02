@@ -18,6 +18,14 @@
 
 **What was changed.** Symbols with several units, such as the two amplifiers of an LM358, are one drawing here. Pads of a special shape became rectangles, and long holes became round. The window says so where it applies.
 
+## Parts for circuits that were read
+
+Circuits from Proteus files, pictures, documents and descriptions are made of library parts. The program takes a part only when every used pin has its place there. Otherwise the drawing stays, and **Schematic > Use library parts** recommends similar ones.
+
+- **Choose** shows the recommendations for one part. Type another name to search the library and the collection.
+- When nothing fits, the links below the list search websites for the part. They open your browser. Only the name of the part is in the address. Download the part for KiCad and add it with **Library > Import parts**.
+- Footprints that are on the PCB stay as they are.
+
 ## 3D models
 
 All models together take 3.4 GB, so they do not come with the program. Each one is fetched from KiCad's library on gitlab.com when you want it, and then stays on your computer.

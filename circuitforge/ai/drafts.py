@@ -12,11 +12,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from ..core.counterparts import PACKAGE, Counterpart, NoCounterpart, counterpart
 from ..core.drafting import MOST_PARTS, Circuit, DraftNet, DraftPart, footprint_for
 from ..core.model import natural_key
 from ..core.ops import next_reference
-from ..core.schematic import SymbolDef
-from ..core.symbols import block_symbol, is_supply, symbol_library
+from ..core.part_search import find, mentioned
+from ..core.schematic import PinType, Symbol, SymbolDef
+from ..core.symbols import BLOCKS, block_symbol, is_ground, is_supply, symbol_library
 from .answers import BadAnswer, _complete, _json, _object, problems
 from .prompts import preferences
 from .providers import AIError, Message, Picture, Provider, Trouble, Usage
@@ -83,7 +85,9 @@ not parts but nets. ref is unique. package is empty when it is not given.
 - kind is one of these, with the pins in brackets:
 {kinds}
   Use Other for everything else, such as integrated circuits and modules, and list all of its pins in pins as \
-["1=GND","2=TRIG"], with the numbers and names of the document. For the other kinds pins is empty.
+["1=GND","2=TRIG"], with the numbers and names of the document. Write the exact part number in value, such as \
+74LS47: the program has thousands of real parts and takes the symbol from there. If the document does not show the \
+pins, leave pins empty and use the pin names of the datasheet in nets. For the other kinds pins is empty.
 - nets: one entry for each group of pins that are joined, written as reference, dot, and pin number or pin name: \
 "U1.8", "Q1.B", "D1.K". Every pin belongs to one net at most. Name nets as the document does, supplies such as GND, \
 VCC, +5V, and others by what they do.
@@ -162,6 +166,11 @@ class Material:
         rows = [f"What the user wants:\n{self.notes or 'Draft the circuit in these documents.'}"]
         if self.preferences:
             rows.append(preferences(self.preferences))
+        if known := mentioned(self.notes):
+            rows.append(
+                "The program has these parts. Use Other with this value, and these pins:\n"
+                + "\n".join(f"{s.name}: {_pins(s)}" for s in known)
+            )
         shown = 0
         for sheet in self.sheets:
             if sheet.picture:
@@ -191,6 +200,8 @@ class Reading:
     doubts: list[str] = field(default_factory=list)  # what the program found wrong with the list
     usage: Usage = field(default_factory=Usage)
     left_out: list[str] = field(default_factory=list)
+    exchanged: list[str] = field(default_factory=list)  # library parts that took the place of what was read, in words
+    blocks: list[str] = field(default_factory=list)  # references of parts that the library does not have
 
 
 def ask(provider: Provider, material: Material, shrink: bool = True) -> Reading:
@@ -355,7 +366,7 @@ def _reading(raw: dict[str, Any]) -> Reading:
     wanted = {r["ref"].strip() for r in raw["parts"]}
     for item in raw["parts"]:
         ref = re.sub(r"[^\w?+-]", "", item["ref"]) or "?"
-        symbol = library.get(item["kind"])
+        symbol = library.get(item["kind"]) or _by_number(item, raw["nets"])
         if symbol is None:
             symbol, added = _other(item, raw["nets"])
             if added and item["pins"]:
@@ -406,6 +417,7 @@ def _reading(raw: dict[str, Any]) -> Reading:
         pin, _ = find_pin(circuit, written, called)
         if pin and pin not in taken and pin not in circuit.unused:
             circuit.unused.append(pin)
+    circuit, exchanged, blocks = to_library(circuit, {r["ref"].strip(): r["package"] for r in raw["parts"]})
     doubts += open_points(circuit)
     return Reading(
         circuit,
@@ -414,7 +426,85 @@ def _reading(raw: dict[str, Any]) -> Reading:
         [t.strip() for t in raw["unclear"] if t.strip()][:30],
         [t.strip() for t in raw["assumptions"] if t.strip()][:30],
         list(dict.fromkeys(doubts)),
+        exchanged=exchanged,
+        blocks=blocks,
     )
+
+
+def to_library(circuit: Circuit, packages: dict[str, str] | None = None) -> tuple[Circuit, list[str], list[str]]:
+    """Parts of the library in the place of blocks that were made from a list of pins.
+
+    Says what was exchanged, and which blocks are left because the library has nothing that surely fits.
+    """
+    said, blocks = [], []
+    library = symbol_library()
+    for part in list(circuit.parts):
+        if library.get(part.symbol.name) == part.symbol:
+            continue
+        if not is_block(part.symbol):  # from the collection already, only its supplies may be open
+            circuit, joined = _supplied(circuit, part.ref, [p.number for p in part.symbol.pins])
+            said += joined
+            continue
+        try:
+            match = counterpart(as_symbol(part, (packages or {}).get(part.ref, "")))
+        except NoCounterpart:
+            blocks.append(part.ref)
+            continue
+        circuit = circuit.with_part(part.ref, match)
+        said.append(f"{part.ref} is the library part {match.symbol.name.replace('_', ' ')}")
+        circuit, joined = _supplied(circuit, part.ref, match.missing)
+        said += joined
+    return circuit, said, blocks
+
+
+def is_block(symbol: SymbolDef) -> bool:
+    """Whether a symbol is only a rectangle that stands for a part the library does not have."""
+    return symbol.category == BLOCKS and symbol.name not in symbol_library()
+
+
+def as_symbol(part: DraftPart, package: str = "") -> Symbol:
+    """A part of a list as the search for library parts wants it."""
+    symbol = replace(part.symbol, description=f"{part.symbol.description} {part.value}".strip())
+    return Symbol(part.ref, part.ref, part.value, symbol, (0, 0), properties=((PACKAGE, package),) if package else ())
+
+
+def exchange_part(circuit: Circuit, ref: str, match: Counterpart) -> Circuit:
+    """Use the library part that the user picked for a block."""
+    return _supplied(circuit.with_part(ref, match), ref, match.missing)[0]
+
+
+def _supplied(circuit: Circuit, ref: str, pins: Sequence[str]) -> tuple[Circuit, list[str]]:
+    """Join supply pins that a drawing left out, as most do for logic chips, when it is clear to what."""
+    part = circuit.part(ref)
+    assert part
+    used = {p for n in circuit.nets for p in n.pins} | set(circuit.unused)
+    said = []
+    for pin in part.symbol.pins:
+        if pin.number not in pins or (ref, pin.number) in used or pin.type is not PinType.POWER_IN:
+            continue
+        ground = is_ground(pin.name)
+        fits = [n for n in circuit.nets if is_supply(n.name) and is_ground(n.name) == ground]
+        same = [n for n in fits if n.name.casefold() == pin.name.casefold()]
+        fits = same or fits
+        if len(fits) == 1:
+            circuit.nets[circuit.nets.index(fits[0])] = replace(fits[0], pins=(*fits[0].pins, (ref, pin.number)))
+            said.append(f"{ref}.{pin.number} ({pin.name}) goes to {fits[0].name}, although the list does not say so")
+        else:
+            said.append(f"{ref}.{pin.number} ({pin.name}) needs a connection, and the list names none")
+    return circuit, said
+
+
+def _by_number(item: dict[str, Any], nets: Sequence[dict[str, Any]]) -> SymbolDef | None:
+    """The real part when only its number is known, and not its pins."""
+    if item["pins"] or not (found := find(item["value"])):
+        return None
+    circuit = Circuit([DraftPart(item["ref"].strip(), found)])
+    mine = [n for n in _used(nets) if n[0].casefold() == item["ref"].strip().casefold()]
+    return found if all(find_pin(circuit, f"{r}.{p}")[0] for r, _, p in mine) else None
+
+
+def _pins(symbol: SymbolDef) -> str:
+    return ", ".join(f"{p.number}={p.name}" for p in sorted(symbol.pins, key=lambda p: natural_key(p.number)))
 
 
 def open_points(circuit: Circuit) -> list[str]:
@@ -463,7 +553,8 @@ def find_pin(
         name = re.sub(r"[\s_~/!]", "", name.casefold())
         return words.get(name, name)
 
-    named = [p.number for p in part.symbol.pins if p.name and plain(p.name) == plain(pin)]
+    exact = [p.number for p in part.symbol.pins if p.name == pin]  # a decoder has inputs A to D and outputs a to g
+    named = exact if len(exact) == 1 else [p.number for p in part.symbol.pins if p.name and plain(p.name) == plain(pin)]
     if len(named) == 1:
         return (part.ref, named[0]), ""
     if named:

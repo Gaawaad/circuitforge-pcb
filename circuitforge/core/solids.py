@@ -115,7 +115,7 @@ def plain_name(name: str) -> str:
 
 
 #: Packages with two pads whose body is made of blocks, so that it can follow the pads.
-_TWO_PADS = re.compile(r"(?:R|C|L|LED)_(?:0402|0603|0805|1206)|D_SOD-123|D_SMA")
+_TWO_PADS = re.compile(r"(?:R|C|L|LED|Fuse)_(?:0402|0603|0805|1206)|D_SOD-123|D_SMA")
 
 
 def _turned(fp: FootprintDef) -> tuple[int, int, int]:
@@ -153,13 +153,14 @@ def _make(fp: FootprintDef) -> list[Solid] | None:
     if len(fp.pads) == 2 and _TWO_PADS.fullmatch(name) and (place := _turned(fp)) != (0, 0, 0):
         return _along_the_pads(fp, *place)
     x0, y0, x1, y1 = _span(fp)
-    if m := re.fullmatch(r"(R|C|L|LED)_(0402|0603|0805|1206)", name):
+    if m := re.fullmatch(r"(R|C|L|LED|Fuse)_(0402|0603|0805|1206)", name):
         length, width = _CHIPS[m[2]]
         height, color = {
             "R": (0.5, BLACK),
             "C": (min(width, 1.2), TAN),
             "L": (min(width, 1.2), (0.3, 0.3, 0.32)),
             "LED": (0.7, WHITE),
+            "Fuse": (0.6, WHITE),
         }[m[1]]
         return _chip(length, width, height, color)
     if m := re.fullmatch(r"(?:R_Axial|D_DO-35|D_DO-41)_P([\d.]+)", name):
@@ -221,6 +222,14 @@ def _make(fp: FootprintDef) -> list[Solid] | None:
             a, b = sorted((math.copysign(width / 2, x), x + math.copysign(0.15, x)))
             solids += [Block(a, y - 0.7, 1.9, b, y + 0.7, 2.2, METAL)]
         return solids + _pins(fp, 2.2, 0.5)
+    if name.startswith("Display_7Segment"):
+        bars = [(x, y, 5.6, 0.9) for x in (-3.4, 3.4) for y in (-3.4, 3.4)] + [(x, 0, 0.9, 5.2) for x in (-6.8, 0, 6.8)]
+        lit = [_box(w, h, 0.02, RED, 8.0, x, y) for x, y, w, h in bars]
+        return [_box(19.0, 12.6, 7.6, (0.16, 0.16, 0.18), 0.4), *lit, *_pins(fp, 0.4, 0.5)]
+    if name.startswith("Bridge_DIP-4"):
+        return [_box(6.2, 8.2, 3.2, BLACK, 0.5), *_pins(fp, 1.5, 0.5)]
+    if name.startswith("Relay_SPDT"):
+        return [_box(19.0, 15.0, 15.3, (0.1, 0.25, 0.6), 0.2), *_pins(fp, 0.2, 0.6)]
     if m := re.fullmatch(r"(SOIC|TSSOP|LQFP)-(\d+).*", name):
         count = int(m[2])
         pitch, width, height = {"SOIC": (1.27, 3.9, 1.6), "TSSOP": (0.65, 4.4, 1.05), "LQFP": (0.0, 7.0, 1.45)}[m[1]]

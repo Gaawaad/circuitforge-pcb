@@ -203,7 +203,8 @@ The assistant can be wrong. The rule checks are exact; its opinions are not.
 2. Tick the pages to send. Drag over the circuit to send only that part.
 3. Look at what is sent, then choose **Send**. Pictures need a model that can see; AI settings has a choice for it under **Pictures**. For Ollama, gemma4:e4b is one.
 4. Compare the draft with its source. **To check** lists what was hard to read. Change values and connections in the lists, untick parts, or write what is wrong and choose **Correct with AI**.
-5. Choose **Add to the schematic**. **Ctrl+Z** takes it back.
+5. When the library lacks a part, the draft recommends similar ones. Choose one, or search for another.
+6. Choose **Add to the schematic**. **Ctrl+Z** takes it back.
 
 ## Working without a schematic
 
@@ -243,8 +244,9 @@ Compare your footprint with the datasheet once more before you order a board.
 
 1. Choose **File > Import a project** and pick the `.pdsprj` file. The first window has a button for it too.
 2. Read the report. **Please check** lists what may need your attention. You can open it again with **File > Import report**.
-3. Compare the schematic and the PCB with Proteus.
-4. Press **Ctrl+S** to save it as a CircuitForge project. The Proteus file stays as it is.
+3. If the report names parts that kept their Proteus drawing, choose **Recommend library parts** and pick a similar one for each. **Schematic > Use library parts** opens the same window later, also for projects from older versions.
+4. Compare the schematic and the PCB with Proteus.
+5. Press **Ctrl+S** to save it as a CircuitForge project. The Proteus file stays as it is.
 
 Projects of Proteus 8.6 and 8.13 were tested. Simulation models are not taken over.
 
