@@ -37,10 +37,13 @@ from ..core.drc_rules import RULES
 from ..core.mechanics import without_shape
 from ..core.meshes import Mesh, MeshError
 from ..core.model import Component, FootprintDef, Layer, natural_key
-from ..core.output_settings import OUTPUT_ID, ModelRef
+from ..core.output_settings import MASK_COLORS, OUTPUT_ID, PAD_FINISHES, ModelRef
 from ..core.part_models import HOST, OWN, ModelError, is_library_path
 from ..core.shape_memory import ShapeMemory, ShapeMemoryError
-from ..core.shapes import Shape3D, ShapeStore, change_models, follow_others, own_shapes, users
+from ..core.shape_search import sure_shape
+from ..core.shapes import BOX, Shape3D, ShapeStore, change_models, follow_others, own_shapes, users
+from .axes3d import AxesCross
+from .look3d import BACKGROUNDS, Look, save_look, saved_look
 from .part_preview import PartPreview
 from .sheet_dialogs import make_table
 from .state import AppState
@@ -51,10 +54,17 @@ from .widgets import ChoiceCombo, CommitEdit, LengthEdit, Shrinkable, plural
 SOFTWARE_SETTING = "view3d/software"
 REMEMBER_SETTING = "view3d/remember"
 FOCUS_SETTING = "view3d/focus"
+AXES_SETTING = "view3d/axes"
+MOTION_SETTING = "view3d/motion"
+DETAIL_SETTING = "view3d/detail"
+FETCH_SETTING = "parts/fetch_models"  # the user agreed to get models from the internet
 TAB_SETTING = "view3d/tab"  # whether the tab is there when the program starts
 #: Own model files larger than this are not copied for other projects.
 KEEP_BYTES = 50_000_000
+DETAILS = "Use detailed 3D models"
 CHANGE = "Change 3D model"  # what the history calls it
+COLOR, FINISH = "Change board colour", "Change pad finish"
+UNDOABLE = (CHANGE, DETAILS, COLOR, FINISH)  # with the button of the panel
 STEPS = (0.01, 0.05, 0.1, 0.5, 1.0, 5.0)
 TOGETHER = 0.6  # seconds between steps that are undone as one
 AXES = "XYZ"
@@ -77,10 +87,20 @@ class View3DWindow(QWidget):
         folder = part_models.model_folder()
         self.memory = ShapeMemory(folder) if folder else None
         self._asked: set[str] = set()  # footprints of this project whose remembered shape had its turn
+        self._searched: set[str] = set()  # and those that were looked up in KiCad's library
+        self._told_slow = False
         self._fitted = False
-        self.view = View3D()
+        software = settings.value(SOFTWARE_SETTING, False, type=bool)
+        look = saved_look(settings, realistic=not software)
+        self.view = View3D(samples=8 if look.rounds else 4)
         self.view.failed.connect(self._failed)
         self.view.clicked.connect(self._part_clicked)
+        self.view.slow.connect(self._turns_slowly)
+        self.view.plain.connect(self._not_realistic)
+        self.view.set_look(look)
+        self.view.animated = settings.value(MOTION_SETTING, True, type=bool)
+        self.axes = AxesCross(self.view)
+        self.axes.setVisible(settings.value(AXES_SETTING, True, type=bool))
         self.shapes: dict[str, Shape3D] = {}  # by footprint, for the parts that have no shape of their own
         self.own: dict[str, Shape3D] = {}  # by part
         self._search_for: tuple[str, set[str]] = ("", set())  # the parts that the search was opened for
@@ -114,6 +134,15 @@ class View3DWindow(QWidget):
         self.focus.toggled.connect(self._focus_changed)
         bar.addWidget(self.focus)
         bar.addStretch(1)
+        self.quality = ChoiceCombo({"Fast": False, "Realistic": True}, self.view.appearance.realistic)
+        self.quality.setAccessibleName("Quality")
+        self.quality.setToolTip("Realistic has real materials, shadows and reflections. Fast is for slow computers.")
+        self.quality.picked.connect(lambda on: self._set_look(realistic=bool(on)))
+        bar.addWidget(self.quality)
+        self.more = QPushButton("Appearance")
+        self.more.setCheckable(True)
+        self.more.setToolTip("Materials, light, background, colours of the board, axes and movement")
+        bar.addWidget(self.more)
         save = QPushButton("Save picture…")
         save.clicked.connect(self.save_picture)
         bar.addWidget(save)
@@ -141,6 +170,7 @@ class View3DWindow(QWidget):
     def _side_panel(self) -> QWidget:
         panel = QWidget()
         layout = QVBoxLayout(panel)
+        layout.addWidget(self._look_box())
         self.summary = QLabel(wordWrap=True)
         self.summary.setProperty("role", "heading")
         self.table = make_table(["Footprint", "Shape"], 0)
@@ -187,6 +217,7 @@ class View3DWindow(QWidget):
         self.get.clicked.connect(self.get_models)
         self.get.setToolTip(f"The models are in KiCad's library on {HOST}. Only the names of the model files are sent.")
         self._fetching: set[str] = set()
+        self._tried: set[str] = set()  # fetched without a press of the button
         layout.addWidget(self.get)
         for widget in (self.summary, self.table):
             layout.addWidget(widget, 1 if widget is self.table else 0)
@@ -226,6 +257,108 @@ class View3DWindow(QWidget):
         layout.addWidget(self.room)
         layout.addLayout(limits)
         return panel
+
+    def _look_box(self) -> QWidget:
+        """What can be switched on and off, and the colours. Shown with the button Appearance."""
+        box = self.look_box = QWidget()
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 0, 0, 0)
+        self.switches: dict[str, QCheckBox] = {}
+        grid = QGridLayout()
+        column.addLayout(grid)
+        look = self.view.appearance
+        for key, text, hint in (
+            ("materials", "Real materials", "Shiny metal pins and pads, matt plastic and a glossy board"),
+            ("shadows", "Soft shadows", "Shadows of the parts on the board"),
+            ("reflections", "Reflections", "Metal and the board reflect a bright room"),
+            ("smooth", "Smooth surfaces", "Round parts are drawn without edges"),
+        ):
+            self._switch(grid, key, text, hint, getattr(look, key)).toggled.connect(
+                lambda on, k=key: self._set_look(**{k: on})
+            )
+        self._switch(
+            grid,
+            "detail",
+            "Detailed models",
+            f"Parts with a typical body get the model of KiCad's library whose pads are the same. "
+            f"The models come from {HOST}, and only the names of the model files are sent.",
+            self._wants_detail(),
+        ).toggled.connect(self._detail_changed)
+        self._switch(
+            grid, "motion", "Smooth turning", "The board turns to another view instead of jumping", self.view.animated
+        ).toggled.connect(self._motion_changed)
+        self._switch(
+            grid, "axes", "Show axes", "X, Y and Z at the lower left", not self.axes.isHidden()
+        ).toggled.connect(self._axes_changed)
+        form = QFormLayout()
+        self.background = ChoiceCombo({label: key for key, (label, _, _) in BACKGROUNDS.items()}, look.background)
+        self.background.picked.connect(lambda key: self._set_look(background=str(key)))
+        output = self.state.board.output
+        self.mask = ChoiceCombo({label: key for key, label in MASK_COLORS.items()}, output.mask_color)
+        self.mask.setToolTip("The colour of the solder mask, as in the export. It is saved with the project.")
+        self.mask.picked.connect(lambda key: self._set_output(COLOR, mask_color=str(key)))
+        self.finish = ChoiceCombo({label: key for key, label in PAD_FINISHES.items()}, output.pad_finish)
+        self.finish.setToolTip("How the pads look here. Tell the manufacturer yourself which finish you want.")
+        self.finish.picked.connect(lambda key: self._set_output(FINISH, pad_finish=str(key)))
+        for label, widget in (("Background", self.background), ("Board", self.mask), ("Pads", self.finish)):
+            form.addRow(label, widget)
+        column.addLayout(form)
+        self._show_look()
+        self.more.toggled.connect(box.setVisible)
+        box.hide()
+        return box
+
+    def _switch(self, grid: QGridLayout, key: str, text: str, hint: str, on: bool) -> QCheckBox:
+        switch = QCheckBox(text)
+        switch.setObjectName(key)
+        switch.setToolTip(hint)
+        switch.setChecked(on)
+        grid.addWidget(switch, len(self.switches) // 2, len(self.switches) % 2)
+        self.switches[key] = switch
+        return switch
+
+    def _show_look(self) -> None:
+        for key in ("materials", "shadows", "reflections", "smooth"):
+            self.switches[key].setEnabled(self.view.appearance.realistic)
+
+    def _set_look(self, **values) -> None:
+        look: Look = replace(self.view.appearance, **values)
+        save_look(self.settings, look)
+        self.view.set_look(look)
+        self._show_look()
+        if look.shows_metal and self.view.scene.faces and not self.view.scene.metal:
+            self.refresh()
+        else:
+            self._show_selection()
+
+    def _set_output(self, what: str, **values) -> None:
+        output = self.state.board.output
+        self.state.run(what, lambda: {OUTPUT_ID: replace(output, **values)})
+
+    def _motion_changed(self, on: bool) -> None:
+        self.settings.setValue(MOTION_SETTING, on)
+        self.view.arrive()
+        self.view.animated = on
+
+    def _axes_changed(self, on: bool) -> None:
+        self.settings.setValue(AXES_SETTING, on)
+        self.axes.setVisible(on)
+
+    def _turns_slowly(self) -> None:
+        if self.view.appearance.realistic and not self._told_slow:
+            self._told_slow = True
+            self.state.message.emit(
+                "The board turns slowly on this computer. Fast, beside Appearance, is quicker.", False
+            )
+
+    def _not_realistic(self, text: str) -> None:
+        # Inside a paint event, so the widgets change a moment later.
+        QTimer.singleShot(0, self, lambda: self._stay_fast(text))
+
+    def _stay_fast(self, text: str) -> None:
+        self.quality.show_value(False)
+        self._set_look(realistic=False)
+        self.state.message.emit(f"{text}, so the fast one is used", True)
 
     def _align_box(self) -> None:
         """Buttons and numbers that bring a model into place."""
@@ -273,7 +406,7 @@ class View3DWindow(QWidget):
         self.rest.setToolTip("Let the lowest point of the model touch the board. Not for parts with pins in holes.")
         self.rest.clicked.connect(self.rest_on_board)
         self.back = QPushButton("Undo")
-        self.back.setToolTip("Take back the last change of a 3D model")
+        self.back.setToolTip("Take back the last change of a 3D model or a colour")
         self.back.clicked.connect(self.undo_change)
         row_ = QHBoxLayout()
         for button in (self.auto, self.rest):
@@ -310,7 +443,7 @@ class View3DWindow(QWidget):
 
     def _opened(self) -> None:
         self._fitted = False
-        self._asked = set()
+        self._asked, self._searched = set(), set()
         self._select_parts(set())
         self._changed()
 
@@ -337,8 +470,10 @@ class View3DWindow(QWidget):
         self._recall()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
+            self._take_details()
+            board = self.state.board
             shapes = self.store.shapes(board)
-            scene = board_scene(board)
+            scene = board_scene(board, self.view.appearance.shows_metal)
         finally:
             QApplication.restoreOverrideCursor()
         self._put_parts(scene, shapes)
@@ -350,7 +485,10 @@ class View3DWindow(QWidget):
         for key, edit in self.limits.items():
             edit.value = getattr(board.output, key)
             edit.show_text(self.state.fmt(edit.value))
+        for combo, chosen in ((self.mask, board.output.mask_color), (self.finish, board.output.pad_finish)):
+            combo.show_value(chosen)
         self._fill_table()
+        self._fetch_details()
 
     def _put_parts(self, scene: Scene, shapes: dict[str, Shape3D]) -> None:
         self.shapes = shapes
@@ -504,7 +642,9 @@ class View3DWindow(QWidget):
             return
         who = part.ref if len(chosen) == 1 else f"{plural(len(chosen), 'part')}, such as {part.ref}"
         shape = self._shape(part)
-        self.preview.show_part(part, f"{who} · {name}", shape.mesh, bool(shape.problem), self.view)
+        self.preview.show_part(
+            part, f"{who} · {name}", shape.mesh, bool(shape.problem), self.view, self.state.board.output
+        )
 
     def _focus_changed(self, on: bool) -> None:
         self.settings.setValue(FOCUS_SETTING, on)
@@ -551,7 +691,7 @@ class View3DWindow(QWidget):
         self.choose.setEnabled(part is not None)
         self.find.setEnabled(part is not None)
         self.clear.setEnabled(bool(self._selected_parts()))
-        self.back.setEnabled(self.state.doc.undo_label == CHANGE)
+        self.back.setEnabled(self.state.doc.undo_label in UNDOABLE)
         known = bool(self.memory and part and self._all_chosen() and self.memory.find(part.footprint))
         chosen = bool(name) and self.state.board.output.model(name or "") is not None
         own = any(c.model is not None for c in self._selected_parts())
@@ -564,7 +704,8 @@ class View3DWindow(QWidget):
         elif shape.problem:
             self.note.setText(shape.problem)
         elif shape.wanted:
-            self.note.setText("The box has the size of the part. Its 3D model is not on this computer yet.")
+            what = "box has the size of the part" if shape.source == BOX else "body is a typical one"
+            self.note.setText(f"The {what}. Its 3D model is not on this computer yet.")
         elif ref and is_library_path(ref.path):
             self.note.setText(f"Model of the parts library: {self.store.locate(ref.path).name}")
         elif ref:
@@ -704,7 +845,7 @@ class View3DWindow(QWidget):
             return False
         self._asked.add(name)
         everyone, before = self._all_chosen(), self.state.board.output.model(name)
-        changes = change_models(self.state.board, parts, change)
+        changes = change_models(self.state.board, parts, change, say_typical=True)
         if changes and not self.state.run(CHANGE, lambda: changes, merge_key):
             return False
         after = self.state.board.output.model(name)
@@ -759,6 +900,52 @@ class View3DWindow(QWidget):
             if self.state.run("Use remembered 3D shapes", {OUTPUT_ID: output}):
                 names = ", ".join(sorted(found, key=natural_key)[:4]) + ("…" if len(found) > 4 else "")
                 self.state.message.emit(f"Used the 3D shapes that you chose earlier for {names}", False)
+
+    # -- detailed models without asking -----------------------------------
+
+    def _wants_detail(self) -> bool:
+        """Only after the user agreed to get models from the internet, here or in the parts library."""
+        may = self.settings.value(FETCH_SETTING, False, type=bool)
+        return bool(may and self.settings.value(DETAIL_SETTING, True, type=bool))
+
+    def _detail_changed(self, on: bool) -> None:
+        self.settings.setValue(DETAIL_SETTING, on)
+        if on:
+            self.settings.setValue(FETCH_SETTING, True)
+            self._searched = set()
+            self.refresh()
+
+    def _take_details(self) -> None:
+        """Give footprints without a model the one of KiCad's library that fits, each once."""
+        if not self._wants_detail():
+            return
+        board = self.state.board
+        new = {
+            c.footprint.name: c.footprint
+            for c in board.components
+            if c.footprint.name not in self._searched and not c.footprint.model and c.footprint.pads
+        }
+        self._searched |= new.keys()
+        models = dict(board.output.models)
+        found = {n: ref for n, f in new.items() if not board.output.decided(n) and (ref := sure_shape(f))}
+        if found:
+            output = replace(board.output, models=tuple(sorted({**models, **found}.items())))
+            if self.state.run(DETAILS, {OUTPUT_ID: output}):
+                self.state.message.emit(
+                    f"{plural(len(found), 'footprint')} got the detailed model of KiCad's library. Undo in the panel takes them back",
+                    False,
+                )
+
+    def _fetch_details(self) -> None:
+        """Get what the board shows as boxes. Each file is asked for once, because a server may not have it."""
+        if not self._wants_detail():
+            return
+        new = [path for path in self._wanted() if path not in self._tried]
+        if new:
+            self._tried |= set(new)
+            self._fetching |= set(new)
+            self._fill_table()
+            self.modelsWanted.emit(new)
 
     def choose_model(self) -> None:
         folder = str(self.store.folder or Path.home())
@@ -881,13 +1068,14 @@ class View3DWindow(QWidget):
         self._place(change)
 
     def undo_change(self) -> None:
-        if self.state.doc.undo_label != CHANGE:
+        label = self.state.doc.undo_label
+        if label not in UNDOABLE:
             return
         before = dict(self.state.board.output.models)
         self.state.undo()
         after = dict(self.state.board.output.models)
         for name in before.keys() | after.keys():
-            if before.get(name) != after.get(name):
+            if label == CHANGE and before.get(name) != after.get(name):
                 self._keep(name, after.get(name))
         self._reshape()
 

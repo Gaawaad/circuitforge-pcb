@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.20.0
+
+A realistic 3D view. **Realistic** and **Fast** are beside **Appearance**, which opens the options.
+
+- **Real materials:** metal pins and pads shine, plastic is matt and the solder mask is glossy. Metal is known by its colour, because that is all that model files have
+- **Light:** soft shadows of the parts on the board, reflections of a bright room, smooth round surfaces, and four backgrounds besides that of the theme
+- **Detailed models when they fit:** parts with a typical body get the model of KiCad's library that has the same pads and the same kind of name. This needs your consent to fetch models, once for the whole program. They are saved with the project, **Undo** in the panel takes them back, and a typical body that you choose yourself stays
+- **Board colours and pads:** the colour of the solder mask can be changed here too, and bare pads are gold or tin. The finish is only for the picture; the production files do not mention it
+- **Smooth turning:** the board turns, moves and zooms to the next view instead of jumping. Can be switched off
+- **Axes:** X, Y and Z at the lower left. Can be switched off
+- Until a model is fetched, a part shows its typical body instead of a box when the two are about equally large
+
+With software rendering the view starts as Fast. CircuitForge 3.19 and older open projects with tin pads and show them in gold.
+
 ## 3.19.0
 
 Every part in the 3D view can be edited by itself.

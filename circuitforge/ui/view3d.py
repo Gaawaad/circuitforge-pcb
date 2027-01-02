@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 import math
 from array import array
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QPointF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import (
     QColor,
     QImage,
@@ -23,11 +24,28 @@ from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram,
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from ..core.fabrication import holes
+from ..core.finishes import is_metal
 from ..core.geometry import BBox, bbox_of
 from ..core.meshes import Mesh
 from ..core.model import Board, Component, FootprintDef, Layer, Outline
+from ..core.output_settings import OUTPUT_ID, OutputSettings
 from ..core.solids import Extent, Vec
-from .board_image import SUBSTRATE, board_image
+from .board_image import METAL, SUBSTRATE, board_image
+from .look3d import (
+    BACK_FRAGMENT,
+    BACKGROUNDS,
+    BLUR_FRAGMENT,
+    CAST_FRAGMENT,
+    CAST_VERTEX,
+    FACE_FRAGMENT,
+    FACE_VERTEX,
+    LAMP,
+    PART_FRAGMENT,
+    PART_VERTEX,
+    SCREEN_VERTEX,
+    Look,
+)
+from .shadows import Shadows, paint_screen, screen
 
 log = logging.getLogger("circuitforge")
 
@@ -35,7 +53,12 @@ GL_DEPTH_TEST, GL_BLEND, GL_TRIANGLES, GL_FLOAT = 0x0B71, 0x0BE2, 0x0004, 0x1406
 GL_COLOR_DEPTH = 0x4000 | 0x0100
 GL_LESS, GL_GREATER = 0x0201, 0x0204
 GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA = 0x0302, 0x0303
-STRIDE = 9 * 4
+NUMBERS = 10  # for each corner
+GL_FRAMEBUFFER, GL_TEXTURE_2D, GL_TEXTURE0 = 0x8D40, 0x0DE1, 0x84C0
+STRIDE = NUMBERS * 4
+CREASE = 0.8  # surfaces that meet more steeply than this keep their edge
+TURNING = 380  # milliseconds
+SLOW = 5  # fewer pictures than this while the board turns is not smooth
 FAINT = 0.16  # how much is left of parts that are see-through
 CLICK = 4  # pixels that the mouse may move between press and release
 WHITE, NO_GLOW = QColor("white"), QColor(0, 0, 0, 0)
@@ -90,19 +113,45 @@ void main() {
 }"""
 
 
-def with_normals(mesh: Mesh) -> array:
-    """The numbers of a mesh with the direction of its triangle added to each corner."""
+def with_normals(mesh: Mesh, smooth: bool = False) -> array:
+    """For each corner its place, its colour, its direction and whether it is metal.
+
+    With ``smooth`` the corners of round surfaces point between the triangles that meet there.
+    """
     d, out = mesh.data, array("f")
+    ways: list[Vec] = []
+    meeting: dict[Vec, dict[Vec, float]] = {}  # place -> the directions of the triangles there, and how large they are
     for i in range(0, len(d), 18):
         ax, ay, az = d[i + 6] - d[i], d[i + 7] - d[i + 1], d[i + 8] - d[i + 2]
         bx, by, bz = d[i + 12] - d[i], d[i + 13] - d[i + 1], d[i + 14] - d[i + 2]
         nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
-        size = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
-        normal = (nx / size, ny / size, nz / size)
+        size = math.sqrt(nx * nx + ny * ny + nz * nz)
+        way = (nx / size, ny / size, nz / size) if size else (0.0, 0.0, 0.0)
+        ways.append(way)
+        if smooth and size:
+            for j in (i, i + 6, i + 12):
+                at = meeting.setdefault((round(d[j], 4), round(d[j + 1], 4), round(d[j + 2], 4)), {})
+                at[way] = at.get(way, 0.0) + size
+    for i in range(0, len(d), 18):
+        way = ways[i // 18]
+        metal = (1.0 if is_metal((d[i + 3], d[i + 4], d[i + 5])) else 0.0,)
         for j in (i, i + 6, i + 12):
             out.extend(d[j : j + 6])
-            out.extend(normal)
+            out.extend(_between(way, meeting, d, j) if smooth else way)
+            out.extend(metal)
     return out
+
+
+def _between(way: Vec, meeting: dict[Vec, dict[Vec, float]], d: array, j: int) -> Vec:
+    near = meeting.get((round(d[j], 4), round(d[j + 1], 4), round(d[j + 2], 4)), {})
+    if len(near) < 2:
+        return way
+    x = y = z = 0.0
+    for (a, b, c), size in near.items():
+        if a * way[0] + b * way[1] + c * way[2] > CREASE:
+            x, y, z = x + a * size, y + b * size, z + c * size
+    length = math.sqrt(x * x + y * y + z * z)
+    return (x / length, y / length, z / length) if length else way
 
 
 @dataclass(slots=True)
@@ -113,6 +162,7 @@ class Scene:
     thickness: float = 1.6
     tall: float = 0.0  # height of what should fit into the picture, below the board when negative
     faces: tuple[QImage, QImage] | None = None  # top, bottom
+    metal: tuple[QImage, QImage] | None = None  # where the faces are bare metal; only for the realistic view
     board: Mesh = field(default_factory=Mesh)
     #: shape name -> its triangles
     shapes: dict[str, Mesh] = field(default_factory=dict)
@@ -134,20 +184,27 @@ def board_body(board: Board, thickness: float) -> Mesh:
     if board.outline:
         for shape in (board.outline, *board.cutouts):
             wall([(x / 1e6, y / 1e6) for x, y in shape.points], edge)
+    metal = QColor(METAL[board.output.pad_finish])
+    plating = (metal.redF() * 0.94, metal.greenF() * 0.94, metal.blueF() * 0.94)
     for hole in holes(board):
         x, y, r = hole.position[0] / 1e6, hole.position[1] / 1e6, hole.diameter / 2e6
         turns = [2 * math.pi * k / 16 for k in range(16)]
-        color = (0.8, 0.68, 0.36) if hole.plated else edge
+        color = plating if hole.plated else edge
         wall([(x + r * math.cos(t), y + r * math.sin(t)) for t in turns], color)
     return mesh
 
 
-def board_scene(board: Board) -> Scene:
+def board_scene(board: Board, metal: bool = False) -> Scene:
     """The bare board; parts are added by the window that knows their models."""
     scene = Scene(thickness=board.output.thickness / 1e6)
     if board.outline:
         scene.box = bbox_of(board.outline.points)
         scene.faces = (board_image(board, Layer.TOP, scene.box), board_image(board, Layer.BOTTOM, scene.box))
+        if metal:
+            scene.metal = (
+                board_image(board, Layer.TOP, scene.box, 20, metal_only=True),
+                board_image(board, Layer.BOTTOM, scene.box, 20, metal_only=True),
+            )
     elif (box := board.bbox()) is not None:
         scene.box = box
     scene.board = board_body(board, scene.thickness)
@@ -155,7 +212,13 @@ def board_scene(board: Board) -> Scene:
 
 
 def part_scene(
-    footprint: FootprintDef, mesh: Mesh, rotation: float = 0, side: Layer = Layer.TOP, unknown: bool = False
+    footprint: FootprintDef,
+    mesh: Mesh,
+    rotation: float = 0,
+    side: Layer = Layer.TOP,
+    unknown: bool = False,
+    output: OutputSettings | None = None,
+    metal: bool = False,
 ) -> Scene:
     """One part on a piece of board of its own."""
     x0, y0, x1, y1 = footprint.courtyard
@@ -164,7 +227,9 @@ def part_scene(
     comp = Component("part", "", "", footprint, (0, 0), rotation=rotation, side=side)
     edge = ((x0 - rim, y0 - rim), (x1 + rim, y0 - rim), (x1 + rim, y1 + rim), (x0 - rim, y1 + rim))
     board.apply({"outline": Outline(tuple(comp.to_board(p) for p in edge)), comp.id: comp})
-    scene = board_scene(board)
+    if output:
+        board.apply({OUTPUT_ID: replace(board.output, mask_color=output.mask_color, pad_finish=output.pad_finish)})
+    scene = board_scene(board, metal)
     scene.shapes = {footprint.name: mesh}
     scene.parts = [(comp, footprint.name, unknown)]
     if size := mesh.extent():
@@ -232,14 +297,28 @@ class View3D(QOpenGLWidget):
     failed = Signal(str)
     clicked = Signal(object)  # the part, or None for anything else
     turned = Signal()
+    slow = Signal()  # the board did not turn smoothly
+    plain = Signal(str)  # the realistic look does not work here, and why
 
-    def __init__(self) -> None:
+    def __init__(self, samples: int = 4) -> None:
         super().__init__()
         self.setMinimumSize(320, 240)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.scene = Scene()
         self.show_parts = True
-        self.background = QColor("#20252d")
+        self.background = QColor("#20252d")  # of the theme
+        self.appearance = Look()
+        self.animated = False
+        self._glide_from: tuple[QVector3D, float, float, float] | None = None
+        self._glide_to: tuple[QVector3D, float, float, float] | None = None
+        self._painted = 0  # pictures since the board began to turn
+        self._motion = QVariantAnimation(self)
+        self._motion.setDuration(TURNING)
+        self._motion.setStartValue(0.0)
+        self._motion.setEndValue(1.0)
+        self._motion.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self._motion.valueChanged.connect(self._glide_step)
+        self._motion.finished.connect(self._glided)
         self.problem = ""
         self.yaw, self.pitch, self.distance = -25.0, 50.0, 100.0
         self.target = QVector3D()
@@ -256,21 +335,86 @@ class View3D(QOpenGLWidget):
         self._sent_faces: tuple[QImage, QImage] | None = None
         self._boxes: dict[str, tuple[Mesh, Extent | None]] = {}
         self._stale = True
+        self._using: QOpenGLShaderProgram | None = None  # what the parts are painted with
         self._ready = False
+        self._smoothed = False  # how the buffers were made
         self._buffers: dict[str, tuple[QOpenGLBuffer, int]] = {}
         self._textures: list[QOpenGLTexture] = []
         self._face_buffer: QOpenGLBuffer | None = None
+        self._metal: list[QOpenGLTexture] = []
+        self._screen: QOpenGLBuffer | None = None
+        self._shadows = (Shadows(), Shadows())
+        #: the programs of the realistic look, by what they paint; made when they are needed
+        self._rich: dict[str, QOpenGLShaderProgram] | None = None
+        self._back_program: QOpenGLShaderProgram | None = None
         fmt = self.format()
         fmt.setDepthBufferSize(24)
-        fmt.setSamples(4)
+        fmt.setSamples(samples)
         self.setFormat(fmt)
 
     # -- camera -----------------------------------------------------------
 
+    def _camera(self) -> tuple[QVector3D, float, float, float]:
+        return (self.target * 1.0, self.distance, self.yaw, self.pitch)
+
+    def _set_camera(self, camera: tuple[QVector3D, float, float, float]) -> None:
+        self.target, self.distance, self.yaw, self.pitch = camera
+
+    def _glide(self, change: Callable[[], None]) -> None:
+        """Change the camera, in a smooth movement when that is wanted."""
+        now = self._camera()
+        self.arrive()
+        change()
+        if self.animated and self.isVisible() and self._ready:
+            self._glide_from, self._glide_to = now, self._camera()
+            self._painted = 0
+            self._set_camera(now)
+            self._motion.start()
+        else:
+            self.turned.emit()
+            self.update()
+
+    def _glide_step(self, share: float) -> None:
+        if not self._glide_from or not self._glide_to:
+            return
+        (target, distance, yaw, pitch), (target2, distance2, yaw2, pitch2) = self._glide_from, self._glide_to
+        around = (yaw2 - yaw + 180) % 360 - 180  # the short way
+        self._set_camera(
+            (
+                target + (target2 - target) * share,
+                distance * (distance2 / distance) ** share,
+                yaw + around * share,
+                pitch + (pitch2 - pitch) * share,
+            )
+        )
+        self.turned.emit()
+        self.update()
+
+    def _glided(self) -> None:
+        self.arrive()
+        if self._painted < SLOW:
+            self.slow.emit()
+
+    def arrive(self) -> None:
+        """End a movement where it leads to."""
+        goal, self._glide_to = self._glide_to, None
+        self._motion.stop()
+        if goal:
+            self._set_camera(goal)
+            self.turned.emit()
+            self.update()
+
+    def halt(self) -> None:
+        """End a movement where it is, because a hand takes over."""
+        self._glide_to = None
+        self._motion.stop()
+
     def set_scene(self, scene: Scene, refit: bool = False) -> None:
         self.scene, self._stale = scene, True
         if refit:
-            self.look("angle")
+            self.arrive()
+            self._look("angle")
+            self.turned.emit()
         self.update()
 
     def _middle(self) -> QVector3D:
@@ -279,8 +423,10 @@ class View3D(QOpenGLWidget):
 
     def focus_on(self, parts: set[str]) -> None:
         """Go close to some parts and make the others see-through. Nothing leads back to where the camera was."""
-        if parts == self.focused:
-            return
+        if parts != self.focused:
+            self._glide(lambda: self._focus_on(parts))
+
+    def _focus_on(self, parts: set[str]) -> None:
         if not self.focused:
             self._before = (self.target * 1.0, self.distance, self.pitch)
         self.focused = parts
@@ -288,13 +434,10 @@ class View3D(QOpenGLWidget):
             sides = {c.side for c, _, _ in self.scene.parts if c.id in parts}
             if (sides == {Layer.BOTTOM} and self.pitch > 0) or (sides == {Layer.TOP} and self.pitch < 0):
                 self.pitch = -self.pitch  # the board would hide them
-                self.turned.emit()
-            self.fit()
+            self._fit()
         elif self._before:
             self.target, self.distance, self.pitch = self._before
             self._before = None
-            self.turned.emit()
-        self.update()
 
     def _focus_box(self) -> Extent | None:
         corners = []
@@ -313,25 +456,28 @@ class View3D(QOpenGLWidget):
         return (min(xs), min(ys), min(zs), max(xs), max(ys), max(zs))
 
     def fit(self) -> None:
+        self._glide(self._fit)
+
+    def _fit(self) -> None:
         if near := self._focus_box():
             a, b, c, d, e, f = near
             ratio = min(1.0, self.width() / max(1, self.height()))
             self.distance = max(4.0, math.dist(near[:3], near[3:]) / 2 / math.tan(math.radians(17.5)) / ratio * 1.6)
             self.target = QVector3D((a + d) / 2, (b + e) / 2, (c + f) / 2)
-            self.update()
             return
         x0, y0, x1, y1 = self.scene.box
         size = math.hypot(x1 - x0, y1 - y0, self.scene.tall * 1e6) / 1e6
         ratio = min(1.0, self.width() / max(1, self.height()))
         self.distance = max(5.0, size / 2 / math.tan(math.radians(17.5)) / ratio * 1.05)
         self.target = self._middle()
-        self.update()
 
     def look(self, where: str) -> None:
         """ "top", "bottom", "front" or "angle"."""
+        self._glide(lambda: self._look(where))
+
+    def _look(self, where: str) -> None:
         self.yaw, self.pitch = {"top": (0, 90), "bottom": (180, -90), "front": (0, 8), "angle": (-25, 50)}[where]
-        self.fit()
-        self.turned.emit()
+        self._fit()
 
     def turn_like(self, other: View3D) -> None:
         """Look from the same side as another view, without a signal."""
@@ -350,6 +496,7 @@ class View3D(QOpenGLWidget):
 
     def picture(self) -> QImage:
         """What the view shows, without the colours of the selection and of warnings."""
+        self.arrive()
         kept = self.marked, self.warned, self.focused
         self.marked, self.warned, self.focused = {}, set(), set()
         try:
@@ -372,6 +519,7 @@ class View3D(QOpenGLWidget):
         return m
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
+        self.halt()
         self._last = event.position()
         self._pressed = event.position() if event.button() == Qt.MouseButton.LeftButton else None
 
@@ -408,11 +556,15 @@ class View3D(QOpenGLWidget):
         self.fit()
 
     def wheelEvent(self, event: QWheelEvent) -> None:
-        self.zoom(math.pow(1.0015, event.angleDelta().y()))
+        self.halt()
+        self._zoom(math.pow(1.0015, event.angleDelta().y()))
+        self.update()
 
     def zoom(self, factor: float) -> None:
+        self._glide(lambda: self._zoom(factor))
+
+    def _zoom(self, factor: float) -> None:
         self.distance = max(2.0, min(5000.0, self.distance / factor))
-        self.update()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         moves = {
@@ -422,9 +574,7 @@ class View3D(QOpenGLWidget):
             Qt.Key.Key_Down: (0, -10),
         }
         if move := moves.get(Qt.Key(event.key())):
-            self.yaw += move[0]
-            self.pitch = max(-90.0, min(90.0, self.pitch + move[1]))
-            self.turned.emit()
+            self._glide(lambda: self._turn(*move))
         elif event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
             self.zoom(1.2)
         elif event.key() == Qt.Key.Key_Minus:
@@ -433,8 +583,10 @@ class View3D(QOpenGLWidget):
             self.fit()
         else:
             super().keyPressEvent(event)
-            return
-        self.update()
+
+    def _turn(self, yaw: float, pitch: float) -> None:
+        self.yaw += yaw
+        self.pitch = max(-90.0, min(90.0, self.pitch + pitch))
 
     # -- what is where ----------------------------------------------------
 
@@ -522,6 +674,7 @@ class View3D(QOpenGLWidget):
     def initializeGL(self) -> None:
         # Called again when the widget gets another context, for example when it is moved to another window.
         self._buffers, self._textures, self._face_buffer, self._stale = {}, [], None, True
+        self._metal, self._screen, self._shadows = [], None, (Shadows(), Shadows())
         self._sent, self._sent_faces = {}, None
         context = self.context()
         if not context or not context.isValid():
@@ -532,6 +685,7 @@ class View3D(QOpenGLWidget):
         self.parts_program = self._program(_VERTEX, _FRAGMENT, ("position", "color", "normal"))
         self.face_program = self._program(_FACE_VERTEX, _FACE_FRAGMENT, ("position", "spot"))
         self._ready = self.parts_program is not None and self.face_program is not None
+        self._rich, self._back_program = None, None
         context.aboutToBeDestroyed.connect(self._release, Qt.ConnectionType.DirectConnection)
 
     def works(self) -> bool:
@@ -542,7 +696,37 @@ class View3D(QOpenGLWidget):
         if self._ready:
             self._release()
 
-    def _program(self, vertex: str, fragment: str, names: tuple[str, ...]) -> QOpenGLShaderProgram | None:
+    def set_look(self, look: Look) -> None:
+        if look == self.appearance:
+            return
+        if (look.rounds, look.shows_metal) != (self.appearance.rounds, self.appearance.shows_metal):
+            self._stale = True
+        self.appearance = look
+        self.update()
+
+    def _rich_programs(self) -> dict[str, QOpenGLShaderProgram]:
+        """What the realistic look needs. Empty when it is not wanted, or when the driver refuses it."""
+        if not self.appearance.realistic:
+            return {}
+        if self._rich is None:
+            self._rich = {}
+            for name, vertex, fragment, inputs in (
+                ("part", PART_VERTEX, PART_FRAGMENT, ("position", "color", "normal", "stuff")),
+                ("face", FACE_VERTEX, FACE_FRAGMENT, ("position", "spot")),
+                ("cast", CAST_VERTEX, CAST_FRAGMENT, ("position",)),
+                ("blur", SCREEN_VERTEX, BLUR_FRAGMENT, ("corner",)),
+            ):
+                program = self._program(vertex, fragment, inputs, needed=False)
+                if program is None:
+                    self._rich = {}
+                    self.plain.emit("This computer's graphics driver cannot show the realistic view")
+                    break
+                self._rich[name] = program
+        return self._rich
+
+    def _program(
+        self, vertex: str, fragment: str, names: tuple[str, ...], needed: bool = True
+    ) -> QOpenGLShaderProgram | None:
         program = QOpenGLShaderProgram(self)
         kinds = QOpenGLShader.ShaderTypeBit
         ok = program.addShaderFromSourceCode(kinds.Vertex, vertex)
@@ -550,7 +734,11 @@ class View3D(QOpenGLWidget):
         for number, name in enumerate(names):
             program.bindAttributeLocation(name, number)
         if not ok or not program.link():
-            self.fail(f"The graphics driver refused a shader: {program.log().strip()}")
+            text = f"The graphics driver refused a shader: {program.log().strip()}"
+            if needed:
+                self.fail(text)
+            else:
+                log.warning("3D view: %s", text)
             return None
         return program
 
@@ -565,10 +753,16 @@ class View3D(QOpenGLWidget):
             buffer.destroy()
         self._buffers, self._sent = {}, {}
         self._forget_faces()
+        if self._screen:
+            self._screen.destroy()
+            self._screen = None
 
     def _forget_faces(self) -> None:
-        for texture in self._textures:
+        for texture in (*self._textures, *self._metal):
             texture.destroy()
+        self._metal = []
+        for shadow in self._shadows:
+            shadow.forget()
         if self._face_buffer:
             self._face_buffer.destroy()
         self._textures, self._face_buffer, self._sent_faces = [], None, None
@@ -593,30 +787,108 @@ class View3D(QOpenGLWidget):
         for comp, name, _ in scene.parts:
             if f"frame:{name}" not in wanted:
                 wanted[f"frame:{name}"] = frame(comp.footprint, width)
+        smooth = self.appearance.rounds
+        if smooth != self._smoothed:
+            self._sent, self._smoothed = {}, smooth
         for name in [n for n in self._buffers if wanted.get(n) is not self._sent.get(n)]:
             self._buffers.pop(name)[0].destroy()
         for name, mesh in wanted.items():
             if len(mesh) and name not in self._buffers:
-                data = with_normals(mesh)
-                self._buffers[name] = (self._buffer(data), len(data) // 9)
+                data = with_normals(mesh, smooth)
+                self._buffers[name] = (self._buffer(data), len(data) // NUMBERS)
         self._sent = wanted
         if scene.faces is None or scene.faces is not self._sent_faces:
             self._forget_faces()
         if scene.faces and not self._textures:
             self._sent_faces = scene.faces
-            for image in scene.faces:
-                texture = QOpenGLTexture(image)
-                texture.setMinificationFilter(QOpenGLTexture.Filter.LinearMipMapLinear)
-                texture.setMagnificationFilter(QOpenGLTexture.Filter.Linear)
-                texture.setWrapMode(QOpenGLTexture.WrapMode.ClampToEdge)
-                texture.setMaximumAnisotropy(4)
-                self._textures.append(texture)
+            self._textures = [self._texture(image) for image in scene.faces]
             x0, y0, x1, y1 = (v / 1e6 for v in scene.box)
             corners = array("f")
             for z in (scene.thickness / 2, -scene.thickness / 2):
                 for u, v in ((0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)):
                     corners.extend((x1 if u else x0, y1 if v else y0, z, u, 1 - v))  # pictures start at the top
             self._face_buffer = self._buffer(corners)
+
+        if scene.metal and not self._metal and self.appearance.shows_metal:
+            self._metal = [self._texture(image) for image in scene.metal]
+
+    @staticmethod
+    def _texture(image: QImage) -> QOpenGLTexture:
+        texture = QOpenGLTexture(image)
+        texture.setMinificationFilter(QOpenGLTexture.Filter.LinearMipMapLinear)
+        texture.setMagnificationFilter(QOpenGLTexture.Filter.Linear)
+        texture.setWrapMode(QOpenGLTexture.WrapMode.ClampToEdge)
+        texture.setMaximumAnisotropy(4)
+        return texture
+
+    def _lamp(self) -> QVector3D:
+        """Where the light comes from, as the viewer sees it. It is above the side of the board that is looked at."""
+        x, y, z = LAMP
+        return self.view_matrix().mapVector(QVector3D(x, y, z if self.pitch >= 0 else -z)).normalized()
+
+    def _casting(self) -> list[tuple[Component, str]]:
+        if not self.show_parts:
+            return []
+        return [
+            (c, name)
+            for c, name, unknown in self.scene.parts
+            if not unknown and (not self.focused or c.id in self.focused)
+        ]
+
+    def _shadow(self, number: int) -> int:
+        """The texture with the shadows on one side, painted again only when something moved."""
+        rich = self._rich_programs()
+        if not self.appearance.casts or not rich or not self.scene.faces:
+            return 0
+        shadow, scene = self._shadows[number], self.scene
+        parts = self._casting()
+        places = tuple((c.position, c.rotation, c.side, id(scene.shapes.get(name))) for c, name in parts)
+        key = (scene.box, scene.thickness, places)
+        if shadow.key != key:
+            shadow.key = key  # also when it fails, so that it is not tried in each picture
+            self._screen = self._screen or screen()
+            self.gl.glDisable(GL_DEPTH_TEST)
+
+            def draw() -> None:
+                for comp, name in parts:
+                    self._fill(rich["cast"], f"part:{name}", self.part_matrix(comp), 1)
+
+            if not shadow.paint(
+                self.gl, scene.box, scene.thickness, 1 - 2 * number, rich["cast"], rich["blur"], self._screen, draw
+            ):
+                log.warning("3D view: no picture for shadows")
+            self._whole()
+            self.gl.glEnable(GL_DEPTH_TEST)
+        return shadow.texture
+
+    def _whole(self) -> None:
+        """Paint on the widget, and on all of it."""
+        ratio = self.devicePixelRatioF()
+        self.gl.glBindFramebuffer(GL_FRAMEBUFFER, self.defaultFramebufferObject())
+        self.gl.glViewport(0, 0, round(self.width() * ratio), round(self.height() * ratio))
+
+    def backdrop(self) -> tuple[QColor, QColor]:
+        """The colours behind the board, above and below."""
+        _, top, bottom = BACKGROUNDS[self.appearance.background]
+        return QColor(top or self.background), QColor(bottom or self.background)
+
+    def _paint_backdrop(self) -> None:
+        top, bottom = self.backdrop()
+        if top == bottom:
+            return
+        if self._back_program is None:
+            self._back_program = self._program(SCREEN_VERTEX, BACK_FRAGMENT, ("corner",), needed=False)
+        program = self._back_program
+        if program is None:
+            return
+        self._screen = self._screen or screen()
+        self.gl.glDisable(GL_DEPTH_TEST)
+        program.bind()
+        program.setUniformValue(program.uniformLocation("top"), top)
+        program.setUniformValue(program.uniformLocation("bottom"), bottom)
+        paint_screen(self.gl, program, self._screen)
+        program.release()
+        self.gl.glEnable(GL_DEPTH_TEST)
 
     def _paint_marks(self) -> None:
         """A line around the marked parts. Where something hides a marked part, it shines through."""
@@ -656,19 +928,28 @@ class View3D(QOpenGLWidget):
         if self._stale:
             self._upload()
         gl = self.gl
-        ratio = self.devicePixelRatioF()
-        gl.glViewport(0, 0, round(self.width() * ratio), round(self.height() * ratio))
-        c = self.background
+        self._painted += 1
+        rich = self._rich_programs()
+        shadows = [self._shadow(number) for number in (0, 1)]
+        self._whole()
+        c = self.backdrop()[1]
         gl.glClearColor(c.redF(), c.greenF(), c.blueF(), 1.0)
         gl.glEnable(GL_DEPTH_TEST)
         gl.glDepthMask(True)
         gl.glDisable(GL_BLEND)
         gl.glClear(GL_COLOR_DEPTH)
         view, projection = self.view_matrix(), self.projection()
-        self._paint_faces(view, projection)
-        program = self.parts_program
+        self._paint_backdrop()
+        if rich:
+            self._paint_rich_faces(rich["face"], view, projection, shadows)
+        else:
+            self._paint_faces(view, projection)
+        self._using = rich.get("part") or self.parts_program
+        program = self._using
         assert program
         program.bind()
+        if rich:
+            self._light(program)
         program.setUniformValue(program.uniformLocation("view"), view)
         program.setUniformValue(program.uniformLocation("projection"), projection)
         self._draw("", QMatrix4x4(), WHITE)
@@ -706,23 +987,73 @@ class View3D(QOpenGLWidget):
         return m
 
     def _draw(self, name: str, matrix: QMatrix4x4, tint: QColor, glow: QColor = NO_GLOW, solid: float = 1.0) -> None:
-        found = self._buffers.get(name)
-        program = self.parts_program
-        if not found or not program:
+        program = self._using
+        if name not in self._buffers or not program:
             return
-        buffer, count = found
-        program.setUniformValue(program.uniformLocation("model"), matrix)
         program.setUniformValue(program.uniformLocation("tint"), tint)
         program.setUniformValue(program.uniformLocation("glow"), glow)
         program.setUniformValue1f(program.uniformLocation("solid"), solid)
+        self._fill(program, name, matrix, 3 if program is self.parts_program else 4)
+
+    def _fill(self, program: QOpenGLShaderProgram, name: str, matrix: QMatrix4x4, inputs: int) -> None:
+        """Draw the triangles of a buffer. ``inputs`` of place, colour, direction and metal are used."""
+        found = self._buffers.get(name)
+        if not found:
+            return
+        buffer, count = found
+        program.setUniformValue(program.uniformLocation("model"), matrix)
         buffer.bind()
-        for number in range(3):
+        for number in range(inputs):
             program.enableAttributeArray(number)
-            program.setAttributeBuffer(number, GL_FLOAT, number * 12, 3, STRIDE)
+            program.setAttributeBuffer(number, GL_FLOAT, number * 12, 1 if number == 3 else 3, STRIDE)
         self.gl.glDrawArrays(GL_TRIANGLES, 0, count)
-        for number in range(3):
+        for number in range(inputs):
             program.disableAttributeArray(number)
         buffer.release()
+
+    def _light(self, program: QOpenGLShaderProgram) -> None:
+        program.setUniformValue(program.uniformLocation("sun"), self._lamp())
+        program.setUniformValue1f(program.uniformLocation("mirror"), 1.0 if self.appearance.reflections else 0.0)
+        program.setUniformValue1f(program.uniformLocation("shiny"), 1.0 if self.appearance.materials else 0.0)
+
+    def _paint_rich_faces(
+        self, program: QOpenGLShaderProgram, view: QMatrix4x4, projection: QMatrix4x4, shadows: list[int]
+    ) -> None:
+        if not self._face_buffer:
+            return
+        gl = self.gl
+        program.bind()
+        program.setUniformValue(program.uniformLocation("view"), view)
+        program.setUniformValue(program.uniformLocation("projection"), projection)
+        self._light(program)
+        for unit, name in enumerate(("picture", "bare", "dark")):
+            program.setUniformValue1i(program.uniformLocation(name), unit)
+        if not self._metal:
+            program.setUniformValue1f(program.uniformLocation("shiny"), 0.0)
+        self._face_buffer.bind()
+        for number, size in ((0, 3), (1, 2)):
+            program.enableAttributeArray(number)
+            program.setAttributeBuffer(number, GL_FLOAT, number * 12, size, 20)
+        for number, texture in enumerate(self._textures):
+            program.setUniformValue(program.uniformLocation("up"), QVector3D(0, 0, 1 - 2 * number))
+            program.setUniformValue1f(program.uniformLocation("casts"), 1.0 if shadows[number] else 0.0)
+            texture.bind(0)
+            if self._metal:
+                self._metal[number].bind(1)
+            gl.glActiveTexture(GL_TEXTURE0 + 2)
+            gl.glBindTexture(GL_TEXTURE_2D, shadows[number])
+            gl.glActiveTexture(GL_TEXTURE0)
+            gl.glDrawArrays(GL_TRIANGLES, 6 * number, 6)
+            texture.release(0)
+            if self._metal:
+                self._metal[number].release(1)
+        gl.glActiveTexture(GL_TEXTURE0 + 2)
+        gl.glBindTexture(GL_TEXTURE_2D, 0)
+        gl.glActiveTexture(GL_TEXTURE0)
+        program.disableAttributeArray(0)
+        program.disableAttributeArray(1)
+        self._face_buffer.release()
+        program.release()
 
     def _paint_faces(self, view: QMatrix4x4, projection: QMatrix4x4) -> None:
         program = self.face_program

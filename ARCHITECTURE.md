@@ -90,6 +90,7 @@ circuitforge/
     collection.py     the parts that come with the program: search and drawings
     shape_search.py   3D models of the collection that fit a footprint, and how they come to its pads
     aligning.py       moving and turning a 3D model, and putting it back on its pads
+    finishes.py       which colours of 3D models are metal
     shape_memory.py   the 3D models that the user chose, for all projects
     part_models.py    3D models of library parts: where they are, and fetching them
     part_files.py     parts from files that a user downloaded
@@ -169,6 +170,9 @@ circuitforge/
     sheet_*.py        the same parts for the schematic
     sheets_bar.py     the tabs below the schematic, one for each sheet
     own_parts.py      the Library menu: new, edit, save, delete, import and export
+    look3d.py         options and shaders of the realistic 3D view
+    shadows.py        soft shadows on the board, painted once into a texture
+    axes3d.py         the X, Y and Z cross of the 3D view
     part_preview.py   the small picture of the selected part in the 3D view
     shape_finder.py   the window that searches and compares 3D shapes for a package
     part_finder.py    the window that searches the parts collection, and the fetching of 3D models
@@ -284,7 +288,7 @@ An import is a function from a path to an `Imported`: a new project, the name of
 
 **Pads tell where a model goes.** Footprints for the same package count from different points and lie in different directions. `shape_search.fit` finds the quarter turn and the shift that bring pads with the same number closest together, and the distance that is left says how well they fit. The memory of chosen shapes uses the same comparison to know a package again. What is remembered becomes an ordinary change of the project, so a project never depends on the memory.
 
-**The 3D view uses OpenGL 2.1 or ES 2.** On Windows, Qt's software renderer is part of the program for computers whose driver cannot draw it.
+**The 3D view uses OpenGL 2.1 or ES 2.** The realistic look has shaders of its own; when a driver refuses them, the fast ones stay. Shadows are pressed onto a picture of the board and blurred, which every driver can do and which costs nothing while the board turns. On Windows, Qt's software renderer is part of the program for computers whose driver cannot draw it.
 
 **The assistant only talks.** An answer is text that must match a fixed schema. Names in it are looked up in the data that was sent; unknown ones are shown as such. Text is escaped before it is shown, and links are only made by the application, so an answer cannot open anything. An answer in the wrong form is sent back once and then refused.
 

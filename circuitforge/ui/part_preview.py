@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout
 
 from ..core.meshes import Mesh
 from ..core.model import Component
+from ..core.output_settings import OutputSettings
 from .view3d import View3D, part_scene
 
 MARGIN = 10
@@ -39,8 +40,12 @@ class PartPreview(QFrame):
         over.installEventFilter(self)
         self.hide()
 
-    def show_part(self, part: Component, text: str, mesh: Mesh, unknown: bool, like: View3D) -> None:
-        scene = part_scene(part.footprint, mesh, part.rotation, part.side, unknown)
+    def show_part(
+        self, part: Component, text: str, mesh: Mesh, unknown: bool, like: View3D, output: OutputSettings
+    ) -> None:
+        metal = like.appearance.shows_metal
+        scene = part_scene(part.footprint, mesh, part.rotation, part.side, unknown, output, metal)
+        self.view.set_look(like.appearance)
         self.view.background = like.background
         new = (part.id, part.footprint.name) != self._shown or self.isHidden()
         self._shown = (part.id, part.footprint.name)

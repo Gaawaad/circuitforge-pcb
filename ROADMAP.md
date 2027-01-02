@@ -585,6 +585,19 @@ Acceptance: on a board with several equal parts, a user gives one of them anothe
 | Kept in KiCad projects | Done | `test_kicad_keeps_them` |
 | The tab is there from the start | Done | `test_the_3d_tab_is_there_from_the_start` |
 
+## Version 3.20: a realistic 3D view
+
+Acceptance: a user opens a board in 3D and sees metal, plastic, shadows and detailed parts, can switch each of them off, and can still turn a board of 70 parts smoothly.
+
+| Requirement | State | Checked by |
+| --- | --- | --- |
+| Metal, plastic and mask look different | Done | `test_metal_is_known_by_its_colour`, `test_bare_metal_and_the_finish_of_the_pads` |
+| Shadows, reflections, smooth surfaces and backgrounds | Done | `test_shadow_and_look_are_painted`, `test_shadows_fall_away_from_the_lamp`, `test_round_surfaces_become_smooth_and_edges_stay` |
+| Detailed models come by themselves, after consent | Done | `test_detailed_models_need_consent_and_come_once`, `test_sure_shapes_are_of_the_same_kind`, `test_a_chosen_typical_body_is_kept` |
+| Gold or tin pads are saved | Done | `test_finish_is_saved_and_old_files_have_gold` |
+| Each option has a switch and is remembered | Done | `test_appearance_is_changed_in_the_panel`, `test_look_is_remembered` |
+| The board turns to the next view | Done | `test_turning_takes_the_short_way` |
+
 ## Later versions
 
 | Version | Scope |
@@ -620,7 +633,7 @@ Acceptance: on a board with several equal parts, a user gives one of them anothe
 | 3.18 | Done: circuits that are read use library parts, and missing parts are recommended |
 | 3.x (idea) | Limits and cost of JLCPCB, OSH Park and AISLER in the recommendations; real prices need up-to-date figures from each maker |
 | 3.19 | Done: each part can have a 3D shape of its own, and the 3D tab is open from the start |
-| 3.20 | In work: a realistic 3D view with materials, light, detailed models, board colours, smooth turning and axes |
+| 3.20 | Done: a realistic 3D view with materials, light, detailed models, board colours, smooth turning and axes |
 | 3.x (chosen by the user as next for the 3D view) | Solder joints; layers that can be hidden, pulled apart or cut through; high-quality pictures and a video of the turning board; export of the board with its parts as a STEP file; a right-click menu with all views, turning and flipping |
 | 3.x | Design variants, board panels, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |

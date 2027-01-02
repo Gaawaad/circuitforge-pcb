@@ -52,6 +52,7 @@ from .output_settings import (
     FILE_NAMES,
     MASK_COLORS,
     ORIGINS,
+    PAD_FINISHES,
     UNITS,
     ExportSettings,
     ModelRef,
@@ -337,6 +338,8 @@ def _output_out(output: OutputSettings) -> dict[str, Any]:
     raw = {f.name: getattr(output, f.name) for f in fields(OutputSettings) if f.name != "id"}
     raw["export"] = {**asdict(output.export), "angle_offsets": dict(output.export.angle_offsets)}
     raw["models"] = {name: _model_out(m) for name, m in output.models}
+    if output.pad_finish == "gold":
+        del raw["pad_finish"]  # as in files that were made before there was a choice
     return raw
 
 
@@ -787,6 +790,7 @@ def _output_in(raw: dict[str, Any]) -> OutputSettings:
         _int(raw["max_height_top"], "a height limit", 0),
         _int(raw["max_height_bottom"], "a height limit", 0),
         models,
+        _choice(raw.get("pad_finish", "gold"), PAD_FINISHES, "the finish of the pads"),
     )
 
 

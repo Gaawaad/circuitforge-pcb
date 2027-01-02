@@ -2,7 +2,7 @@
 
 A schematic and PCB editor that runs on your own computer and stores its projects as plain files. It works without an account or an internet connection; only 3D models of library parts are fetched when you want them. An optional AI assistant can use a service of your choice.
 
-Version 3.19 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, projects can be exported to KiCad, and Gerber and drill files of any program can be viewed.
+Version 3.20 covers the path from a circuit to manufacturing files: find the parts, draw the schematic, check it, simulate it with ngspice, place and route the board, differential pairs included, fill ground zones, write on the silkscreen, check it against design rules, look at it in 3D, and export what a board maker needs. The PCB editor also works on its own, without a schematic. Proteus 8, KiCad and Altium projects can be opened, projects can be exported to KiCad, and Gerber and drill files of any program can be viewed.
 
 > **No board has been made from these files yet.** Two independent programs read the exported files and agree with the design, but look at your board maker's preview before you order.
 
@@ -149,7 +149,7 @@ The Windows program brings ngspice along. From source, install it for the simula
 
 On first start, choose **Open an example**, or press **F1** for the [getting-started guide](circuitforge/resources/getting-started.md).
 
-## What works in 3.19
+## What works in 3.20
 
 | Area | Features |
 | --- | --- |
@@ -184,7 +184,7 @@ On first start, choose **Open an example**, or press **F1** for the [getting-sta
 | Placement and tidying | Placements, board sizes and shapes side by side, with a recommendation and its reasons: connectors go to the edges where inputs, outputs and the supply belong; the number of copper layers and the nets for each; your goal, heat, strong currents, noise, fast signals and locked parts count; whether parts on both sides are worth it; worked out in the background and kept; suggested places for selected parts; and shorter ways with clean 45° corners for existing traces; shown with their effect on the rule checks before anything changes |
 | Rule settings | Board limits, net classes, limits for single nets, severity per rule, presets for JLCPCB, OSH Park and AISLER with their sources, accepted violations with a reason |
 | Manufacturing | Gerber X2 and Excellon files, parts list, placement file, fabrication and assembly drawings as PDF, as one package; choice of units, origin, file names and angle conventions; a review of what is unfinished |
-| 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; search and comparison of shapes for a package, which are remembered for other projects; a shape of its own for a single part; buttons that align a model with its pads; a selection that is shared with the PCB and the schematic; a warning when parts touch or are too tall; parts with a missing model are marked; pictures can be saved |
+| 3D view | In its own tab: mask, copper, silkscreen, holes and board thickness; typical bodies for every package, or STEP and STL models; search and comparison of shapes for a package, which are remembered for other projects; a shape of its own for a single part; a realistic look with materials, soft shadows, reflections and detailed models, each with a switch, or a fast one; smooth turning and axes; buttons that align a model with its pads; a selection that is shared with the PCB and the schematic; a warning when parts touch or are too tall; parts with a missing model are marked; pictures can be saved |
 | Circuits from documents (optional, with an AI service) | A draft of the schematic from a PDF, a picture, a Word file or notes, checked by you beside its source before it is added |
 | AI assistant (optional) | Questions, explanations and reviews with one or several of Groq, Google Gemini, Z.ai, Cloudflare Workers AI, Mistral, NVIDIA, OpenRouter and a local Ollama model; automatic change to the next service when one is at its limit, with the limits in view; a view of exactly what is sent; a local-only setting; proposals for nearly every edit, such as routing, wiring, parts, copper zones, traces, outline and rules, with a before and after picture and their effect on the rule checks, made only when you approve; work in several steps with the calculators, the simulation and the rule checks; a list of your preferences and corrections that it keeps to; rules that it learns from the proposals you keep, change, undo or leave out; a chat window above the design or at the side, with voice input and answers read aloud |
 | Reports | The check results as a web page or a CSV table |

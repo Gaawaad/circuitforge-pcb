@@ -19,6 +19,8 @@ from .solids import Extent, extent_of, plain_name, solids_for
 
 #: More matches than anybody looks through.
 LIMIT = 400
+#: A model is taken without asking when its pads are this close, and its sides in all not further off, in millimetres.
+SURE, SURE_SIZE = 0.15, 4.5
 #: Pads closer than this are at the same place, in millimetres.
 EXACT = 0.1
 
@@ -116,7 +118,7 @@ def _size_of(footprint: FootprintDef) -> Extent:
     return (x0, y0, 0.0, x1, y1, 0.0)
 
 
-def _unlike(size: Extent, other: Extent | None) -> float:
+def unlike(size: Extent, other: Extent | None) -> float:
     """How far the sides of two boxes are apart, in millimetres. The height counts where it is known."""
     if other is None:
         return math.inf
@@ -145,7 +147,7 @@ def find_shapes(text: str, footprint: FootprintDef) -> list[Match]:
     def order(m: Match) -> tuple[int, float, bool, float]:
         error = round(m.fit.error, 1) if m.fit.error < math.inf else math.inf
         other = not _plain(m.entry.name).startswith(start)
-        return m.fit.unmatched, error, other, _unlike(size, m.ref.extent)
+        return m.fit.unmatched, error, other, unlike(size, m.ref.extent)
 
     found.sort(key=order)
     # Footprints with larger pads for soldering by hand have the same model.
@@ -166,3 +168,18 @@ def first_search(footprint: FootprintDef) -> str:
             return text
         words.pop()
     return "" if find_shapes("", footprint) else plain_name(footprint.name)
+
+
+def sure_shape(footprint: FootprintDef) -> ModelRef | None:
+    """The model that can be taken for a footprint without asking: the same kind of package on the same pads."""
+    text = first_search(footprint)
+    if not text:
+        return None
+    best = next(iter(find_shapes(text, footprint)), None)
+    if best is None or best.fit.unmatched or best.fit.error > SURE:
+        return None
+    if not _plain(best.entry.name).startswith(_plain(text)):
+        return None
+    if not any(c.isdigit() for c in text) and unlike(_size_of(footprint), best.ref.extent) > SURE_SIZE:
+        return None  # a name without a size says too little
+    return best.ref
