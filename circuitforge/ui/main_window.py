@@ -26,10 +26,11 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, __version__
-from ..core import examples, importers, ops, project
+from ..core import examples, importers, kicad_export, ops, project
+from ..core.conversion import foreign
 from ..core.gerber_set import looks_like_fabrication
-from ..core.imported import REPORT
-from ..core.model import BoardInfo
+from ..core.imported import REPORT, Note
+from ..core.model import BoardInfo, FootprintDef
 from ..core.part_models import set_model_folder
 from ..core.project import SUFFIX, Project, ProjectError, write_atomic
 from ..core.recognise import explain
@@ -48,9 +49,13 @@ from .export_dialog import ExportDialog
 from .fab_view import FabPage
 from .fixing import Fixer
 from .import_report import ImportReportDialog, has_report
+from .kicad_report import KicadReportDialog
+from .library_parts import use_library_parts
 from .own_parts import OwnParts
+from .panels import LIBRARY_SIZES
 from .part_finder import ModelFetcher, PartFinder, data_folder
 from .recovery import RecoveryStore
+from .shape_finder import ShapeFinder
 from .sheet_workspace import SheetWorkspace
 from .sim_panel import SimPanel
 from .state import AppState
@@ -96,6 +101,7 @@ class MainWindow(QMainWindow):
         self.model_fetcher = ModelFetcher(self)
         self.model_fetcher.arrived.connect(self._model_arrived)
         self._finder: PartFinder | None = None
+        self._shape_finder: ShapeFinder | None = None
         self._autosaved: object = None
         self.actions_: dict[str, QAction] = {}
         self._icons: list[tuple[str, QAction]] = []
@@ -139,6 +145,9 @@ class MainWindow(QMainWindow):
         self._default_layout = self.saveState()
         if geometry := settings.value("window/geometry"):
             self.restoreGeometry(geometry)
+        for key, workspace in self.workspaces.items():
+            if sizes := settings.value(f"window/library_{key}"):
+                workspace.library.split.restoreState(sizes)
         self._restore_layout(settings.value(LAYOUT_KEY), start=True)
         self._timer = QTimer(self, interval=AUTOSAVE_SECONDS * 1000)
         self._timer.timeout.connect(self.autosave)
@@ -234,6 +243,8 @@ class MainWindow(QMainWindow):
         if self.page is page:
             return
         if self.page is None:
+            if isinstance(page, View3DWindow) and self.active is self.sheet:
+                self._carry_selection(self.pcb)
             self._remember_sizes()
             self.active.remember_bars()
             self.active.canvas.tool.cancel()
@@ -307,6 +318,8 @@ class MainWindow(QMainWindow):
         return layout
 
     def reset_layout(self) -> None:
+        for workspace in self.workspaces.values():
+            workspace.library.split.setSizes(LIBRARY_SIZES)
         self._restore_layout(self._default_layout)
 
     # -- construction -----------------------------------------------------
@@ -322,10 +335,17 @@ class MainWindow(QMainWindow):
     def find_parts(self, text: str | None = None, footprints: bool = False) -> None:
         self.finder.open_with(text, footprints)
 
+    def find_shape(self, footprint: FootprintDef, now: str) -> None:
+        """Look for the 3D shape of a footprint on the board."""
+        if self._shape_finder is None:
+            self._shape_finder = ShapeFinder(self)
+            self._shape_finder.chosen.connect(lambda *a: self._view3d and self._view3d.use_library_shape(*a))
+        self._shape_finder.open_for(footprint, now)
+
     def _model_arrived(self, path: str, mesh: object, problem: str) -> None:
         if self._view3d is not None:
             self._view3d.model_arrived(path, mesh, problem)
-        if problem and (self._finder is None or not self._finder.isVisible()):
+        if problem and not any(f is not None and f.isVisible() for f in (self._finder, self._shape_finder)):
             self.show_message(problem, True)
 
     def _build_docks(self) -> None:
@@ -456,6 +476,14 @@ class MainWindow(QMainWindow):
                 "Ctrl+Shift+E",
                 "export",
                 "Gerber and drill files, parts list, placement file and drawings",
+            )
+        )
+        file.addAction(
+            add(
+                "export_kicad",
+                "Export to &KiCad…",
+                self.export_to_kicad,
+                tip="Write the schematic and the PCB as a KiCad project, to go on with it there or to pass it on",
             )
         )
         file.addAction(
@@ -693,7 +721,7 @@ class MainWindow(QMainWindow):
         self.distance = QLabel()
         self.counts = QLabel()
         bar.addWidget(self.hint, 1)
-        for widget in (self.assistant.meter.chip, self.distance, self.position, self.counts):
+        for widget in (self.pcb.placements.chip, self.assistant.meter.chip, self.distance, self.position, self.counts):
             bar.addPermanentWidget(widget)
 
     def _connect(self) -> None:
@@ -716,6 +744,7 @@ class MainWindow(QMainWindow):
         for workspace in self.workspaces.values():
             workspace.canvas.cursorMoved.connect(self._show_position)
             workspace.messages.fixRequested.connect(self.fixer.fix)
+            workspace.messages.forceRequested.connect(lambda issue: self.fixer.force([issue]))
             workspace.messages.fixAllRequested.connect(lambda key=workspace.key: self.fixer.fix_all((key,)))
             workspace.messages.explainRequested.connect(
                 lambda issue: self._ask_assistant(lambda: self.assistant.explain(issue))
@@ -747,6 +776,8 @@ class MainWindow(QMainWindow):
     def _escape(self) -> None:
         if not self.page:
             self.active.canvas.escape()
+        elif isinstance(self.page, View3DWindow):
+            self.page.escape()
 
     def _fit(self) -> None:
         self.page.fit() if self.page else self.active.canvas.zoom_fit()
@@ -802,6 +833,8 @@ class MainWindow(QMainWindow):
         self.own_parts.restyle()
         if self._finder is not None:
             self._finder.restyle()
+        if self._shape_finder is not None:
+            self._shape_finder.restyle()
         self.simulation.rebuild()
         self.pcb.layers.sync()
         for page in (self._view3d, self._fab):
@@ -946,7 +979,10 @@ class MainWindow(QMainWindow):
 
     def show_import_report(self) -> None:
         if has_report(self.state.project.editor):
-            ImportReportDialog(self.state.project.editor, self).show()
+            dialog = ImportReportDialog(self.state.project.editor, self)
+            dialog.library.setVisible(bool(foreign(self.state.sheet.design)))
+            dialog.library.clicked.connect(lambda: (dialog.close(), use_library_parts(self)))
+            dialog.show()
 
     def open_path(self, path: Path) -> bool:
         if path.suffix.lower() != SUFFIX and (
@@ -1027,6 +1063,7 @@ class MainWindow(QMainWindow):
         if self._view3d is None:
             self._view3d = View3DWindow(self.state, self.colors, self.settings)
             self._view3d.modelsWanted.connect(self.model_fetcher.want)
+            self._view3d.searchWanted.connect(self.find_shape)
         self.show_page(self._view3d)
 
     def show_fab(self) -> FabPage:
@@ -1065,6 +1102,33 @@ class MainWindow(QMainWindow):
         stem = re.sub(r"[^\w.-]+", "-", stem, flags=re.ASCII).strip("-.") or "board"
         base = state.path.parent if state.path else self._projects_folder()
         ExportDialog(state, self.colors, stem, base / "manufacturing", self.link.open_points(), self).exec()
+
+    def export_to_kicad(self) -> None:
+        state = self.state
+        if state.sheet.design.empty and not state.board.components and not state.board.outline:
+            self.show_message("There is nothing to export yet. Draw a schematic or a PCB first", True)
+            return
+        self.link.show_board()  # brings the latest schematic changes
+        base = state.path.parent if state.path else self._projects_folder()
+        start = Path(str(self.settings.value("kicad_folder", "") or base))
+        name = QFileDialog.getExistingDirectory(
+            self, "Where to put the folder with the KiCad project", str(start if start.is_dir() else base)
+        )
+        if not name:
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            made = kicad_export.export(state.project, state.path.stem if state.path else state.display_name)
+            made.notes[:0] = [Note(finding.text) for finding in self.link.open_points()]
+            folder = kicad_export.write_new(Path(name), made.stem, made.files)
+        except OSError as exc:
+            self.show_message(f"Could not write to {name}: {exc.strerror or exc}", True)
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.settings.setValue("kicad_folder", name)
+        self.show_message(f"Exported to {folder}", False)
+        KicadReportDialog(made, folder, self).show()
 
     def save_as(self) -> bool:
         start = self.state.path or self._projects_folder() / f"{self.state.display_name}{SUFFIX}"
@@ -1209,8 +1273,11 @@ class MainWindow(QMainWindow):
             return
         self.settings.setValue("window/geometry", self.saveGeometry())
         self.settings.setValue(LAYOUT_KEY, self._layout())
+        for key, workspace in self.workspaces.items():
+            self.settings.setValue(f"window/library_{key}", workspace.library.split.saveState())
         self.chat.closing()
         self._timer.stop()
+        self.pcb.placements.close()
         self.state.close()
         self.recovery.close()
         self.assistant.learner.end_project()
@@ -1223,10 +1290,14 @@ class MainWindow(QMainWindow):
         if self._finder is not None:
             self._finder.closing()
             self._finder.close()
+        if self._shape_finder is not None:
+            self._shape_finder.closing()
+            self._shape_finder.close()
         if self._calculators is not None:
             self._calculators.close()
         if self._view3d is not None:
             self._view3d.view.closing()
+            self._view3d.preview.view.closing()
         if self._fab is not None:
             self._fab.closing()
         event.accept()

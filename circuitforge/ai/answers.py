@@ -62,6 +62,7 @@ ACTIONS = (
     "mirror_symbol",
     "move_to_sheet",
     "rename_sheet",
+    "use_library_parts",
 )
 #: Other names that small models use although they are told the right one.
 _VERBS = {"delete": "remove", "erase": "remove", "clear": "remove", "create": "add", "draw": "add", "edit": "change"}
@@ -82,6 +83,10 @@ _ACTIONS = {
     "change_trace_width": "set_trace_width",
     "remove_parts": "remove_part",
     "remove_selection": "remove_selected",
+    "use_library_part": "use_library_parts",
+    "convert_parts": "use_library_parts",
+    "replace_part": "use_library_parts",
+    "replace_parts": "use_library_parts",
 }
 #: Actions about one part or pin each. A list of them in one target is taken apart.
 EACH = ("remove_part", "flip_part", "rotate_part", "set_value", "set_footprint", "set_label", "set_properties")

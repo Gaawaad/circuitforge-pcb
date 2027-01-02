@@ -279,6 +279,7 @@ class Worker:
                 "".join(rows), panel.author(who, task.seconds), (f"{steps}.", *notes), exchange=(task.agent.goal, said)
             )
         )
+        panel.recommend([s.change for s in task.agent.failed])
         panel.offer_to_remember(ended.remember)
         if kept:
             panel.preview(changes, True, cache)

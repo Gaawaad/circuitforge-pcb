@@ -81,6 +81,14 @@ def run_drc(board: Board, conn: Connectivity | None = None) -> CheckResult:
     return judge(out.found.values(), RULES, rules.severities, rules.accepted)
 
 
+def body_issues(board: Board) -> list[Issue]:
+    """Only what is wrong with the room that parts take, and what the user has not accepted."""
+    out = _Findings()
+    _bodies(board, None, out)
+    found = [i for i in out.found.values() if i.code != "body-edge"]  # usual for connectors
+    return judge(found, RULES, board.rules.severities, board.rules.accepted).issues
+
+
 def reach_for(board: Board) -> int:
     """Largest clearance that can apply on this board."""
     own = [board.net_limits(net.id).clearance or 0 for net in board.nets]
@@ -347,7 +355,7 @@ def _parts(board: Board, _conn: Connectivity, out: _Findings) -> None:
             out.add("courtyard-overlap", text, (a.id, b.id), at, measured=-depth, required=0)
 
 
-def _bodies(board: Board, _conn: Connectivity, out: _Findings) -> None:
+def _bodies(board: Board, _conn: Connectivity | None, out: _Findings) -> None:
     found = mechanics.bodies(board)
     for a, b, depth in mechanics.collisions(found):
         p, q = bbox_of(a.corners), bbox_of(b.corners)

@@ -22,11 +22,12 @@ from ..ai.experience import Trial
 from ..ai.proposals import Cache, Plan, from_repairs, plan
 from ..core.checks import Issue, Severity
 from ..core.drc_rules import RULES as BOARD_RULES
+from ..core.forcing import can_force, force_all
 from ..core.model import Board
 from ..core.repairs import Progress, Repairs, own_via_limits, refit, repair, repair_all, still_open
 from ..core.rule_ops import change_rules
 from ..core.rules import LIMIT_LABELS, Limits
-from ..core.schematic import Schematic
+from ..core.schematic import Schematic, Symbol
 from .ai_dialogs import ProposalDialog
 from .ai_settings import Job
 from .fix_bar import FixBar
@@ -38,6 +39,10 @@ if TYPE_CHECKING:
 
 SIDES = ("schematic", "pcb")
 REPAIRS = "These repairs were found. Nothing has been changed yet."
+FORCED = (
+    "These repairs may move other parts, draw their traces again or make the board larger. "
+    "Nothing has been changed yet."
+)
 ARRANGED = "This arrangement was found. Nothing has been changed yet."
 ROUTED = "These traces were found. Nothing has been changed yet."
 TIDIED = "These traces can be drawn better. Nothing has been changed yet."
@@ -45,6 +50,7 @@ MATCHED = "These waves make the traces equally long. Nothing has been changed ye
 #: What each of them is called in the Edit menu.
 LABELS = {
     REPAIRS: "Repair",
+    FORCED: "Forced repair",
     ARRANGED: "Arrange parts",
     ROUTED: "Route",
     TIDIED: "Tidy traces",
@@ -71,6 +77,7 @@ class Outcome:
     declined: list[str] = field(default_factory=list)  # possible changes that the user did not want
     solved: int = 0  # how many of the reported problems are gone
     trial: Trial | None = None  # what the user saw and chose, once there was a preview
+    forceable: bool = False  # more can be solved when other things may move
 
 
 Finish = Callable[[Outcome], None]
@@ -156,6 +163,20 @@ class Fixer:
         if task := self._begin(finish, REPAIRS):
             self._search(task, work, "Looking for repairs and routes…")
 
+    def force(self, issues: Sequence[Issue], finish: Finish | None = None) -> None:
+        """Solve these problems of the board, even if other things have to move for it."""
+        keys = {i.key for i in issues}
+
+        def work(task: _Task) -> Repairs:
+            def hear(progress: Progress) -> None:
+                task.progress = progress
+
+            return force_all(task.board, task.sheet, keys, wanted=lambda: not task.stopped, tell=hear)
+
+        if task := self._begin(finish, FORCED):
+            what = issues[0].text if len(issues) == 1 else plural(len(issues), "problem")
+            self._search(task, work, f"Making room to solve: {what}")
+
     def ask(self, action: str, target: str, intro: str, text: str) -> None:
         """Let the program work out one large change, such as a new arrangement, and show it."""
         if task := self._begin(None, intro):
@@ -199,6 +220,7 @@ class Fixer:
         self._news.stop()
         for panel in self._panels():
             panel.set_repairing(False)
+        outcome.forceable = task.intro != FORCED and any(can_force(i, self.state.board) for i in outcome.left)
         self._show_end(task, outcome)
         task.finish(outcome)
 
@@ -418,6 +440,9 @@ class Fixer:
         chosen = dialog.plan
         label = LABELS.get(task.intro or "", AI_LABEL)
         made = task.trial.made
+        for part in chosen.sheet.values():  # the parts collection has footprints that the project may not know yet
+            if isinstance(part, Symbol) and part.footprint:
+                state.ensure_footprint(part.footprint)
         done = bool(chosen.sheet) and state.sheet.run(label, chosen.sheet)
         if done and state.sheet.doc.last:
             made.append((state.sheet.doc, state.sheet.doc.last))
@@ -513,7 +538,10 @@ class Fixer:
         if rest := len(found.left) - untried:
             text += f" {rest} not repaired. Click one in the list to see why."
         self._ended = True
-        self.bar.say(text, ("Close", self._close_end))
+        buttons = [("Close", self._close_end)]
+        if task.intro != FORCED and (more := [i for i in found.left if can_force(i, self.state.board)]):
+            buttons.insert(0, ("Force repair…", lambda: self.force(more)))
+        self.bar.say(text, *buttons)
 
     def _close_end(self) -> None:
         self._forget()
@@ -590,7 +618,10 @@ def describe(outcome: Outcome) -> tuple[str, bool]:
         kinds += [plural(len(outcome.left) - errors, "warning")] if len(outcome.left) > errors else []
         sides = {i.code in BOARD_RULES for i in outcome.left}
         verb = "needs" if len(outcome.left) == 1 else "need"
-        left = f"{' and '.join(kinds)} {verb} a decision from you{'' if len(sides) == 1 else ', on both tabs'}."
+        need = f"{verb} a decision from you{'' if len(sides) == 1 else ', on both tabs'}"
+        if outcome.forceable:
+            need = f"{'is' if len(outcome.left) == 1 else 'are'} left. Force repair in the Messages panel can do more"
+        left = f"{' and '.join(kinds)} {need}."
     if outcome.applied is None:
         return "Nothing was changed.", False
     if outcome.unfinished and outcome.left:

@@ -25,8 +25,9 @@ from ..core.geometry import Point, bbox_of, dist
 from ..core.library import footprint_library
 from ..core.model import Board, Component, Net, Trace, Via, Zone, natural_key, short_text
 from ..core.netlist import Netlist, build_netlist
+from ..core.part_search import mentioned, wishes
 from ..core.rules import LIMIT_LABELS, NET_LIMITS
-from ..core.schematic import Schematic, Symbol
+from ..core.schematic import Schematic, Symbol, SymbolDef
 from ..core.symbols import symbol_library
 from ..core.widths import best_width, is_supply
 from ..core.zones import zone_names
@@ -154,11 +155,16 @@ def issue_ids(design: Design) -> dict[str, tuple[Issue, Rule, bool]]:
 
 
 def build_context(
-    design: Design, scope: Scope, limit: int, focus: Issue | Sequence[Issue] | None = None, adding: bool = True
+    design: Design,
+    scope: Scope,
+    limit: int,
+    focus: Issue | Sequence[Issue] | None = None,
+    adding: bool = True,
+    asked: str = "",
 ) -> Context:
     """Collect the data for ``scope``, or for what surrounds some problems, in at most about ``limit`` characters.
 
-    ``adding`` includes what new parts can be made of."""
+    ``adding`` includes what new parts can be made of, also real parts whose numbers are in the question ``asked``."""
     problems = [focus] if isinstance(focus, Issue) else list(focus or ())
     design.complete()
     view = _View(design)
@@ -190,8 +196,8 @@ def build_context(
         data["traces"] = view.traces(nets)
     data["problems"] = view.problems(refs, nets, whole, scope, {p.key for p in problems})
     if adding and scope is not Scope.BOARD:
-        data["symbols_to_add"] = _symbols()
-        data["footprints"] = ", ".join(footprint_library())
+        data["symbols_to_add"] = _symbols(_wanted(asked))
+        data["footprints"] = _together(footprint_library())
     left_out = _shorten(data, limit)
     if left_out:
         data["left_out"] = left_out
@@ -199,14 +205,42 @@ def build_context(
     return Context(data, view.targets(), left_out, parts, frozenset(design.selected_objects))
 
 
-def _symbols() -> str:
-    """What add_part can use, for example "Capacitor(1,2)"."""
+def _together(names: Iterable[str]) -> str:
+    """Names with the same beginning are written together, such as "R_{0603,0805}", because space is scarce."""
+    groups: dict[str, list[str]] = {}
+    for name in names:
+        match = re.match(r"[A-Za-z]+[-_]", name)
+        groups.setdefault(match[0] if match else "", []).append(name[match.end() if match else 0 :])
     rows = []
-    for name, symbol in symbol_library().items():
-        if not symbol.power and not symbol.virtual:
-            pins = [p.number if p.name in ("", p.number) else f"{p.number} {p.name}" for p in symbol.pins]
-            rows.append(f"{name}({', '.join(pins)})" if len(pins) <= 8 else f"{name}({len(pins)} pins)")
-    return "; ".join(rows)
+    for front, ends in groups.items():
+        tails = {e.rpartition("_")[2] for e in ends}
+        tail = f"_{tails.pop()}" if len(tails) == 1 and all("_" in e for e in ends) else ""
+        some = [e.removesuffix(tail) for e in ends]
+        rows.append(
+            f"{front}{{{','.join(some)}}}{tail}" if len(ends) > 1 and front else ", ".join(front + e for e in ends)
+        )
+    return ", ".join(rows)
+
+
+def _wanted(asked: str) -> list[SymbolDef]:
+    """Parts that a question names, by their number or by what they do."""
+    return [*mentioned(asked), *(r.symbol() for _, near in wishes(asked) for r in near[:2])][:8]
+
+
+def _symbols(more: Sequence[SymbolDef] = ()) -> str:
+    """What add_part can use, for example "Diode, LED(1 K, 2 A)". Parts with the same pins stand together."""
+    wanted = {s.name: s for s in more}
+    groups: dict[str, list[str]] = {}
+    for name, symbol in (wanted | symbol_library()).items():
+        if not symbol.power and not symbol.virtual and not name.startswith("IC_"):
+            ordered = sorted(symbol.pins, key=lambda p: natural_key(p.number))
+            pins = [p.number if p.name in ("", p.number) else f"{p.number} {p.name}" for p in ordered]
+            if pins == [str(n) for n in range(1, len(pins) + 1)]:
+                text = f"1-{len(pins)}"
+            else:
+                text = ", ".join(pins) if len(pins) <= 8 or name in wanted else f"{len(pins)} pins"
+            groups.setdefault(text, []).append(name)
+    return "; ".join(f"{', '.join(names)}({pins})" for pins, names in groups.items())
 
 
 def _dump(data: Any) -> str:

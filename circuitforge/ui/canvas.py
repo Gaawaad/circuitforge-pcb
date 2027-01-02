@@ -302,6 +302,7 @@ class BoardCanvas(BaseCanvas):
             ratio,
             self._style_serial,
             state.active_layer,
+            state.focus_layer,
             state.grid,
             frozenset(hidden),
         )
@@ -450,6 +451,7 @@ class BoardCanvas(BaseCanvas):
             state.fills,
             text_clip,
             state.board.layers,
+            state.focus_layer,
         )
         self._paint_rats(p, hidden)
         if state.visible["markers"] and not hidden:

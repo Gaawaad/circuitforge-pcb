@@ -38,6 +38,10 @@ def set_model_folder(folder: Path) -> None:
     _folder = folder
 
 
+def model_folder() -> Path | None:
+    return _folder
+
+
 def is_library_path(path: str) -> bool:
     return path.startswith((KICAD, OWN))
 

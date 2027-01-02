@@ -21,6 +21,7 @@ from ..core.checks import Severity
 from ..core.effects import Checked, check_board, compare_boards, compare_sheets
 from ..core.model import Board
 from ..core.netlist import build_netlist
+from ..core.part_search import recommend
 from ..core.quantity import parse_quantity
 from ..core.schematic import Schematic
 from ..core.simulation import Analysis, Probe, SimSettings
@@ -122,7 +123,8 @@ have the value given here:
 (frequency response). settings: show=OUT,I(R1) for the nets and part currents to report; tran: duration=10m; \
 dc and ac: source=V1 or a supply net, start, stop, dc also step; "supply VCC=5" for a supply whose voltage the design \
 does not say. An oscillator needs tran with a duration of several periods.
-  - look: shows details of a part of the design that is missing in the data. target lists parts or nets.
+  - look: shows details of a part of the design that is missing in the data. target lists parts or nets. \
+With the name or purpose of a part that is not in the design it searches all parts for add_part and shows their pins.
   - ask: ends the work until the user has answered.
   - finish: ends the task. It may bring last changes.
 - changes: only for change and finish, each {{"action":"","target":"","reason":""}} with the fields that it needs. The \
@@ -277,7 +279,7 @@ class Agent:
 
     def context(self, limit: int) -> Context:
         if self._context is None:
-            self._context = build_context(self.design, self.scope, limit)
+            self._context = build_context(self.design, self.scope, limit, asked=self.goal)
         return self._context
 
     def messages(self, context: Context, number: int = 1) -> list[Message]:
@@ -464,6 +466,9 @@ class Agent:
         found = [f for n in names if (f := self.context(0).find(n))]
         refs, nets = ({f.name for f in found if f.kind == kind} for kind in ("part", "net"))
         if not refs and not nets:
+            if target and (near := recommend(target, most=5)):
+                rows = [f"{r.name} ({', '.join(f'{p.number}={p.name}' for p in r.symbol().pins[:48])})" for r in near]
+                return "Not in the design. Parts for add_part: " + "; ".join(rows)[: LONGEST_LOOK - 100], True
             return f"There is no part or net {target or '(missing)'}", False
         d = self.design
         part = Design(d.board, d.schematic, refs, nets, set(), d.conn, d.drc, d.erc, d.netlist)

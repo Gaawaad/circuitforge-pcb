@@ -13,6 +13,7 @@ from .units import mm
 
 STEP = mm(0.5)
 FARTHEST = mm(40)
+APART = mm(1.5)  # between two places that are offered for one part
 
 
 def free_places(board: Board, comp: Component, ignore: Collection[str] = ()) -> Callable[[Point], bool]:
@@ -62,6 +63,14 @@ def find_spot(
     board: Board, comp: Component, near: Point, ignore: Collection[str] = (), farthest: int = FARTHEST
 ) -> Point | None:
     """The free position closest to ``near``. Copper in ``ignore`` does not count as being in the way."""
+    return next(iter(find_spots(board, comp, near, ignore, 1, farthest)), None)
+
+
+def find_spots(
+    board: Board, comp: Component, near: Point, ignore: Collection[str] = (), most: int = 1, farthest: int = FARTHEST
+) -> list[Point]:
+    """Up to ``most`` free positions, the closest first, that are not right next to each other."""
+    found: list[Point] = []
     free, rim = free_places(board, comp, ignore), board.rim
     start = (round(near[0] / STEP) * STEP, round(near[1] / STEP) * STEP)
     rings = farthest // STEP
@@ -76,9 +85,11 @@ def find_spot(
         ]
         for dx, dy in sorted(set(around), key=lambda d: (d[0] ** 2 + d[1] ** 2, d)):
             at = (start[0] + dx * STEP, start[1] + dy * STEP)
-            if free(at):
-                return at
-    return None
+            if all(dist(at, other) >= APART for other in found) and free(at):
+                found.append(at)
+                if len(found) == most:
+                    return found
+    return found
 
 
 def place_new_parts(board: Board, ids: Collection[str]) -> dict[str, Component]:

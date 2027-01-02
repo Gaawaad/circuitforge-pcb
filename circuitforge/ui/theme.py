@@ -209,7 +209,12 @@ def apply_style(app: QApplication, theme: Theme) -> None:
         QListView::indicator:selected, QTableView::indicator:selected {{ border-color: {theme.window}; }}
         QListView::indicator:checked:selected, QTableView::indicator:checked:selected {{ background: {theme.window}; }}
         QLineEdit[invalid="true"] {{ border: 1px solid {theme.error}; }}
-        QMainWindow::separator {{ background: {theme.border}; width: 3px; height: 3px; }}
+        QMainWindow::separator {{ background: {theme.border}; width: 6px; height: 6px; }}
+        QMainWindow::separator:hover {{ background: {theme.accent}; }}
+        QSplitter::handle {{ background: {theme.border}; border-radius: 2px; }}
+        QSplitter::handle:vertical {{ margin: 2px 0; }}
+        QSplitter::handle:horizontal {{ margin: 0 2px; }}
+        QSplitter::handle:hover {{ background: {theme.accent}; }}
         QLabel[role="muted"] {{ color: {theme.muted}; }}
         QLabel[role="error"] {{ color: {theme.error}; }}
         QLabel[role="heading"] {{ font-weight: 600; }}
@@ -284,6 +289,12 @@ ICONS: dict[str, Callable[[QPainter], None]] = {
         _lines((3, 12), (12, 17), (21, 12)),
         _lines((3, 16), (12, 21), (21, 16)),
     ),
+    "focus": _all(
+        _lines((12, 3), (21, 8), (12, 13), (3, 8), (12, 3)),
+        _lines((4, 13.5), (6, 14.6)),
+        _lines((18, 14.6), (20, 13.5)),
+        _lines((9, 16.3), (12, 18), (15, 16.3)),
+    ),
     "calculator": _all(
         _rect(5, 3, 14, 18),
         _rect(8, 6, 8, 3.5),
@@ -322,6 +333,9 @@ ICONS: dict[str, Callable[[QPainter], None]] = {
     "redo": _all(_arc(11, 13, 6, 50, 220), _arrow((17.5, 10.5), 295)),
     "select": _lines((6, 3), (6, 18), (10, 14.5), (12.5, 20.5), (15, 19.5), (12.5, 13.5), (17.5, 13.5), (6, 3)),
     "route": _all(_circle(5, 18, 2.2), _lines((7, 16.5), (12, 11.5), (12, 8), (16.5, 5.5)), _circle(18.5, 5, 2.2)),
+    "go_around": _all(
+        _rect(9, 11, 6, 6), _lines((2, 14), (5, 14), (5, 10), (8, 6.5), (16, 6.5), (19, 10), (19, 14), (22, 14))
+    ),
     "via": _all(_circle(12, 12, 8), _circle(12, 12, 3.4)),
     "connect": _all(
         _circle(5, 6, 2.2, True),

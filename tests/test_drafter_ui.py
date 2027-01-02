@@ -10,7 +10,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from test_ai import reply, said
 from test_assistant import NO, YES, bench  # noqa: F401
-from test_drafts import TIMER, answer, make_pdf, picture
+from test_drafts import TIMER, answer, bcd, make_pdf, picture
 from test_ui import app, ui  # noqa: F401
 
 from circuitforge.core.schematic import Symbol
@@ -223,3 +223,56 @@ def test_the_chat_understands_a_request_about_a_document(desk):
     desk.bench.ask("Implement the circuit from this datasheet")
     assert asked == ["Implement the circuit from this datasheet"]
     assert not drafter.about_papers("Why does the schematic have an error?")
+
+
+def test_a_circuit_described_in_the_chat_is_drafted_with_library_parts(desk):
+    bench, w = desk.bench, desk.w  # noqa: F811
+    bench.use("groq")
+    bench.answers.append(said("groq", json.dumps(bcd({"pins": []}))))
+
+    def check(dialog):
+        kinds = {p.ref: p.symbol.name for p in dialog.circuit.parts}
+        assert kinds["U1"] == "74LS47" and kinds["SW1"] == "Switch_DIP_04"
+        assert dialog.unknown.isHidden() and dialog.add.isEnabled()
+        return YES
+
+    desk.checks.append(check)
+    bench.ask("create a schematic for bcd circuit using 7447 ic and 7 segnment and dip switch 4 bit binary input")
+    bench.wait()
+    assert "74LS47: 1=B" in bench.requests[0].body["messages"][-1]["content"]
+    assert {"U1", "DS1", "SW1"} <= desk.refs()
+    assert not [i for i in w.state.sheet.erc.issues if "library" in i.text]
+
+
+def test_a_recommended_part_takes_the_place_of_a_block(desk, monkeypatch):
+    bench = desk.bench  # noqa: F811
+    bench.use("groq")
+    pins = ["1=BQ", "2=C", "3=LT", "6=D", "7=A", "13=a", "16=VCC", "8=GND"]
+    draft = said("groq", json.dumps(bcd({"value": "driver chip", "pins": pins})))
+    bench.answers += [draft, draft, draft, draft]
+
+    def pick(chooser):
+        chooser.search.setText("74LS47")
+        chooser.find()
+        assert chooser.use.isEnabled(), chooser.fit.text()
+        return YES
+
+    monkeypatch.setattr(drafter.PartChooser, "exec", pick)
+
+    def check(dialog):
+        assert not dialog.unknown.isHidden() and "U1 (driver chip)" in dialog.unknown.text()
+        dialog.pick.click()
+        assert dialog.circuit.part("U1").symbol.name == "74LS47" and dialog.unknown.isHidden()
+        dialog.correction.setText("R1 is 330")
+        dialog._ask_again()
+        return NO
+
+    def again(dialog):
+        assert dialog.circuit.part("U1").symbol.name == "74LS47", "the choice holds for the corrected draft"
+        return YES
+
+    desk.checks += [check, again]
+    bench.ask("draw a circuit with a display driver")
+    bench.wait()
+    bench.wait()
+    assert "U1" in desk.refs() and not desk.checks

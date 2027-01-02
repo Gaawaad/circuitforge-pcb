@@ -35,13 +35,12 @@ def codes(ui) -> list[str]:  # noqa: F811
 
 
 def rows(ui) -> list[str]:  # noqa: F811
-    tree = ui.w.pcb.messages.tree
-    return ["|".join(tree.topLevelItem(r).text(c) for c in range(5)) for r in range(tree.topLevelItemCount())]
+    return ["|".join(item.text(c) for c in range(5)) for item in ui.w.pcb.messages.items()]
 
 
 def select_row(ui, text: str) -> None:  # noqa: F811
     panel = ui.w.pcb.messages
-    item = next(panel.tree.topLevelItem(i) for i, row in enumerate(rows(ui)) if text in row)
+    item = next(item for item, row in zip(panel.items(), rows(ui), strict=True) if text in row)
     panel.tree.setCurrentItem(item)
     panel.tree.itemClicked.emit(item, 1)
     ui.settle()
@@ -170,7 +169,7 @@ def test_routing_follows_the_rules_of_the_net(board, monkeypatch):
 
 def test_routing_too_close_warns_but_is_allowed(board):
     x, _ = board.pad("R1.1")
-    board.state.set_option(snap=False)
+    board.state.set_option(snap=False, go_around=False)
     top = next(p for p in board.board.all_pads() if p.label == "R1.1").shape.bbox[3] / 1e6
     board.key(Qt.Key.Key_X)
     board.state.set_option(active_net=board.board.nets[0].id)
