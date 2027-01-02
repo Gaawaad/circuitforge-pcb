@@ -40,12 +40,6 @@ def cut_off(bench):  # noqa: F811
     return [w.toPlainText() for w in texts if w.height() < w.document().size().height() - 1]
 
 
-def settles(bench):  # noqa: F811
-    """Whether every text gets its height. The window places things in several rounds, which a slow computer needs time for."""
-    QTest.qWait(80)
-    return QTest.qWaitFor(lambda: not cut_off(bench), 5000)
-
-
 # -- what a conversation looks like ---------------------------------------------
 
 
@@ -153,9 +147,11 @@ def test_a_whole_task_is_shown_without_cutting_anything(bench, monkeypatch):  # 
     bench.panel.input.setPlainText("Pick a resistor for the LED at 9 V and change it")
     bench.panel.work_typed()
     bench.wait()
-    assert settles(bench)
+    QTest.qWait(80)
+    assert not cut_off(bench)
     bench.w.chat.pin(True)
-    assert settles(bench)
+    QTest.qWait(80)
+    assert not cut_off(bench)
 
 
 def test_an_example_goes_into_the_message(bench):  # noqa: F811
