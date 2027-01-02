@@ -184,3 +184,18 @@ def test_an_own_model_file_is_copied_for_other_projects(window, tmp_path):  # no
     part_models.locate(ref.path).unlink()
     open_view(window)
     assert window.state.board.output.model(name) is None
+
+
+def test_new_cards_fit_with_a_wide_font(window):  # noqa: F811
+    view = open_view(window)
+    pick(view, name_of(window, "U1"))
+    view.search()
+    finder = window._shape_finder
+    finder.setStyleSheet("* { font-size: 26px; }")
+    finder.grid.setFixedWidth(460)
+    finder.most.setValue(1)
+    QTest.qWait(50)
+    finder.most.setValue(9)  # these cards have no texts yet when they are made
+    QTest.qWait(50)
+    # One card alone may still need more than there is.
+    assert finder.grid.columns == 1 or finder.grid.widget().width() <= finder.grid.viewport().width()
