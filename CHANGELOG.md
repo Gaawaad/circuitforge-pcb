@@ -25,6 +25,13 @@ Every part in the 3D view can be edited by itself.
 
 Only shapes that all parts with a footprint share are remembered for other projects. CircuitForge 3.18 and older open such a project, but show the shared shape for every part.
 
+## 3.18.1
+
+- **Every library part can be chosen.** When you pick another part for one that was read, the window shows a list of the pins: what each is connected to, and which pin of the new part it becomes. The program fills in what it can tell, and you choose the rest. Before, **Use this part** stayed grey when the pins had other names
+- **Change part** in the draft of a picture works for all parts, not only for unknown ones. In the schematic, right-click any part and choose **Use another library part**
+- A part number that lost its first character in a picture, such as 4LS47, is recognised, and a DIP switch gets as many switches as its name says
+- **The Library panel can be adjusted.** Drag the handle between the list and the picture, down to the end to hide the picture. The program remembers it. The lines between the panels are wider, so they are easier to grab, and the names of the buttons are not cut off any more
+
 ## 3.18.0
 
 Circuits that the program reads are made of library parts, which are easy to edit.

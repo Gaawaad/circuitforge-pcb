@@ -52,6 +52,7 @@ from .import_report import ImportReportDialog, has_report
 from .kicad_report import KicadReportDialog
 from .library_parts import use_library_parts
 from .own_parts import OwnParts
+from .panels import LIBRARY_SIZES
 from .part_finder import ModelFetcher, PartFinder, data_folder
 from .recovery import RecoveryStore
 from .shape_finder import ShapeFinder
@@ -148,6 +149,9 @@ class MainWindow(QMainWindow):
         self._default_layout = self.saveState()
         if geometry := settings.value("window/geometry"):
             self.restoreGeometry(geometry)
+        for key, workspace in self.workspaces.items():
+            if sizes := settings.value(f"window/library_{key}"):
+                workspace.library.split.restoreState(sizes)
         self._restore_layout(settings.value(LAYOUT_KEY), start=True)
         self._timer = QTimer(self, interval=AUTOSAVE_SECONDS * 1000)
         self._timer.timeout.connect(self.autosave)
@@ -324,6 +328,8 @@ class MainWindow(QMainWindow):
         return layout
 
     def reset_layout(self) -> None:
+        for workspace in self.workspaces.values():
+            workspace.library.split.setSizes(LIBRARY_SIZES)
         self._restore_layout(self._default_layout)
 
     # -- construction -----------------------------------------------------
@@ -1278,6 +1284,8 @@ class MainWindow(QMainWindow):
             return
         self.settings.setValue("window/geometry", self.saveGeometry())
         self.settings.setValue(LAYOUT_KEY, self._layout())
+        for key, workspace in self.workspaces.items():
+            self.settings.setValue(f"window/library_{key}", workspace.library.split.saveState())
         self.chat.closing()
         self._timer.stop()
         self.pcb.placements.close()

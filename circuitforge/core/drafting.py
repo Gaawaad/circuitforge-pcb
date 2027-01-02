@@ -73,15 +73,18 @@ class Circuit:
         )
 
     def with_part(self, ref: str, match: Counterpart) -> Circuit:
-        """The circuit with a library part in the place of a block. Pins that it has on top stay open if that is normal."""
+        """The circuit with a library part in the place of another. Pins that it has on top stay open if that is normal."""
 
-        def pin(p: tuple[str, str]) -> tuple[str, str]:
-            return (ref, match.pins[p[1]]) if p[0] == ref else p
+        def pins(given: Iterable[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
+            kept = (p for p in given if p[0] != ref or p[1] in match.pins)
+            return tuple((ref, match.pins[p[1]]) if p[0] == ref else p for p in kept)
+
+        nets = [replace(n, pins=pins(n.pins)) for n in self.nets]
 
         return Circuit(
             [replace(p, symbol=match.symbol, footprint=match.footprint) if p.ref == ref else p for p in self.parts],
-            [replace(n, pins=tuple(map(pin, n.pins))) for n in self.nets],
-            [*map(pin, self.unused), *((ref, n) for n in match.unused)],
+            [n for n in nets if n.pins],
+            [*pins(self.unused), *((ref, n) for n in match.unused)],
         )
 
 

@@ -823,8 +823,8 @@ class View3D(QOpenGLWidget):
 
     def _lamp(self) -> QVector3D:
         """Where the light comes from, as the viewer sees it. It is above the side of the board that is looked at."""
-        x, y, z = LAMP
-        return self.view_matrix().mapVector(QVector3D(x, y, z if self.pitch >= 0 else -z)).normalized()
+        x, y, z = (v / math.hypot(*LAMP) for v in LAMP)
+        return self.view_matrix().mapVector(QVector3D(x, y, z if self.pitch >= 0 else -z))
 
     def _casting(self) -> list[tuple[Component, str]]:
         if not self.show_parts:

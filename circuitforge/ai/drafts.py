@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from ..core.counterparts import PACKAGE, Counterpart, NoCounterpart, counterpart
+from ..core.counterparts import PACKAGE, Counterpart, NoCounterpart, counterpart, usual_footprint
 from ..core.drafting import MOST_PARTS, Circuit, DraftNet, DraftPart, footprint_for
 from ..core.model import natural_key
 from ..core.ops import next_reference
@@ -440,6 +440,9 @@ def to_library(circuit: Circuit, packages: dict[str, str] | None = None) -> tupl
     library = symbol_library()
     for part in list(circuit.parts):
         if library.get(part.symbol.name) == part.symbol:
+            if smaller := _fewer_switches(circuit, part):
+                circuit = circuit.with_part(part.ref, smaller)
+                said.append(f"{part.ref} has {len(smaller.symbol.pins) // 2} switches, as its name says")
             continue
         if not is_block(part.symbol):  # from the collection already, only its supplies may be open
             circuit, joined = _supplied(circuit, part.ref, [p.number for p in part.symbol.pins])
@@ -455,6 +458,27 @@ def to_library(circuit: Circuit, packages: dict[str, str] | None = None) -> tupl
         circuit, joined = _supplied(circuit, part.ref, match.missing)
         said += joined
     return circuit, said, blocks
+
+
+def _fewer_switches(circuit: Circuit, part: DraftPart) -> Counterpart | None:
+    """A DIP switch with 4 switches has 8 pins, and is then easily taken for one with 8 switches."""
+    now = re.fullmatch(r"Switch_DIP_0?(\d+)", part.symbol.name)
+    said = re.search(r"(?:SW\w*?|X|DIP)[\s_-]*0?(\d+)\b|\b(\d+)[\s-]*(?:WAY|BIT|POS)", part.value.upper())
+    if not now or not said:
+        return None
+    count, much = int(said[1] or said[2]), int(now[1])
+    symbol = symbol_library().get(f"Switch_DIP_{count:02d}")
+    if symbol is None or count >= much:
+        return None
+    used = {p for n in circuit.nets for r, p in n.pins if r == part.ref}
+    for pins in (
+        {str(i): str(i) for i in range(1, 2 * count + 1)},
+        {str(i): str(i) for i in range(1, count + 1)}
+        | {str(2 * much + 1 - i): str(2 * count + 1 - i) for i in range(1, count + 1)},
+    ):
+        if used <= pins.keys():
+            return Counterpart(symbol, pins, (), usual_footprint(symbol))
+    return None
 
 
 def is_block(symbol: SymbolDef) -> bool:

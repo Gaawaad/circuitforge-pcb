@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QTreeWidget,
     QTreeWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -29,7 +28,7 @@ from ..core.schematic import Junction, Label, NoConnect, Symbol, SymbolDef, Wire
 from ..core.symbols import own_symbols, search_symbols, symbol_library
 from ..core.units import mm
 from .issue_panel import IssuePanel
-from .panels import GROUP_ROLE, ID_ROLE, FormPanel, OwnPartsRow, more_parts, refill
+from .panels import GROUP_ROLE, ID_ROLE, FormPanel, arrange_library, refill
 from .render import View
 from .sheet_render import SheetRenderer
 from .sheet_state import SheetState
@@ -168,16 +167,7 @@ class SymbolLibrary(QWidget):
         self.details.setProperty("role", "muted")
         self.button = QPushButton("Place on schematic")
         self.button.setEnabled(False)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.addWidget(self.search)
-        layout.addWidget(self.tree, 1)
-        layout.addWidget(more_parts(self))
-        layout.addWidget(self.preview)
-        layout.addWidget(self.details)
-        layout.addWidget(self.button)
-        self.own = OwnPartsRow(self, "symbol")
-        layout.addLayout(self.own)
+        arrange_library(self, "symbol")
         self.search.textChanged.connect(self.fill)
         self.tree.currentItemChanged.connect(self._changed)
         self.tree.itemActivated.connect(lambda _i: self._place())

@@ -73,6 +73,7 @@ from ..core.netlist import Spot, build_netlist
 from ..core.ops import OperationError
 from ..core.papers import WHOLE, Area, Drawings, Page, PaperError
 from ..core.part_search import recommend
+from ..core.pin_matching import links_in_circuit, matched
 from ..core.schematic import Schematic, Symbol, SymbolDef
 from .ai_dialogs import DataDialog, Receiver
 from .chat import Answer
@@ -713,9 +714,14 @@ class DraftDialog(QDialog):
         self.pick = QPushButton("Choose library parts…")
         self.pick.setAutoDefault(False)
         self.pick.clicked.connect(self.choose_all)
+        self.change = QPushButton("Change part…")
+        self.change.setToolTip("Use another library part for the one that is picked in the list of parts")
+        self.change.setAutoDefault(False)
+        self.change.clicked.connect(lambda: self.choose(self.parts.currentRow()))
         row = QHBoxLayout()
         row.addWidget(self.unknown, 1)
         row.addWidget(self.pick)
+        row.addWidget(self.change)
         return row
 
     @property
@@ -745,16 +751,21 @@ class DraftDialog(QDialog):
 
     def choose(self, row: int) -> bool:
         """Let the user pick a library part for one of the list. Returns False to stop."""
-        part = self.reading.circuit.parts[row]
-        if not is_block(part.symbol):
+        circuit = self.reading.circuit
+        if not 0 <= row < len(circuit.parts):
             return False
-        dialog = PartChooser(self.drafter.window, as_symbol(part), None, self)
+        part = circuit.parts[row]
+        links, old = links_in_circuit(circuit, part.ref), as_symbol(part)
+        if not is_block(part.symbol) and links:  # pins that the circuit does not use need no place
+            used = tuple(p for p in old.symbol.pins if p.number in links)
+            old = replace(old, symbol=replace(old.symbol, pins=used))
+        dialog = PartChooser(self.drafter.window, old, None, self, links)
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         match, more = dialog.match, dialog.more
         dialog.deleteLater()
         if accepted and match:
-            self.drafter.chosen[described(as_symbol(part)).casefold()] = match.symbol
-            self.found.reading.circuit = exchange_part(self.reading.circuit, part.ref, match)
+            self.drafter.chosen[described(as_symbol(part)).casefold()] = (match.symbol, match.pins)
+            self.found.reading.circuit = exchange_part(circuit, part.ref, match)
             self._fill()
             self.renew()
         elif more:
@@ -964,7 +975,7 @@ class Drafter:
     #: Which services may get documents while this project is open. Apart from the design, which is another matter.
     decided: dict[tuple[str, str], bool] = field(default_factory=dict)
     #: Library parts that the user picked, by what the drafts call them. A corrected draft then uses them again.
-    chosen: dict[str, SymbolDef] = field(default_factory=dict)
+    chosen: dict[str, tuple[SymbolDef, dict[str, str]]] = field(default_factory=dict)
 
     @property
     def window(self):
@@ -1113,8 +1124,10 @@ class Drafter:
         for part in [p for p in reading.circuit.parts if is_block(p.symbol)]:
             symbol = as_symbol(part)
             if known := self.chosen.get(described(symbol).casefold()):
+                used = links_in_circuit(reading.circuit, part.ref)
                 with contextlib.suppress(NoCounterpart):
-                    reading.circuit = exchange_part(reading.circuit, part.ref, counterpart_of(symbol, known))
+                    match = matched(symbol, *known) if set(used) <= set(known[1]) else counterpart_of(symbol, known[0])
+                    reading.circuit = exchange_part(reading.circuit, part.ref, match)
         self.readings.append(Found(reading, material))
         number, circuit = len(self.readings) - 1, reading.circuit
         what = f"{plural(len(circuit.parts), 'part')} and {plural(len(circuit.nets), 'connection')}"

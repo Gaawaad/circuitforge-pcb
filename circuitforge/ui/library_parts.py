@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from html import escape
 from typing import TYPE_CHECKING
 
@@ -10,15 +10,16 @@ from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
-    QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -26,9 +27,11 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.conversion import Converted, convert, foreign
-from ..core.counterparts import Counterpart, NoCounterpart, counterpart, counterpart_of
+from ..core.counterparts import Counterpart, NoCounterpart, counterpart
+from ..core.model import natural_key
 from ..core.part_search import Recommendation, recommend, web_searches
-from ..core.schematic import Symbol
+from ..core.pin_matching import Link, guess_pins, links_in_sheet, matched
+from ..core.schematic import Symbol, SymbolDef
 from .sheet_panels import SymbolPreview
 from .widgets import plural
 
@@ -52,11 +55,19 @@ def web_links(text: str) -> str:
 
 
 class PartChooser(QDialog):
-    """Recommends library parts for one part that the library does not have under its name."""
+    """Recommends library parts for one part, and matches the pins of the one that the user picks."""
 
-    def __init__(self, window: MainWindow, part: Symbol, pads: Collection[str] | None, parent: QWidget) -> None:
+    def __init__(
+        self,
+        window: MainWindow,
+        part: Symbol,
+        pads: Collection[str] | None,
+        parent: QWidget,
+        links: Mapping[str, Link] | None = None,
+    ) -> None:
         super().__init__(parent)
-        self.window_, self.part, self.pads = window, part, pads
+        self.window_, self.part, self.pads, self.links = window, part, pads, links or {}
+        self._symbol: SymbolDef | None = None
         self.match: Counterpart | None = None
         self.more = ""  # what the user wants to look for in Find parts
         self.setWindowTitle(f"Library part for {part.ref}")
@@ -69,15 +80,48 @@ class PartChooser(QDialog):
         self.list.setMinimumWidth(300)
         self.list.setAccessibleName("Recommended parts")
         self.preview = SymbolPreview(window.sheet.renderer)
-        self.preview.setMinimumSize(300, 260)
+        self.preview.setMinimumSize(300, 140)
         self.fit = QLabel(wordWrap=True)
+        old = sorted(part.symbol.pins, key=lambda p: natural_key(p.number))
+        self.pins = QTableWidget(len(old), 3)
+        self.pins.setAccessibleName("Which pin is which")
+        self.pins.setHorizontalHeaderLabels((f"Pin of {part.ref}", "Connected to", "Pin of the library part"))
+        self.pins.verticalHeader().hide()
+        self.pins.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        columns = self.pins.horizontalHeader()
+        columns.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        columns.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self._choices: dict[str, QComboBox] = {}
+        for row, pin in enumerate(old):
+            link = self.links.get(pin.number)
+            for column, text in enumerate((_pin(pin.number, pin.name), link.text if link else "")):
+                item = QTableWidgetItem(text)
+                item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                item.setToolTip(text)
+                self.pins.setItem(row, column, item)
+            box = QComboBox()
+            box.setAccessibleName(f"Library pin for pin {_pin(pin.number, pin.name)}")
+            box.setMinimumContentsLength(10)
+            box.activated.connect(lambda _i, n=pin.number: self._matched_by_hand(n))
+            self.pins.setCellWidget(row, 2, box)
+            self._choices[pin.number] = box
         self.web = QLabel(wordWrap=True)
         self.web.linkActivated.connect(lambda link: QDesktopServices.openUrl(QUrl(link)))
-        middle, right = QHBoxLayout(), QVBoxLayout()
-        right.addWidget(self.preview, 1)
-        right.addWidget(self.fit)
-        middle.addWidget(self.list, 2)
-        middle.addLayout(right, 3)
+        below = QWidget()
+        column = QVBoxLayout(below)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(self.fit)
+        column.addWidget(self.pins, 1)
+        right = QSplitter(Qt.Orientation.Vertical)
+        right.addWidget(self.preview)
+        right.addWidget(below)
+        right.setSizes([260, 260])
+        middle = QSplitter()
+        middle.addWidget(self.list)
+        middle.addWidget(right)
+        middle.setSizes([320, 560])
+        for split in (right, middle):
+            split.setChildrenCollapsible(False)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.use = buttons.addButton("Use this part", QDialogButtonBox.ButtonRole.AcceptRole)
         find = buttons.addButton("Look in Find parts…", QDialogButtonBox.ButtonRole.ActionRole)
@@ -87,15 +131,15 @@ class PartChooser(QDialog):
         layout = QVBoxLayout(self)
         for widget in (about, self.search):
             layout.addWidget(widget)
-        layout.addLayout(middle, 1)
+        layout.addWidget(middle, 1)
         layout.addWidget(self.web)
         layout.addWidget(buttons)
         self._typing = QTimer(self, singleShot=True, interval=200)
         self._typing.timeout.connect(self.find)
         self.search.textChanged.connect(lambda _t: self._typing.start())
         self.list.currentItemChanged.connect(lambda *_a: self._picked())
-        self.list.itemDoubleClicked.connect(lambda _i: self.match and self.accept())
-        self.resize(760, 520)
+        self.list.itemDoubleClicked.connect(lambda _i: self.match and not self.match.dropped and self.accept())
+        self.resize(900, 680)
         self.find()
 
     def find(self) -> None:
@@ -117,25 +161,71 @@ class PartChooser(QDialog):
     def _picked(self) -> None:
         item = self.list.currentItem()
         entry: Recommendation | None = item.data(Qt.ItemDataRole.UserRole) if item else None
+        self._symbol = entry.symbol() if entry else None
+        self.preview.show_symbol(self._symbol)
+        self._fill_pins()
+        self._check()
+
+    def _fill_pins(self) -> None:
+        """Offer the pins of the picked part, with the likely ones chosen."""
+        symbol = self._symbol
+        self.pins.setVisible(symbol is not None)
+        if symbol is None:
+            return
+        there = sorted(symbol.pins, key=lambda p: natural_key(p.number))
+        likely = guess_pins(self.part.symbol.pins, symbol.pins, self.links)
+        for number, box in self._choices.items():
+            box.clear()
+            box.addItem("(leave open)", None)
+            for pin in there:
+                box.addItem(_pin(pin.number, pin.name), pin.number)
+            box.setCurrentIndex(max(0, box.findData(likely.get(number))) if number in likely else 0)
+        self.pins.resizeColumnToContents(2)
+
+    def _matched_by_hand(self, number: str) -> None:
+        """A pin can be taken only once, so another one that had it is open now."""
+        taken = self._choices[number].currentData()
+        for other, box in self._choices.items():
+            if other != number and taken is not None and box.currentData() == taken:
+                box.setCurrentIndex(0)
+        self._check()
+
+    def _check(self) -> None:
         self.match = None
-        if entry is None:
-            self.preview.show_symbol(None)
+        if self._symbol is None:
             self.fit.setText("Nothing found. Try another name, or what the part does.")
+            self.use.setEnabled(False)
+            return
+        ref = self.part.ref
+        pins = {n: b.currentData() for n, b in self._choices.items() if b.currentData() is not None}
+        try:
+            self.match = matched(self.part, self._symbol, pins, self.pads)
+        except NoCounterpart:
+            self.fit.setText(f"Choose in the list which pin of this part each pin of {ref} is.")
         else:
-            symbol = entry.symbol()
-            self.preview.show_symbol(symbol)
-            try:
-                self.match = counterpart_of(self.part, symbol, self.pads)
-                open_ = ", ".join(self.match.missing[:8])
-                more = f" Its pins {open_} are not in the drawing, so connect them afterwards." if open_ else ""
-                self.fit.setText(f"Every pin of {self.part.ref} has its place here.{more}")
-            except NoCounterpart as exc:
-                self.fit.setText(f"It cannot take the place of {self.part.ref} by itself: {exc}.")
+            names = {p.number: p.name for p in self.part.symbol.pins}
+            lost = [n for n in self.match.dropped if not self.links or n in self.links]
+            text = f"Every pin of {ref} has its place here."
+            if lost:
+                some = ", ".join(_pin(n, names[n]) for n in lost[:8])
+                text = f"<b>Not matched yet: {escape(some)}.</b> Choose a pin for each, or they lose their connections."
+            if self.match.missing:
+                text += (
+                    f" Its pins {', '.join(self.match.missing[:8])} are not in the drawing, so connect them afterwards."
+                )
+            if self.part.footprint and self.match.footprint != self.part.footprint:
+                new = self.match.footprint or "none yet"
+                text += f" Its pins do not fit {self.part.footprint}, so the footprint changes to: {escape(new)}."
+            self.fit.setText(text)
         self.use.setEnabled(self.match is not None)
 
     def _find(self) -> None:
         self.more = self.search.text().strip() or described(self.part)
         self.reject()
+
+
+def _pin(number: str, name: str) -> str:
+    return f"{number}  {name}" if name and name != number else number
 
 
 class LibraryPartsDialog(QDialog):
@@ -209,7 +299,7 @@ class LibraryPartsDialog(QDialog):
 
     def choose(self, row: int) -> None:
         part = self.parts[row]
-        dialog = PartChooser(self.window_, part, self.pads(part), self)
+        dialog = PartChooser(self.window_, part, self.pads(part), self, links_of(self.window_, part))
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.match:
             self.chosen[part.id] = dialog.match
             self._show(row)
@@ -239,6 +329,22 @@ def pads_of(window: MainWindow, part: Symbol) -> Collection[str] | None:
     return next((c.footprint.pad_numbers for c in window.state.board.components if c.symbol == part.id), None)
 
 
+def links_of(window: MainWindow, part: Symbol) -> dict[str, Link]:
+    sheet = window.state.sheet
+    return links_in_sheet(sheet.netlist, sheet.design.parts, part)
+
+
+def exchange_one(window: MainWindow, part: Symbol) -> bool:
+    """Let the user put any part of the library in the place of one in the schematic."""
+    dialog = PartChooser(window, part, pads_of(window, part), window, links_of(window, part))
+    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    match, more = dialog.match, dialog.more
+    dialog.deleteLater()
+    if more:
+        window.find_parts(more)
+    return accepted and match is not None and exchange_parts(window, {part.id: match})
+
+
 def use_library_parts(window: MainWindow, ids: Collection[str] = ()) -> bool:
     """Exchange parts of the schematic that another program drew. Without ``ids`` all of them."""
     sheet = window.state.sheet
@@ -257,6 +363,7 @@ def use_library_parts(window: MainWindow, ids: Collection[str] = ()) -> bool:
 
 def exchange_parts(window: MainWindow, wanted: dict[str, Counterpart]) -> bool:
     sheet = window.state.sheet
+    parts = sheet.design.parts
     QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
     try:
         found: Converted = convert(sheet.design, wanted, chosen=wanted)
@@ -275,7 +382,10 @@ def exchange_parts(window: MainWindow, wanted: dict[str, Counterpart]) -> bool:
     text = f"{plural(len(found.done), 'part')} of the library took the place of the drawn ones"
     if found.kept:
         text += f". {', '.join(r for r, _ in found.kept)} had no room and stay as they were"
+    lost = [f"{p.ref}.{n}" for p in parts if p.id in wanted for n in wanted[p.id].dropped]
+    if lost:
+        text += f". Not connected any more: {', '.join(lost[:6])}"
     if found.missing:
         text += f". Connect {', '.join(found.missing[:6])}"
-    window.show_message(text, bool(found.kept or found.missing))
+    window.show_message(text, bool(found.kept or found.missing or lost))
     return True

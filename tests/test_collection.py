@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import urllib.error
 import zipfile
+from dataclasses import replace
 
 import pytest
 
@@ -17,7 +18,7 @@ from circuitforge.core.model import Board, Component, PadKind
 from circuitforge.core.part_model import FootprintModel, SymbolModel
 from circuitforge.core.project import Project
 from circuitforge.core.schematic import GRID, PinType, Schematic
-from circuitforge.core.shapes import ShapeStore
+from circuitforge.core.shapes import BOX, ShapeStore
 from circuitforge.core.user_library import LibraryError, UserLibrary
 
 
@@ -171,7 +172,11 @@ def test_a_model_has_its_size_before_it_is_fetched(models):
     board.apply({"c": comp})
     assert extent(board.output, comp) == fp.model.extent
     shape = ShapeStore().shapes(board)[fp.name]
-    assert shape.wanted == fp.model.path and not shape.problem and len(shape.mesh) == 12
+    assert shape.wanted == fp.model.path and not shape.problem and shape.source == "Typical body"
+    # A model that is quite unlike the typical body is a box of its size until it is here.
+    large = replace(fp.model, extent=(-20.0, -20.0, 0.0, 20.0, 20.0, 9.0))
+    shape = ShapeStore().shape(fp, large)
+    assert shape.wanted == fp.model.path and shape.source == BOX and len(shape.mesh) == 12
 
 
 def test_models_are_fetched_once_and_checked(models, monkeypatch):
