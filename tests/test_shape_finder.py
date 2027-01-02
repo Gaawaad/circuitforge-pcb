@@ -92,6 +92,38 @@ def test_the_selection_says_what_is_compared(window):  # noqa: F811
     assert not finder.isVisible()
 
 
+def test_the_number_of_compared_shapes_is_chosen(window):  # noqa: F811
+    view = open_view(window)
+    pick(view, name_of(window, "U1"))
+    view.search()
+    finder = window._shape_finder
+    finder.search.setText("")
+    finder.find()
+    finder.resize(1180, 780)
+    wait_for(lambda: finder.grid.width() > 700)
+    visible = lambda: [c.match for c in finder.cards if not c.isHidden()]  # noqa: E731
+    assert finder.most.value() == 4 and len(visible()) == 4 and finder.grid.columns == 2
+    finder.most.setValue(9)
+    assert visible() == finder.found[:9] and finder.grid.columns == 3
+    assert "up to 9" in finder.count.text()
+    finder.resize(700, 600)
+    wait_for(lambda: finder.grid.columns < 3)  # they stay readable in a small window
+    for most in (16, 9):
+        finder.most.setValue(most)
+        QTest.qWait(50)
+        assert finder.grid.widget().width() <= finder.grid.viewport().width()
+    finder.most.setValue(2)
+    assert visible() == finder.found[:2]
+    # What the user has selected is not changed by the number.
+    rows = finder.list.selectionModel()
+    rows.select(finder.model.index(6), QItemSelectionModel.SelectionFlag.ClearAndSelect)
+    finder.most.setValue(6)
+    assert visible() == [finder.found[6]]
+    finder.list.selectAll()
+    assert len(visible()) == 6 and "first 6 of" in finder.count.text()
+    assert type(finder)(window).most.value() == 6  # remembered for the next time
+
+
 def test_using_a_shape_fetches_it_and_other_projects_get_it(window, monkeypatch):  # noqa: F811
     asked = answer(monkeypatch)
     view = open_view(window)

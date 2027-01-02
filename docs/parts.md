@@ -31,7 +31,7 @@ All models together take 3.4 GB, so they do not come with the program. Each one 
 
 Select a footprint in the list of the 3D view and press **Search 3D shapes**. The window starts with the name of the package. Shorten the name to find more, or empty the line to see all shapes for the same pads.
 
-- Up to four shapes are shown beside each other on the pads of your footprint. Hold **Ctrl** and click in the list to choose which ones.
+- Up to four shapes are shown beside each other on the pads of your footprint. Set another number, up to 16, below the list. Hold **Ctrl** and click in the list to choose which ones.
 - Each one says how far its pads are from yours, and how large it is. The best match comes first. Pad sizes are not compared, and the program cannot know which product you will solder on, so compare the height with the datasheet where it matters.
 - **Use this shape** puts it on all parts with this footprint, turned and moved to fit the pads. Correct it with the fields for moving and turning.
 - With **Remember my choice for all projects**, the same package gets this shape in other projects too, when you open the 3D view there. The name and the places of the pads must be the same. A project that has a choice of its own keeps it. **Use typical body** forgets the choice.

@@ -5,8 +5,8 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QItemSelectionModel, Qt, QTimer, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -18,7 +18,9 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListView,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
+    QSpinBox,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -37,8 +39,12 @@ from .widgets import plural
 if TYPE_CHECKING:
     from .main_window import MainWindow
 
-#: Shapes beside each other.
+#: Shapes beside each other, unless the user wants another number.
 CARDS = 4
+MOST_CARDS = 16
+CARDS_SETTING = "shapes/compare"
+#: A card is not made narrower than this, in pixels.
+CARD_WIDTH = 198
 
 
 def fit_text(fit: Fit) -> str:
@@ -61,7 +67,7 @@ class ShapeCard(QFrame):
         self.title = QLabel(wordWrap=True)
         self.title.setProperty("role", "heading")
         self.view = View3D()
-        self.view.setMinimumSize(180, 120)
+        self.view.setMinimumSize(170, 120)
         self.view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.view.failed.connect(lambda _t: QTimer.singleShot(0, self.view, self.view.hide))
         self.facts = QLabel(wordWrap=True)
@@ -80,7 +86,7 @@ class ShapeCard(QFrame):
     def show_match(self, match: Match, footprint: FootprintDef, best: bool) -> None:
         new = self.match is not match
         self.match = match
-        self.title.setText(match.entry.name)
+        self.title.setText(match.entry.name.replace("_", "_\u200b"))  # long names may break there
         self.title.setToolTip(match.entry.description)
         box = match.ref.extent
         size = f"{box[3] - box[0]:.2f} × {box[4] - box[1]:.2f} mm, {box[5]:.2f} mm high" if box else "Size not known"
@@ -95,11 +101,45 @@ class ShapeCard(QFrame):
             self.note.setText("Getting the 3D model…")
         else:
             self.note.setText(problem or "The box has the size of the part.")
+        self.note.setVisible(bool(self.note.text()))
         bytes_ = file_size(self.finder.size_of(match))
-        self.use.setText(f"Get and use this shape ({bytes_})" if missing else "Use this shape")
+        self.use.setText(f"Get and use ({bytes_})" if missing else "Use this shape")
         self.use.setToolTip(f"The model comes from {part_models.HOST}" if missing else "")
         self.view.background = QColor(self.finder.window_.colors.theme.canvas)
         self.view.set_scene(part_scene(footprint, self.finder.store.shape(footprint, match.ref).mesh), refit=new)
+
+
+class CardGrid(QScrollArea):
+    """Cards in as many columns as suit their number and the width. It scrolls when they need more height."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setMinimumWidth(CARD_WIDTH + self.verticalScrollBar().sizeHint().width())
+        content = QWidget()
+        self._grid = QGridLayout(content)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self.setWidget(content)
+        self._cards: list[ShapeCard] = []
+        self.columns = 0
+
+    def arrange(self, cards: list[ShapeCard]) -> None:
+        bar = self.verticalScrollBar().sizeHint().width()
+        room = max(1, (self.maximumViewportSize().width() - bar) // CARD_WIDTH)
+        columns = min(room, math.ceil(math.sqrt(len(cards)))) or 1
+        if cards == self._cards and columns == self.columns:
+            return
+        for card in self._cards:
+            self._grid.removeWidget(card)
+        self._cards, self.columns = list(cards), columns
+        for i, card in enumerate(cards):
+            self._grid.addWidget(card, i // columns, i % columns)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self.arrange(self._cards)
 
 
 class ShapeFinder(QDialog):
@@ -137,12 +177,20 @@ class ShapeFinder(QDialog):
         column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(self.list, 1)
         column.addWidget(self.count)
+        self.most = QSpinBox(minimum=1, maximum=MOST_CARDS)
+        self.most.setValue(window.settings.value(CARDS_SETTING, CARDS, type=int))
+        self.most.setToolTip(f"The most shapes that are shown beside each other, 1 to {MOST_CARDS}")
+        self.most.valueChanged.connect(self._most_changed)
+        label = QLabel("Shapes to compare at most")
+        label.setBuddy(self.most)
+        number = QHBoxLayout()
+        number.addWidget(label, 1)
+        number.addWidget(self.most)
+        column.addLayout(number)
 
-        self.cards = [ShapeCard(self) for _ in range(CARDS)]
-        grid = QGridLayout()
-        for i, card in enumerate(self.cards):
-            grid.addWidget(card, i // 2, i % 2)
-            card.hide()
+        self.cards: list[ShapeCard] = []
+        self.grid = CardGrid()
+        self._picked: list[int] = []  # rows that the search selected by itself
         self.get = QPushButton()
         self.get.setAutoDefault(False)
         self.get.clicked.connect(lambda: self._fetch(asked=True))
@@ -157,7 +205,7 @@ class ShapeFinder(QDialog):
         right = QWidget()
         side = QVBoxLayout(right)
         side.setContentsMargins(0, 0, 0, 0)
-        side.addLayout(grid, 1)
+        side.addWidget(self.grid, 1)
         side.addLayout(row)
         splitter = QSplitter()
         splitter.setChildrenCollapsible(False)
@@ -214,40 +262,63 @@ class ShapeFinder(QDialog):
         self.found = find_shapes(self.search.text(), self.footprint)
         self.list.selectionModel().blockSignals(True)
         self.model.show([m.entry for m in self.found])
-        # Those that fit are compared at once. The best one is shown in any case.
-        good = [i for i, m in enumerate(self.found[:CARDS]) if not m.fit.unmatched and m.fit.error <= 5 * EXACT]
-        pick = self.list.selectionModel()
-        for row in good or ([0] if self.found else []):
-            pick.select(self.model.index(row), QItemSelectionModel.SelectionFlag.Select)
         self.list.selectionModel().blockSignals(False)
+        self._pick()
         self.list.scrollToTop()
+
+    def _pick(self) -> None:
+        """Select those that fit, which are compared at once. The best one is shown in any case."""
+        most = self.most.value()
+        good = [i for i, m in enumerate(self.found[:most]) if not m.fit.unmatched and m.fit.error <= 5 * EXACT]
+        self._picked = good or ([0] if self.found else [])
+        rows = QItemSelection()
+        for row in self._picked:
+            rows.select(self.model.index(row), self.model.index(row))
+        pick = self.list.selectionModel()
+        pick.blockSignals(True)
+        pick.select(rows, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        pick.blockSignals(False)
         self.list.viewport().update()
         self._show_cards()
 
+    def _most_changed(self, most: int) -> None:
+        self.window_.settings.setValue(CARDS_SETTING, most)
+        if self._rows() == self._picked:
+            self._pick()
+        else:  # what the user has selected stays
+            self._show_cards()
+
+    def _rows(self) -> list[int]:
+        return sorted(i.row() for i in self.list.selectionModel().selectedIndexes())
+
     def shown(self) -> list[Match]:
-        rows = sorted(i.row() for i in self.list.selectionModel().selectedIndexes())
-        return [self.found[r] for r in rows[:CARDS] if r < len(self.found)]
+        return [self.found[r] for r in self._rows()[: self.most.value()] if r < len(self.found)]
 
     def _show_cards(self) -> None:
         self._resting.stop()
         shown = self.shown()
-        before = [card.match if not card.isHidden() else None for card in self.cards]
-        for card, match in zip(self.cards, [*shown, *[None] * CARDS][:CARDS], strict=True):
-            card.setVisible(match is not None)
-            if match and self.footprint:
+        before = [card.match for card in self.cards if not card.isHidden()]
+        while len(self.cards) < len(shown):
+            self.cards.append(ShapeCard(self))
+        self.grid.arrange(self.cards[: len(shown)])
+        for card in self.cards[len(shown) :]:
+            card.hide()
+        for card, match in zip(self.cards, shown, strict=False):
+            card.show()
+            if self.footprint:
                 card.show_match(match, self.footprint, len(self.found) > 1 and match is self.found[0])
-        if before != [*shown, *[None] * CARDS][:CARDS]:
+        if before != shown:
             QTimer.singleShot(0, self, self._fit_cards)  # when the cards have their new sizes
-        chosen = len(self.list.selectionModel().selectedIndexes())
+        chosen, most = len(self._rows()), self.most.value()
         if not self.found:
             text = "Nothing found. Try fewer words, or leave the line empty to see every shape for the same pads."
         else:
             count = f"The best {LIMIT} shapes" if len(self.found) == LIMIT else plural(len(self.found), "shape")
             text = f"{count}, the best match first."
-            if chosen > CARDS:
-                text += f" The first {CARDS} of {chosen} selected ones are shown."
-            elif len(self.found) > 1:
-                text += f" Hold Ctrl and click to compare up to {CARDS}."
+            if chosen > most:
+                text += f" The first {most} of {chosen} selected ones are shown."
+            elif len(self.found) > 1 and most > 1:
+                text += f" Hold Ctrl and click to compare up to {most}."
         self.count.setText(text)
         wanted = self._wanted()
         self.get.setVisible(bool(wanted))

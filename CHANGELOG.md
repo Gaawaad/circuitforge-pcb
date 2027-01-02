@@ -10,6 +10,10 @@ Problems sorted by priority, and repairs that do not give up so early.
 
 Problems that moving things cannot solve, such as a part that is too tall, still need a decision from you, and say so.
 
+## 3.14.1
+
+- **Compare as many 3D shapes as you want**, from 1 to 16. Set the number in **Search 3D shapes**, below the list. The program remembers it. The shapes are arranged in columns that suit the window, and scroll when there is not enough room
+
 ## 3.14.0
 
 Noise, fast signals and parts on both sides in the recommendations.
