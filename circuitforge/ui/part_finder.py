@@ -36,8 +36,9 @@ from PySide6.QtWidgets import (
 
 from ..core import part_models, sheet_ops
 from ..core.collection import CollectionError, Entry, Part, Print, collection
-from ..core.meshes import Mesh, MeshError, read_model
+from ..core.meshes import Mesh, MeshError
 from ..core.model import FootprintDef
+from ..core.prepared import prepare
 from ..core.schematic import SymbolDef
 from ..core.shapes import ShapeStore
 from ..core.user_library import CATEGORY, LibraryError, Parts
@@ -114,7 +115,7 @@ class ModelFetcher(QObject):
             known = collection().model_file(path)
             if known is None:
                 return None, "KiCad's library has no such 3D model"
-            return read_model(part_models.download(path, *known)), ""
+            return prepare(part_models.download(path, *known)), ""
         except (part_models.ModelError, MeshError, CollectionError) as exc:
             return None, str(exc)
 

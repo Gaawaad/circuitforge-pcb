@@ -635,6 +635,7 @@ Acceptance: a user opens a board in 3D and sees metal, plastic, shadows and deta
 | 3.18.1 | Done: any library part can be chosen, with a list of its pins, and the Library panel can be adjusted |
 | 3.19 | Done: each part can have a 3D shape of its own, and the 3D tab is open from the start |
 | 3.20 | Done: a realistic 3D view with materials, light, detailed models, board colours, smooth turning and axes |
+| 3.20.1 | Done: detailed models are prepared beside the window, which keeps answering |
 | 3.x (chosen by the user as next for the 3D view) | Solder joints; layers that can be hidden, pulled apart or cut through; high-quality pictures and a video of the turning board; export of the board with its parts as a STEP file; a right-click menu with all views, turning and flipping |
 | 3.x | Design variants, board panels, long holes, keep-out areas |
 | 3.x (proposed) | Further import formats, one at a time |

@@ -90,6 +90,7 @@ circuitforge/
     collection.py     the parts that come with the program: search and drawings
     shape_search.py   3D models of the collection that fit a footprint, and how they come to its pads
     aligning.py       moving and turning a 3D model, and putting it back on its pads
+    prepared.py       library models converted once, large ones by a second copy of the program
     finishes.py       which colours of 3D models are metal
     shape_memory.py   the 3D models that the user chose, for all projects
     part_models.py    3D models of library parts: where they are, and fetching them

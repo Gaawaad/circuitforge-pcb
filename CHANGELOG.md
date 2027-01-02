@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.20.1
+
+The program no longer stops while detailed 3D models arrive, for example when the assistant is opened above the 3D view.
+
+- Each model that arrived made the program paint the whole board again, and nothing else ran meanwhile. Now the board is painted only when something on it changed
+- Large model files are converted by a second copy of the program in the background, once; their triangles are kept beside the file. The search for fitting models runs beside the window too
+- The face of the assistant is drawn again only when it blinks, not seven times a second
+
 ## 3.20.0
 
 A realistic 3D view. **Realistic** and **Fast** are beside **Appearance**, which opens the options.

@@ -10,6 +10,7 @@ from . import part_models
 from .meshes import Mesh, MeshError, box_mesh, placed, read_model, solid_mesh
 from .model import Board, Changes, Component, FootprintDef
 from .output_settings import OUTPUT_ID, TYPICAL, ModelRef
+from .prepared import convert, is_prepared, read_prepared
 from .shape_search import SURE_SIZE, unlike
 from .solids import Extent, extent_of, solids_for
 
@@ -30,6 +31,9 @@ class ShapeStore:
     """Loads shapes once and remembers them."""
 
     folder: Path | None = None  # of the project; relative model paths start here
+    #: Leave library models that are not converted yet to somebody else, and say that they are wanted.
+    patient: bool = False
+    _unusable: set[Path] = field(default_factory=set)
     _files: dict[tuple[Path, float], Mesh] = field(default_factory=dict)
     _made: dict[tuple[str, ModelRef | None, float], Shape3D] = field(default_factory=dict)
 
@@ -54,8 +58,24 @@ class ShapeStore:
         except OSError:
             raise MeshError(f"{path.name} was not found in {path.parent}") from None
         if key not in self._files:
-            self._files[key] = read_model(path)
+            if part_models.is_inside(path):
+                self._files[key] = read_prepared(path) or convert(path)
+            else:
+                self._files[key] = read_model(path)
         return self._files[key]
+
+    def give_up(self, path: str) -> None:
+        """A model could not be converted elsewhere. Its next use says why."""
+        self._unusable.add(self.locate(path))
+
+    def _waits(self, path: str) -> bool:
+        """Whether the shape of a library model has to come from elsewhere first."""
+        if part_models.missing(path):
+            return True
+        file = self.locate(path)
+        if not self.patient or not part_models.is_library_path(path) or file in self._unusable or not file.is_file():
+            return False
+        return (file, file.stat().st_mtime) not in self._files and not is_prepared(file)
 
     def remember(self, path: str, mesh: Mesh) -> None:
         """Take over a model that was read elsewhere."""
@@ -73,13 +93,14 @@ class ShapeStore:
         path = self.locate(ref.path) if ref else None
         time = path.stat().st_mtime if path and path.is_file() else 0.0
         key = (footprint.name, ref, time)
-        if key not in self._made:
+        made = self._made.get(key)
+        if made is None or (made.wanted and not self._waits(made.wanted)):
             self._made[key] = self._make(footprint, ref, path)
         return self._made[key]
 
     def _make(self, footprint: FootprintDef, ref: ModelRef | None, path: Path | None) -> Shape3D:
         if ref and path:
-            if part_models.missing(ref.path):
+            if self._waits(ref.path):
                 solids = solids_for(footprint)
                 if (
                     ref.extent

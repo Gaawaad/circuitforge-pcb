@@ -187,7 +187,7 @@ def test_models_are_only_fetched_after_consent(window, monkeypatch):
     monkeypatch.setattr(part_models, "fetch", answer)
     size = {"DIP-8_W7.62mm": (len(data), hashlib.sha256(data).hexdigest())}
     monkeypatch.setattr(type(collection()), "model_file", lambda _s, path: size.get(path.split("/")[-1][:-5]))
-    monkeypatch.setattr(part_finder, "read_model", lambda path: part_finder.Mesh([0.0] * 18))
+    monkeypatch.setattr(part_finder, "prepare", lambda path: part_finder.Mesh([0.0] * 18))
     questions = []
 
     def no(box):

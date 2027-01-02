@@ -61,6 +61,11 @@ def locate(path: str) -> Path | None:
     return None
 
 
+def is_inside(file: Path) -> bool:
+    """Whether a file belongs to the folder of the library models."""
+    return _folder is not None and file.is_relative_to(_folder)
+
+
 def missing(path: str) -> bool:
     """Whether a model of KiCad's library could be fetched, but is not here yet."""
     found = locate(path) if path.startswith(KICAD) else None

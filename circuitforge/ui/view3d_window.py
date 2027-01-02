@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -32,12 +34,13 @@ from PySide6.QtWidgets import (
 from ..core import part_models
 from ..core.aligning import aligned, kept_in_place, on_the_board, pushed, turned
 from ..core.checks import Issue
+from ..core.collection import CollectionError
 from ..core.drc import body_issues
 from ..core.drc_rules import RULES
 from ..core.mechanics import without_shape
 from ..core.meshes import Mesh, MeshError
-from ..core.model import Component, FootprintDef, Layer, natural_key
-from ..core.output_settings import MASK_COLORS, OUTPUT_ID, PAD_FINISHES, ModelRef
+from ..core.model import Board, BoardObject, Component, FootprintDef, Layer, natural_key
+from ..core.output_settings import MASK_COLORS, OUTPUT_ID, PAD_FINISHES, ModelRef, OutputSettings
 from ..core.part_models import HOST, OWN, ModelError, is_library_path
 from ..core.shape_memory import ShapeMemory, ShapeMemoryError
 from ..core.shape_search import sure_shape
@@ -50,6 +53,8 @@ from .state import AppState
 from .theme import Palette
 from .view3d import Scene, View3D, board_scene
 from .widgets import ChoiceCombo, CommitEdit, LengthEdit, Shrinkable, plural
+
+log = logging.getLogger("circuitforge")
 
 SOFTWARE_SETTING = "view3d/software"
 REMEMBER_SETTING = "view3d/remember"
@@ -70,6 +75,15 @@ TOGETHER = 0.6  # seconds between steps that are undone as one
 AXES = "XYZ"
 
 
+def _painted(thing: BoardObject) -> BoardObject:
+    """An object without what does not show on the bare board."""
+    if isinstance(thing, Component) and thing.model is not None:
+        return replace(thing, model=None)
+    if isinstance(thing, OutputSettings):
+        return replace(thing, models=(), max_height_top=0, max_height_bottom=0)
+    return thing
+
+
 #: From the model of a part now to the one it should have. None is the typical body.
 Change = Callable[[ModelRef | None, Component], ModelRef | None]
 
@@ -77,18 +91,22 @@ Change = Callable[[ModelRef | None, Component], ModelRef | None]
 class View3DWindow(QWidget):
     title = "3D view"
     modelsWanted = Signal(object)  # library models to fetch
+    _detailsFound = Signal(object, object)  # for which project, and footprint name -> model
     searchWanted = Signal(object, str, str)  # a footprint to find a shape for, what it has now, and for which parts
     hint = "Click a part to select it, drag to turn, right-drag to move, wheel to zoom, double-click to fit"
 
     def __init__(self, state: AppState, colors: Palette, settings: QSettings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.state, self.colors, self.settings = state, colors, settings
-        self.store = ShapeStore()
+        self.store = ShapeStore(patient=True)
         folder = part_models.model_folder()
         self.memory = ShapeMemory(folder) if folder else None
         self._asked: set[str] = set()  # footprints of this project whose remembered shape had its turn
         self._searched: set[str] = set()  # and those that were looked up in KiCad's library
         self._told_slow = False
+        self._project: object = object()  # another one for each project that is opened
+        self._drawn: tuple[dict[str, BoardObject], bool] | None = None  # the board in the picture
+        self._detailsFound.connect(self._use_details)
         self._fitted = False
         software = settings.value(SOFTWARE_SETTING, False, type=bool)
         look = saved_look(settings, realistic=not software)
@@ -444,6 +462,7 @@ class View3DWindow(QWidget):
     def _opened(self) -> None:
         self._fitted = False
         self._asked, self._searched = set(), set()
+        self._project = object()
         self._select_parts(set())
         self._changed()
 
@@ -471,9 +490,8 @@ class View3DWindow(QWidget):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             self._take_details()
-            board = self.state.board
             shapes = self.store.shapes(board)
-            scene = board_scene(board, self.view.appearance.shows_metal)
+            scene = self._board_scene(board)
         finally:
             QApplication.restoreOverrideCursor()
         self._put_parts(scene, shapes)
@@ -489,6 +507,15 @@ class View3DWindow(QWidget):
             combo.show_value(chosen)
         self._fill_table()
         self._fetch_details()
+
+    def _board_scene(self, board: Board) -> Scene:
+        """The bare board. Painting it takes long, so this is done only when something on it changed."""
+        objects, metal = {k: _painted(o) for k, o in board.objects.items()}, self.view.appearance.shows_metal
+        if self._drawn is None or self._drawn[0] != objects or (metal and not self._drawn[1]):
+            scene = board_scene(board, metal)
+            self._drawn = (objects, metal)
+            return scene
+        return replace(self.view.scene)
 
     def _put_parts(self, scene: Scene, shapes: dict[str, Shape3D]) -> None:
         self.shapes = shapes
@@ -521,7 +548,7 @@ class View3DWindow(QWidget):
         unknown = [c for c in self._shown_parts() if self._shape(c).problem]
         count = len(unknown)
         self.summary.setText(f"{plural(count, 'part')} without a shape" if unknown else "Every part has a shape")
-        wanted = self._wanted()
+        wanted = [path for path in self._wanted() if part_models.missing(path)]
         if self._fetching:
             self.get.setText(f"Getting {plural(len(self._fetching), '3D model')}…")
         else:
@@ -798,6 +825,8 @@ class View3DWindow(QWidget):
         self._fetching.discard(path)
         if isinstance(mesh, Mesh):
             self.store.remember(path, mesh)
+        elif not part_models.missing(path):
+            self.store.give_up(path)
         if problem:
             self.state.message.emit(problem, True)
         self._changed()
@@ -926,21 +955,41 @@ class View3DWindow(QWidget):
             if c.footprint.name not in self._searched and not c.footprint.model and c.footprint.pads
         }
         self._searched |= new.keys()
-        models = dict(board.output.models)
-        found = {n: ref for n, f in new.items() if not board.output.decided(n) and (ref := sure_shape(f))}
-        if found:
-            output = replace(board.output, models=tuple(sorted({**models, **found}.items())))
-            if self.state.run(DETAILS, {OUTPUT_ID: output}):
-                self.state.message.emit(
-                    f"{plural(len(found), 'footprint')} got the detailed model of KiCad's library. Undo in the panel takes them back",
-                    False,
-                )
+        new = {name: f for name, f in new.items() if not board.output.decided(name)}
+        if not new:
+            return
+        project = self._project
+
+        def look() -> None:
+            try:
+                found = {name: ref for name, footprint in new.items() if (ref := sure_shape(footprint))}
+                self._detailsFound.emit(project, found)
+            except CollectionError as exc:
+                log.warning("No detailed models: %s", exc)
+            except RuntimeError:
+                pass  # the window was closed meanwhile
+
+        # The first look into the library takes seconds.
+        threading.Thread(target=look, name="Detailed models", daemon=True).start()
+
+    def _use_details(self, project: object, found: dict[str, ModelRef]) -> None:
+        board = self.state.board
+        names = {c.footprint.name for c in board.components}
+        found = {n: ref for n, ref in found.items() if n in names and not board.output.decided(n)}
+        if project is not self._project or not found or not self._wants_detail():
+            return
+        output = replace(board.output, models=tuple(sorted({**dict(board.output.models), **found}.items())))
+        if self.state.run(DETAILS, {OUTPUT_ID: output}):
+            self.state.message.emit(
+                f"{plural(len(found), 'footprint')} got the detailed model of KiCad's library. "
+                "Undo in the panel takes them back",
+                False,
+            )
 
     def _fetch_details(self) -> None:
         """Get what the board shows as boxes. Each file is asked for once, because a server may not have it."""
-        if not self._wants_detail():
-            return
-        new = [path for path in self._wanted() if path not in self._tried]
+        may = self._wants_detail()
+        new = [p for p in self._wanted() if p not in self._tried and (may or not part_models.missing(p))]
         if new:
             self._tried |= set(new)
             self._fetching |= set(new)

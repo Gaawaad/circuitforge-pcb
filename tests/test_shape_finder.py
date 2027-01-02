@@ -42,7 +42,7 @@ def answer(monkeypatch):
     known = (len(data), hashlib.sha256(data).hexdigest())
     monkeypatch.setattr(part_models, "fetch", lambda url, limit: asked.append(url) or data)
     monkeypatch.setattr(type(collection()), "model_file", lambda _s, path: known)
-    monkeypatch.setattr(part_finder, "read_model", lambda path: part_finder.Mesh([0.0] * 18))
+    monkeypatch.setattr(part_finder, "prepare", lambda path: part_finder.Mesh([0.0] * 18))
     return asked
 
 

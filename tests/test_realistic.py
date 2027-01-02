@@ -8,6 +8,7 @@ import pytest
 from PySide6.QtCore import QSettings
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
+from test_large_board import wait_for
 from test_ui import Driver, app, ui  # noqa: F401
 from test_view3d import open_window as showing
 
@@ -182,6 +183,8 @@ def test_detailed_models_need_consent_and_come_once(ui, tmp_path, monkeypatch): 
     window.modelsWanted.disconnect()
     window.modelsWanted.connect(wanted.extend)
     window.switches["detail"].click()  # says where the models come from
+    wait_for(lambda: ui.board.output.models)
+    window.refresh()
     models = dict(ui.board.output.models)
     assert models and set(wanted) == {m.path for m in models.values()}
     assert all(s.source == "Typical body" for n, s in window.shapes.items() if n in models and s.wanted)
