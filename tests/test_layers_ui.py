@@ -154,3 +154,27 @@ def test_properties_and_drawings(four, tmp_path):
     four.settle()
     assert four.board.objects[zone.id].layer is IN2
     assert fabrication_pdf(four.state.project, "demo", datetime(2026, 1, 2, tzinfo=UTC)).startswith(b"%PDF")
+
+
+def test_the_other_layers_can_be_dimmed(four):
+    four.canvas.zoom_fit()
+    board, action, box = four.board, four.w.actions_["focus_layer"], four.w.pcb.layers.focus
+    trace = next(t for t in board.traces if t.layer is TOP)
+    middle = tuple((a + b) // 2 for a, b in zip(trace.start, trace.end, strict=True))
+
+    def color():
+        four.settle()
+        at = four.canvas.view.to_screen(middle).toPoint()
+        return four.canvas.grab().toImage().pixelColor(at * four.canvas.devicePixelRatioF())
+
+    clear = color()
+    action.trigger()
+    assert (
+        four.state.focus_layer and box.isChecked() and abs(color().red() - clear.red()) < 15
+    )  # it is on the layer that is worked on
+    four.state.set_option(active_layer=BOTTOM)
+    faint = color()
+    assert faint.red() < clear.red() - 40  # still there behind the others, but not in the way
+    assert four.state.visible["top"]
+    box.click()
+    assert not four.state.focus_layer and not action.isChecked() and color().red() > faint.red() + 20

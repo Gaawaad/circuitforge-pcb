@@ -77,7 +77,17 @@ Click the **PCB** tab above the drawing area. The parts from your schematic are 
 
 Drag the parts onto the board. **R** rotates and **F** moves a part to the other side.
 
-**Board > Recommend placements** does it for you. It shows several ways to place all parts, with the connectors at the edges where inputs, outputs and the supply belong, and recommends one. Check the list on the left: it says what the program takes each connector for. Choose a side there when your housing decides it, and press **Suggest again**. **Use this placement** takes the one that is selected.
+**Board > Recommend placements** does it for you. It suggests places for all parts, and also other sizes and shapes for the board and the number of copper layers. The best one has a star, with the reasons below it. This takes a minute or more, so you can close the window and go on. The bar at the bottom tells you when it is ready, and the results stay.
+
+On the left you say what you want:
+
+- **Goal**: what matters most, how many copper layers, how large the board may be, and whether small parts may go to the bottom
+- **Connectors**: what each connector is for. Choose a side when your housing decides it
+- **Heat, current**: which parts get hot, and how much current flows where it is strong
+- **Signals**: which parts make noise, which are sensitive to it, and which nets are fast
+- **Keep**: parts, holes or a board size that must stay
+
+Press **Suggest again** after a change. **Use this placement** takes the one that is selected, and **Ctrl+Z** takes it back.
 
 To improve only a few parts, select them and choose **Board > Arrange parts**.
 
@@ -143,7 +153,11 @@ The previous save is kept next to the project as a `.bak` file. If the applicati
 
 Press **Ctrl+3**. Drag to turn the board, drag with the right button to move it, and use the wheel to zoom. The view has its own tab beside the schematic and the PCB, and follows your changes. Close the tab with its cross.
 
-Parts are drawn as typical bodies of their package. To show the real part, select its footprint in the list and choose a STEP or STL file, for example from the manufacturer's website. A part whose model file is missing appears as a clear red box.
+Parts are drawn as typical bodies of their package. To show the real part, select its footprint in the list and press **Search 3D shapes**, which compares what KiCad's library has for it. Or choose a STEP or STL file, for example from the manufacturer's website. The program remembers your choice for other projects. A part whose model file is missing appears as a clear red box.
+
+Click a part to select it. It is highlighted in the list, in the PCB and in the schematic too, and a small picture at the bottom right shows it alone. **Zoom to selected** brings it close and makes the other parts see-through. **Clear selection** or **Esc** ends the selection.
+
+When a model does not sit on its pads, press **Align to pads**, or move and turn it with the buttons below the list. Parts that touch, or that are taller than the height you allow, turn red and are named below the buttons.
 
 ## 10. Make the manufacturing files
 
@@ -250,7 +264,7 @@ The plane needs to be a copper zone that covers the whole way. When the two nets
 1. Choose **Board > Copper layers**, pick **4 layers**, and give the inner ones names such as GND and 3V3.
 2. Choose the first inner layer in the toolbar and its net beside it, then **Board > Cover the board with a copper zone**. Do the same for the second one.
 3. Route as usual. **Board > Route missing connections** joins small parts to the planes with vias.
-4. To look at one layer alone, right-click it in the Layers panel and choose **Show no other copper**.
+4. To look at one layer alone, right-click it in the Layers panel and choose **Show no other copper**. **Ctrl+H**, or the button beside the layer in the toolbar, keeps the others in sight but faint.
 
 **Shift+PgDown** and **Shift+PgUp** go one layer down or up. Vias go through all layers.
 
@@ -261,6 +275,14 @@ The plane needs to be a copper zone that covers the whole way. When the two nets
 3. Compare the schematic and the PCB with KiCad, then press **Ctrl+S** to save a CircuitForge project. The KiCad files stay as they are.
 
 KiCad 6 and newer can be opened. Open an older project in a new KiCad and save it there first.
+
+## Go on in KiCad
+
+1. Choose **File > Export to KiCad** and pick where the new folder goes.
+2. Read the report. It says what is different in KiCad. **Open folder** shows the files.
+3. Open the `.kicad_pro` file with KiCad 7 or newer.
+
+The KiCad project is a copy. Changes you make there do not come back by themselves; open them with **File > Import a project**.
 
 ## Open an Altium project
 

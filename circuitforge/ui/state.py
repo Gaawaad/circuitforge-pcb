@@ -144,6 +144,8 @@ class AppState(QObject):
         #: What the next text looks like: as the last one.
         self.text_style = SilkText("", "Text", (0, 0))
         self.visible = {key: settings.value(f"visible/{key}", key != "courtyard", type=bool) for key in EVERY_LAYER}
+        #: Whether all layers but the active one are faint.
+        self.focus_layer = bool(settings.value("focus_layer", False, type=bool))
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self._analyse_soon)
         self._job: _Analysis | None = None
@@ -494,6 +496,11 @@ class AppState(QObject):
     def set_visible(self, key: str, on: bool) -> None:
         self.visible[key] = on
         self.settings.setValue(f"visible/{key}", on)
+        self.viewChanged.emit()
+
+    def set_focus_layer(self, on: bool) -> None:
+        self.focus_layer = on
+        self.settings.setValue("focus_layer", on)
         self.viewChanged.emit()
 
     def show_copper(self, layers: Iterable[Layer]) -> None:

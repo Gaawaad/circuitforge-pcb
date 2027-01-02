@@ -27,6 +27,18 @@ All models together take 3.4 GB, so they do not come with the program. Each one 
 - Without the model, the 3D view shows a box of the right size. The checks for height and collisions work with it too.
 - **Get 3D models** in the 3D view fetches what the open board lacks, for example on another computer.
 
+### Another shape for a package
+
+Select a footprint in the list of the 3D view and press **Search 3D shapes**. The window starts with the name of the package. Shorten the name to find more, or empty the line to see all shapes for the same pads.
+
+- Up to four shapes are shown beside each other on the pads of your footprint. Hold **Ctrl** and click in the list to choose which ones.
+- Each one says how far its pads are from yours, and how large it is. The best match comes first. Pad sizes are not compared, and the program cannot know which product you will solder on, so compare the height with the datasheet where it matters.
+- **Use this shape** puts it on all parts with this footprint, turned and moved to fit the pads. Correct it with the fields for moving and turning.
+- With **Remember my choice for all projects**, the same package gets this shape in other projects too, when you open the 3D view there. The name and the places of the pads must be the same. A project that has a choice of its own keeps it. **Use typical body** forgets the choice.
+- When the shape is not in its place, **Align to pads** in the 3D view puts it there. The buttons beside it move, turn and lift it in small steps. They work for your own model files too.
+
+The choices are in the file `chosen-shapes.json` beside the fetched models. Your own model files are copied there, up to 50 MB each. If you send a project to somebody, send such a file along.
+
 ## Parts from websites
 
 Makers and distributors offer parts on websites such as SnapMagic Search (SnapEDA), Ultra Librarian and Component Search Engine. Most need a free account.
